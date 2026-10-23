@@ -1,0 +1,78 @@
+# Task List — Genealogy Pro v4
+
+Progress source of truth. Full task bodies for the current milestone: [plan.md](plan.md).
+Spec: [../SPEC.md](../SPEC.md) · Modules: [../CAPABILITY-MAP.md](../CAPABILITY-MAP.md)
+
+Legend: `[ ]` open · `[x]` done · ⚠ high risk — do early
+
+---
+
+## M0 — Foundation (`domain-model`, `normalization`, `storage-sqlite`)
+
+- [x] **Task 0.1 — Project bootstrap.** `pyproject.toml` (uv, Python pinned 3.12), src layout, stdlib `argparse` CLI with a stub registry, ruff+mypy+pytest+hypothesis config.
+  - Accept: `uv sync` clean; `uv run gpro --help` lists commands; all four quality gates pass on the skeleton. **Met** — 11 tests green, ruff/format/mypy clean.
+  - Verify: `uv run pytest -q && uv run ruff check src tests && uv run mypy src` · Files: `pyproject.toml`, `.python-version`, `src/genealogy_pro/app/cli.py`, `tests/unit/test_cli.py`, `tests/unit/test_stdio_encoding.py` · Deps: none · Size: S
+  - Found while verifying: Windows console defaults to cp1252 and mangled em dashes/accented text, so the CLI now forces UTF-8 on stdout/stderr (`ensure_stream_utf8`). Unstubbed commands exit `3` with the task that will build them — a stub can never look like working software.
+- [ ] **Task 0.2 — Domain ids, enums, entities.** UUIDv7 generator (3.12 has no `uuid.uuid7()`), status/band/tier/type vocabularies matching SPEC §4–§5 exactly, frozen dataclass entities with required-provenance invariants.
+  - Accept: ids time-sortable + unique; band boundaries asserted at 95/85/70/50; entities immutable; entity construction fails when mandatory provenance is absent.
+  - Verify: `uv run pytest tests/unit/domain -q` · Files: `domain/ids.py`, `domain/enums.py`, `domain/entities.py`, `tests/unit/domain/*` · Deps: 0.1 · Size: M
+- [ ] ⚠ **Task 0.3 — Genealogical date grammar.** Parse/format exact, `ABT`/`BEF`/`AFT`/`INT`, `BET…AND`, `FROM`/`TO`, interpreted (`Cal.`), dual dating, `@#DJulian@` escape, Spanish + Polish month names; three-valued comparison.
+  - Accept: property test — parse→format round-trips for all generated values; missing day/month stays `None`; comparison returns consistent/conflicting/**indeterminate** and never guesses.
+  - Verify: `uv run pytest tests/unit/normalization/test_dates.py -q` · Files: `normalization/dates.py`, matching tests · Deps: 0.2 · Size: M
+- [ ] **Task 0.4 — Name normalisation + variants.** Accent/unicode folding, Galician/Spanish two-surname model, rule registry (generic rules built-in; region rules arrive with packs), local Jaro-Winkler + soundex-style comparison, no new dependencies.
+  - Accept: fixture set of real variant pairs matches above threshold and non-pairs stay below; comparison is symmetric; scores deterministic across runs.
+  - Verify: `uv run pytest tests/unit/normalization/test_names.py -q` · Files: `normalization/names.py`, `tests/fixtures/names/*` · Deps: 0.2 · Size: M
+- [ ] **Task 0.5 — Places + jurisdiction chains.** `PlaceCandidate` for unresolved strings, QID validation, `PlaceResolver` port with offline implementation (Wikidata HTTP impl deferred to M3), jurisdiction chain with `contains(place, year)`.
+  - Accept: unresolved places are excluded from join operations by construction; containment correct across boundary years including parish-boundary changes.
+  - Verify: `uv run pytest tests/unit/normalization/test_places.py -q` · Files: `normalization/places.py`, matching tests · Deps: 0.2 · Size: M
+- [ ] **Task 0.6 — Storage engine + migrations.** SQLite/WAL, foreign keys ON, busy timeout, schema-version table, ordered `.sql` migration runner, initial schema for all M0 entities incl. `claim_roles`, `provenance_log`, `jobs`, `meta`.
+  - Accept: `gpro db init` creates expected tables; runner is idempotent and records applied versions; FK violations actually raise.
+  - Verify: `uv run pytest tests/integration/test_storage_engine.py -q && uv run gpro db init --db <tmp>` · Files: `storage/engine.py`, `storage/migrations/*.sql`, matching test · Deps: 0.2 · Size: M
+- [ ] **Task 0.7 — Provenance log + guarded repositories.** Append-only hash-chained `ProvenanceEvent`; repository writes for Person/Source/Evidence/Claim enforcing SPEC §4 integrity rules at this layer; deletes are tombstones.
+  - Accept: each forbidden write (orphan evidence, claim without evidence, `PROVEN` without complete path) raises; every mutation appends a valid hash-chain entry; tampering with history is detected.
+  - Verify: `uv run pytest tests/integration/test_provenance_invariants.py -q` · Files: `storage/provenance_log.py`, `storage/repositories.py`, matching test · Deps: 0.6 · Size: M
+- [ ] **Task 0.8 — GraphStore port + SQLite adapter.** Protocol + recursive-CTE implementation: ancestors/descendants to capped depth, claim-role edge queries, single-call explainability path (claim→evidence→source→provider).
+  - Accept: seeded fixture returns correct ancestor sets; depth cap enforced; full provenance path returned in one call for a compliant claim.
+  - Verify: `uv run pytest tests/integration/test_graph_store.py -q` · Files: `storage/graph_store.py`, `storage/graph_store_sqlite.py`, matching test · Deps: 0.7 · Size: M
+- [ ] **Task 0.9 — FTS5 index + lossless backup/restore.** External-content FTS5 over person names, source titles/citations, evidence text; gzipped JSONL export with manifest + checksums; restore into empty DB.
+  - Accept: seeded search returns expected rows; property test — backup→restore is model-identical on generated corpora; checksum mismatch aborts restore.
+  - Verify: `uv run pytest tests/integration/test_backup_restore.py -q` · Files: `storage/fts.py`, `storage/backup.py`, matching test · Deps: 0.6 · Size: M
+- [ ] **Task 0.10 — M0 checkpoint.** Full gates, coverage report vs SPEC §11 (≥95% branch on `domain/` + `normalization/`), ADRs recorded (`docs/adrs/`), README commands updated to real behaviour.
+  - Accept: all four gates green; coverage gate met; ADR-001..003 written; **review with human before M1 starts.**
+
+### Checkpoint — after Task 0.10
+- [ ] All tests pass, no skips · [ ] Coverage gate met on deterministic core · [ ] `gpro db init/backup/restore` verified against a real file · [ ] Human review before M1
+
+---
+
+## M1 — First usable app (bodies written at M1 start)
+
+- [ ] **Task 1.1** `evidence/policy.py` — single versioned confidence policy + band derivation (SPEC §5). *Accept: no threshold literal anywhere else in the codebase; policy_version persisted.*
+- [ ] **Task 1.2** `evidence/scoring.py` — five deterministic components, closed form, per-component values persisted. *Accept: monotonicity property test; worked example from SPEC §5 reproduced exactly.*
+- [ ] **Task 1.3** `evidence/validation.py` + `contradictions.py` — claim validation rules, conflict detection/storage, resolution recommendations preserving alternatives.
+- [ ] **Task 1.4** `evidence/projection.py` — derived tree from claims; competing parents rendered as `unresolved_conflict`, never silently resolved. *Accept: determinism under claim-order permutation.*
+- [ ] ⚠ **Task 1.5** `gedcom/tokenizer.py` + `parse/` — 5.5.1 tokenizer preserving unknown vendor tags verbatim; repair report; `gpro gedcom inspect`. **Blocked on MyHeritage sample file.**
+- [ ] **Task 1.6** `gedcom/serialize/` + round-trip — export incl. 7.0 subset; byte-stability property test import→export→import.
+- [ ] **Task 1.7** `capture/manual` intake — hand-entered evidence, media library under `data/media/`, citation capture (incl. user-saved third-party record URLs), lands in review queue.
+  - Also carries: end-to-end encoding check — a real subprocess on a cp1252 console must print "Muñoz Wójcik Lefèvre" without error (unit-level wiring is already covered by `tests/unit/test_stdio_encoding.py`).
+- [ ] **Task 1.8** `packs/loader.py` + `packs/es-ES/galicia`, `packs/ar` — pack schema validated; engine reads only pack fields.
+- [ ] **Task 1.9** `ai/lmstudio.py` preflight + client + token budgeting (default context read from loaded model) + recorded-fixture replay harness. *Accept: app degrades visibly when server is off; forbidden-write guard test passes.*
+- [ ] **Task 1.10** `ai/transcription.py` — VLM transcription with per-segment confidence, cancellable, ≤300 s cap.
+- [ ] **Task 1.11** `ai/extraction.py` — JSON-schema-constrained entity extraction; citation-token validator rejects text absent from source.
+- [ ] **Task 1.12** Review queue vertical slice — FastAPI routes + React screen: proposed evidence in, accept/edit/reject out, into the scored tree.
+- [ ] **Task 1.13** Tree view + person page with timeline; edge shows band + evidence count; competing parentage visible.
+- [ ] **Task 1.14** Provenance inspector — full chain incl. failed-gate explanation when not proven.
+- [ ] **Task 1.15** Contradictions view · **Task 1.16** GEDCOM export UX + lossy-export warnings · **Task 1.17** M1 checkpoint (incl. AI-off verification and 25k-person traversal benchmark).
+
+### Checkpoint — after Task 1.17
+- [ ] MyHeritage round-trip verified against the real sample · [ ] Handwritten note → reviewed evidence works · [ ] LM Studio off: capture/tree/provenance/contradictions/GEDCOM all functional · [ ] Human review before M2
+
+---
+
+## Later milestones (module-level index; expanded when reached)
+
+- [ ] **M2** `privacy-export` (living-person redaction on every export surface, GDPR export, keyring credentials) → `reports` (research report, proof argument, HTML/PDF) + Playwright path capture→review→tree→report
+- [ ] **M3** `archive-connectors` with ≥1 free source passing contract tests + documented ToS check → `identity-resolution` merge-candidate queue with review UI (zero auto-merges asserted)
+- [ ] **M4** `graphrag-retrieval` (hybrid, token-budgeted, `omitted_evidence` disclosure, refuse-to-answer gate) → `research-planner` (deterministic task plans, gap reports)
+- [ ] **M5** `fan-analysis` (witness/godparent clusters, repetition scoring) → `migration-analysis` (Galicia→Argentina corridor, chain migration)
+- [ ] **M6** `mcp-server` read-only tools against a real database (+ optional Neo4j/Qdrant adapters, T1/T2 connectors)

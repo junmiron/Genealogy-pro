@@ -1,0 +1,230 @@
+"""The `gpro` command-line entry point.
+
+Stdlib ``argparse`` on purpose: M0 keeps zero runtime dependencies so the deterministic core stays
+byte-reproducible (SPEC.md §3 AD-5). Later milestones add subcommands here rather than introducing a
+second entry point, and the FastAPI app shell is launched by ``gpro serve``.
+
+Exit codes
+----------
+``0``  success (also returned for bare ``gpro``, which prints help as information)
+``2``  usage error — unknown command or malformed arguments
+``3``  command is specified but not implemented yet, with the task that will implement it
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+from collections.abc import Callable, Sequence
+from typing import Final
+
+from genealogy_pro import __version__
+
+EXIT_OK: Final[int] = 0
+EXIT_USAGE_ERROR: Final[int] = 2
+EXIT_NOT_IMPLEMENTED: Final[int] = 3
+
+DEFAULT_DB_PATH: Final[str] = "data/genealogy.db"
+DEFAULT_LMSTUDIO_BASE_URL: Final[str] = "http://localhost:1234/v1"
+LMSTUDIO_BASE_URL_ENV: Final[str] = "GPRO_LMSTUDIO_BASE_URL"
+
+#: A command path is the full argv prefix identifying an operation, e.g. ``("db", "init")``.
+type CommandPath = tuple[str, ...]
+
+Handler = Callable[[argparse.Namespace], int]
+
+#: Every operation the specification promises. The invariant test asserts each one is either
+#: implemented or a declared stub — no command may dispatch to nothing.
+COMMAND_PATHS: Final[frozenset[CommandPath]] = frozenset(
+    {
+        ("db", "init"),
+        ("db", "backup"),
+        ("db", "restore"),
+        ("ai", "preflight"),
+        ("gedcom", "inspect"),
+        ("gedcom", "import"),
+        ("serve",),
+    }
+)
+
+#: Implemented operations. Populated as milestones land.
+HANDLERS: dict[CommandPath, Handler] = {}
+
+#: Not built yet -> the task in tasks/todo.md that will build it. Declared explicitly so a stub can
+#: never be mistaken for working software: running one prints to stderr and exits non-zero.
+STUBS: Final[dict[CommandPath, str]] = {
+    ("db", "init"): "Task 0.6 (storage engine + migrations)",
+    ("db", "backup"): "Task 0.9 (lossless backup/restore)",
+    ("db", "restore"): "Task 0.9 (lossless backup/restore)",
+    ("ai", "preflight"): "Task 1.9 (LM Studio bridge + preflight)",
+    ("gedcom", "inspect"): "Task 1.5 (GEDCOM tokenizer)",
+    ("gedcom", "import"): "Task 1.6 (GEDCOM round-trip)",
+    ("serve",): "Task 1.12 (app shell vertical slice)",
+}
+
+
+def ensure_stream_utf8(stream: object) -> bool:
+    """Force ``stream`` to UTF-8; report whether it was reconfigured.
+
+    Windows consoles default to cp1252, which mangles accented names — Muñoz, Wójcik, Lefèvre.
+    Streams without a ``reconfigure`` method are left untouched rather than raised on.
+    """
+    reconfigure = getattr(stream, "reconfigure", None)
+    if not callable(reconfigure):
+        return False
+    try:
+        reconfigure(encoding="utf-8")
+    except (OSError, ValueError):  # detached or closed stream
+        return False
+    return True
+
+
+def unrouted_commands() -> set[CommandPath]:
+    """Promised operations that are neither implemented nor declared as stubs."""
+    return set(COMMAND_PATHS) - set(HANDLERS) - set(STUBS)
+
+
+def double_declared_commands() -> set[CommandPath]:
+    """Operations both implemented and still marked as stubs (a bookkeeping bug)."""
+    return set(HANDLERS) & set(STUBS)
+
+
+def command_path(args: argparse.Namespace) -> CommandPath | None:
+    """Reduce parsed arguments to a command path; ``None`` when invoked with no command."""
+    group = getattr(args, "command", None)
+    if not isinstance(group, str):
+        return None
+    action = getattr(args, "action", None)
+    if isinstance(action, str):
+        return (group, action)
+    return (group,)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """Construct the argument parser. Exposed for tests and shell completion tooling."""
+    parser = argparse.ArgumentParser(
+        prog="gpro",
+        description=(
+            "Genealogy Pro — local-first, evidence-driven genealogy research.\n"
+            "Every conclusion stays traceable to its sources."
+        ),
+        epilog=(
+            "examples:\n"
+            f"  gpro db init                      create + migrate {DEFAULT_DB_PATH}\n"
+            "  gpro db backup --out backups/     lossless JSONL snapshot\n"
+            "  gpro ai preflight                 probe LM Studio and report capabilities\n"
+            "  gpro gedcom inspect tree.ged      parse report without touching the database\n"
+            "  gpro serve                        open the research workspace on localhost\n"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"%(prog)s {__version__}",
+    )
+
+    subparsers = parser.add_subparsers(dest="command", metavar="<group>")
+
+    # --- db --------------------------------------------------------------------
+    db = subparsers.add_parser("db", help="database lifecycle: init, backup, restore")
+    db_actions = db.add_subparsers(dest="action", metavar="<action>", required=True)
+
+    db_init = db_actions.add_parser("init", help="create the database and apply migrations")
+    db_init.add_argument(
+        "--db", default=DEFAULT_DB_PATH, help="database file (default: %(default)s)"
+    )
+
+    db_backup = db_actions.add_parser("backup", help="write a lossless JSONL snapshot")
+    db_backup.add_argument(
+        "--db", default=DEFAULT_DB_PATH, help="database file (default: %(default)s)"
+    )
+    db_backup.add_argument(
+        "--out", default="backups/", help="output directory (default: %(default)s)"
+    )
+
+    db_restore = db_actions.add_parser("restore", help="restore a snapshot into an empty database")
+    db_restore.add_argument("--in", dest="archive", required=True, help="snapshot file to restore")
+    db_restore.add_argument(
+        "--db", default=DEFAULT_DB_PATH, help="database file (default: %(default)s)"
+    )
+
+    # --- ai --------------------------------------------------------------------
+    ai = subparsers.add_parser("ai", help="AI backend diagnostics (LM Studio)")
+    ai_actions = ai.add_subparsers(dest="action", metavar="<action>", required=True)
+
+    ai_preflight = ai_actions.add_parser(
+        "preflight", help="check the local server, loaded model, vision and embedding support"
+    )
+    ai_preflight.add_argument(
+        "--base-url",
+        default=os.environ.get(LMSTUDIO_BASE_URL_ENV, DEFAULT_LMSTUDIO_BASE_URL),
+        help=f"OpenAI-compatible base URL (default: %(default)s; ${LMSTUDIO_BASE_URL_ENV})",
+    )
+
+    # --- gedcom ----------------------------------------------------------------
+    gedcom = subparsers.add_parser("gedcom", help="inspect and import GEDCOM files")
+    gedcom_actions = gedcom.add_subparsers(dest="action", metavar="<action>", required=True)
+
+    gedcom_inspect = gedcom_actions.add_parser(
+        "inspect", help="parse report: records, unknown vendor tags, repair plan"
+    )
+    gedcom_inspect.add_argument("file", help="path to a .ged file")
+
+    gedcom_import = gedcom_actions.add_parser("import", help="import a GEDCOM into the database")
+    gedcom_import.add_argument("file", help="path to a .ged file")
+    gedcom_import.add_argument(
+        "--dry-run", action="store_true", help="report what would be written, write nothing"
+    )
+    gedcom_import.add_argument(
+        "--db", default=DEFAULT_DB_PATH, help="database file (default: %(default)s)"
+    )
+
+    # --- serve -----------------------------------------------------------------
+    serve = subparsers.add_parser("serve", help="run the API and web workspace on localhost")
+    serve.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="bind address (default: %(default)s; loopback only by design)",
+    )
+    serve.add_argument("--port", type=int, default=8765, help="bind port (default: %(default)s)")
+    serve.add_argument("--reload", action="store_true", help="autoreload the API on source changes")
+
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Entry point. Returns a process exit code; ``--help``/``--version`` raise ``SystemExit``."""
+    ensure_stream_utf8(sys.stdout)
+    ensure_stream_utf8(sys.stderr)
+
+    parser = build_parser()
+    args = parser.parse_args(argv)
+
+    if args.command is None:
+        parser.print_help()
+        return EXIT_OK
+
+    path = command_path(args)
+    assert path is not None  # argparse guarantees a group was matched above
+
+    handler = HANDLERS.get(path)
+    if handler is not None:
+        return handler(args)
+
+    reason = STUBS.get(path)
+    if reason is not None:
+        print(
+            f"gpro {' '.join(path)}: not implemented yet — lands in {reason}.",
+            file=sys.stderr,
+        )
+        return EXIT_NOT_IMPLEMENTED
+
+    # parser.error() prints usage and raises SystemExit(EXIT_USAGE_ERROR)
+    parser.error(f"no handler registered for `{' '.join(path)}`")
+    raise AssertionError("unreachable: parser.error always exits")
+
+
+if __name__ == "__main__":  # pragma: no cover - exercised via the `gpro` console script
+    sys.exit(main())
