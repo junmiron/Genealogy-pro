@@ -84,6 +84,16 @@ Provenance chain (mandatory, enforced on write): `(Source)-[:CONTAINS]->(Evidenc
 - **Privacy fields.** `Person.living: bool | unknown`, derived (no death/burial event AND birth within 100 years OR any evidence of recent life), overridable by the user, driving redaction in AD-13.
 - **Append-only provenance log.** Every mutation writes a `ProvenanceEvent { at, actor, action, entity, before_hash, after_hash, reason }`. Nothing is ever truly deleted; superseded records are tombstoned.
 
+### Import identity and vendor data (from the observed MyHeritage profile)
+
+Derived from a real export — full evidence in [docs/myheritage-export-profile.md](docs/myheritage-export-profile.md).
+
+- **Idempotent re-import.** `external_ref(provider_id, tag, value) → entity_id` records producer-side identities (MyHeritage writes `_UID` on 48 of 49 records). Re-importing an updated export MUST update in place and report changes; it must never mint duplicate people. Match order: `external_ref` → strong identity candidate (≥90, still human-approved) → new person.
+- **Married names are first-class.** MyHeritage writes `_MARNM` on 9 individuals. These map to an alternate surname plus a name-variant edge and stay searchable in both forms — Galician records routinely index a woman under her paternal *and* married surname.
+- **Remote media.** `MediaObject` carries `url` as well as `path`; the URL is provenance and survives local caching. Fetching into the library is an explicit user action, never implicit.
+- **Read QUAY when present** rather than inferring a tier; default by source type only when absent. Inline `SOUR <text>` without a pointer becomes a real `Source` record, never discarded.
+- **Round-trip fidelity:** UTF-8 BOM stripped on read and reproducible on write, CRLF preserved, all 17 observed vendor tags carried verbatim. `FILE` handling is scoped to `OBJE` — `HEAD > FILE` holds the export banner, not media.
+
 ---
 
 ## 5. Normative confidence policy (fixes v3 blocker B)
@@ -380,7 +390,8 @@ v3's targets assumed server-side infrastructure and cloud models; these reflect 
 **M0 — foundation.** `gpro db init` creates a migrated DB; date grammar parses/round-trips all v3-style and GEDCOM-style values under property tests; name variant rules pass the Galician/Spanish fixture set; provenance log records every mutation; backup→restore is byte-identical on a seeded corpus.
 
 **M1 — first usable app.**
-1. MyHeritage GEDCOM imports with a repair report; unknown vendor tags preserved and re-exported verbatim; round-trip property test passes (import → export → import yields an identical model).
+1. MyHeritage GEDCOM imports with a repair report; all 17 observed vendor tags preserved and re-exported verbatim; round-trip property test passes (import → export → import yields an identical model); re-importing the same file is a no-op, and importing an updated file updates via `_UID` instead of duplicating.
+   1a. **Coverage-first framing.** The observed tree has 4 sourced individuals out of 35 and zero notes, so almost everything arrives as `HYPOTHESIS` with no evidence — correct, but it must present as a ranked research-gap report (who lacks sources, who lacks dates/places, cheapest next step per gap). The dashboard headline is source coverage, not person count.
 2. Photo/scan of a handwritten note → VLM transcription with per-segment confidence → proposed persons/places/dates/relationships → review queue where each item is accepted, edited or rejected.
 3. Evidence-scored tree renders; every edge shows band + evidence count; competing parentage renders as `unresolved_conflict` showing both candidates.
 4. Clicking any conclusion returns the full chain of §1 story 5, and states which gate condition failed when not proven.
@@ -400,7 +411,7 @@ v3's targets assumed server-side infrastructure and cloud models; these reflect 
 
 ## 15. Open questions
 
-1. **MyHeritage sample file (blocking M1's importer).** Please export your tree as GEDCOM and drop it at `tests/fixtures/gedcom/myheritage_sample/` — ideally anonymised, or tell me to treat the folder as gitignored local-only. Building the parser + repair engine against your real export is worth more than any amount of guessing about its quirks (underscore-prefixed vendor tags, `CHAN` records, media references). Two things I need from it: does your export include **media files**, and roughly how many persons/sources/notes does it contain?
+1. ~~MyHeritage sample file~~ **Resolved 2026-10-23.** A real export was analysed; findings and the resulting requirements are in [docs/myheritage-export-profile.md](docs/myheritage-export-profile.md). Answers: media arrives as **remote https URLs**, not files (30 of them); 35 persons / 13 families / 1 source record / **0 notes**; 17 vendor tags including `_UID` and `_MARNM`. Still unverified: how MyHeritage encodes **approximate** dates — the sample contains only exact `D MON YYYY`, so Task 0.3 builds its own approximate-date corpus.
 2. **Media handling.** If MyHeritage's GEDCOM lacks images, is the plan to keep originals on disk (app-managed library under `data/media/`), or scan/photograph everything yourself?
 3. **Handwritten notes — what kind?** Your own research notes, family letters/oral history (Tier 5 oral-history evidence), or archival documents (Tier 1–2)? This changes default tiers and prompts; all three are supported, but the defaults differ.
 4. **Pack scope for "whole Spain".** Ship `es-ES/galicia` + a generic `es-ES` fallback in M1, or wait for province-level packs? Default: both, with Galicia overriding.

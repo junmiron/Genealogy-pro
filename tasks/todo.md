@@ -52,7 +52,9 @@ Legend: `[ ]` open · `[x]` done · ⚠ high risk — do early
 - [ ] **Task 1.2** `evidence/scoring.py` — five deterministic components, closed form, per-component values persisted. *Accept: monotonicity property test; worked example from SPEC §5 reproduced exactly.*
 - [ ] **Task 1.3** `evidence/validation.py` + `contradictions.py` — claim validation rules, conflict detection/storage, resolution recommendations preserving alternatives.
 - [ ] **Task 1.4** `evidence/projection.py` — derived tree from claims; competing parents rendered as `unresolved_conflict`, never silently resolved. *Accept: determinism under claim-order permutation.*
-- [ ] ⚠ **Task 1.5** `gedcom/tokenizer.py` + `parse/` — 5.5.1 tokenizer preserving unknown vendor tags verbatim; repair report; `gpro gedcom inspect`. **Blocked on MyHeritage sample file.**
+- [ ] ⚠ **Task 1.5** `gedcom/tokenizer.py` + `parse/` — 5.5.1 tokenizer preserving unknown vendor tags verbatim; repair report; `gpro gedcom inspect`. **Unblocked 2026-10-23** — real export analysed, build against [docs/myheritage-export-profile.md](../docs/myheritage-export-profile.md).
+  - Accept (from the observed profile): all 17 vendor tags survive verbatim; `_UID` recorded as `external_ref` so re-import updates instead of duplicating; `_MARNM` → alternate surname + name-variant edge; `OBJE > FILE` https URLs become URL-carrying `MediaObject`; `QUAY` read when present, never inferred; inline `SOUR <text>` becomes a real `Source`; BOM stripped, CRLF preserved; `FILE` scoped to `OBJE` (`HEAD > FILE` is the export banner).
+  - Also: **coverage-gap report** — the sample has 31/35 unsourced individuals and zero notes, so import must emit a ranked gap list (no source / no date / no place, cheapest next step per gap).
 - [ ] **Task 1.6** `gedcom/serialize/` + round-trip — export incl. 7.0 subset; byte-stability property test import→export→import.
 - [ ] **Task 1.7** `capture/manual` intake — hand-entered evidence, media library under `data/media/`, citation capture (incl. user-saved third-party record URLs), lands in review queue.
   - Also carries: end-to-end encoding check — a real subprocess on a cp1252 console must print "Muñoz Wójcik Lefèvre" without error (unit-level wiring is already covered by `tests/unit/test_stdio_encoding.py`).
@@ -66,7 +68,7 @@ Legend: `[ ]` open · `[x]` done · ⚠ high risk — do early
 - [ ] **Task 1.15** Contradictions view · **Task 1.16** GEDCOM export UX + lossy-export warnings · **Task 1.17** M1 checkpoint (incl. AI-off verification and 25k-person traversal benchmark).
 
 ### Checkpoint — after Task 1.17
-- [ ] MyHeritage round-trip verified against the real sample · [ ] Handwritten note → reviewed evidence works · [ ] LM Studio off: capture/tree/provenance/contradictions/GEDCOM all functional · [ ] Human review before M2
+- [ ] MyHeritage round-trip verified against the real sample · [ ] Re-import of the same file is a no-op; an updated file updates via `_UID` with zero duplicate people · [ ] Coverage-gap report is the dashboard headline (source coverage, not person count) · [ ] Handwritten note → reviewed evidence works · [ ] LM Studio off: capture/tree/provenance/contradictions/GEDCOM all functional · [ ] Human review before M2
 
 ---
 
