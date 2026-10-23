@@ -1,0 +1,208 @@
+"""The domain vocabulary (SPEC.md §4, §5).
+
+Two separate axes live here on purpose:
+
+* :class:`ConfidenceBand` — how strongly a claim is supported, from exactly one score table.
+* :class:`ClaimStatus` — where a claim sits in the adjudication lifecycle.
+
+The v3 design defined "PROVEN" four incompatible ways, so a single claim could be proven and
+not-proven at the same time. Splitting gradation from lifecycle — and keeping every number in
+one place — removes that class of bug at the type level.
+"""
+
+from __future__ import annotations
+
+from enum import IntEnum, StrEnum
+from typing import Self
+
+
+class ConfidenceBand(StrEnum):
+    """Confidence gradation for a claim or relationship. See SPEC.md §5."""
+
+    SPECULATIVE = "speculative"
+    POSSIBLE = "possible"
+    PROBABLE = "probable"
+    HIGHLY_LIKELY = "highly_likely"
+    PROVEN = "proven"
+
+    @classmethod
+    def from_score(cls, score: int) -> Self:
+        """Map a 0-100 confidence score onto its band.
+
+        Raises:
+            ValueError: scores outside 0-100 indicate a scoring bug, not bad data.
+        """
+        if not 0 <= score <= 100:
+            raise ValueError(f"confidence score must be 0-100, got {score}")
+        for lower_bound, band in _BAND_LOWER_BOUNDS:
+            if score >= lower_bound:
+                return band
+        raise AssertionError(f"unreachable: score {score} fell through the band table")
+
+
+#: Band boundaries ARE SPEC.md §5, declared once. `evidence/policy.py` consumes them; it must not
+#: redefine them. Ordered highest first so `from_score` can scan and stop at the first match.
+_BAND_LOWER_BOUNDS: tuple[tuple[int, ConfidenceBand], ...] = (
+    (95, ConfidenceBand.PROVEN),
+    (85, ConfidenceBand.HIGHLY_LIKELY),
+    (70, ConfidenceBand.PROBABLE),
+    (50, ConfidenceBand.POSSIBLE),
+    (0, ConfidenceBand.SPECULATIVE),
+)
+
+
+class ClaimStatus(StrEnum):
+    """Adjudication lifecycle. Gradation is :class:`ConfidenceBand`, not this enum."""
+
+    HYPOTHESIS = "HYPOTHESIS"
+    PROVEN = "PROVEN"
+    REJECTED = "REJECTED"
+
+
+class SourceTier(IntEnum):
+    """Source quality hierarchy carried over from the v3 design (SPEC.md §5).
+
+    Scores for these tiers live in ``evidence/policy.py``. This enum carries identity, the GEDCOM
+    QUAY mapping, and whether a tier can ever stand on its own as proof.
+    """
+
+    PRIMARY = 1
+    SECONDARY = 2
+    CONTEMPORARY_NARRATIVE = 3
+    USER_GENERATED_TREE = 4
+    ORAL_HISTORY = 5
+
+    @property
+    def user_generated(self) -> bool:
+        """Was this assembled by other researchers rather than issued by an authority?"""
+        return self in (SourceTier.USER_GENERATED_TREE, SourceTier.ORAL_HISTORY)
+
+    @property
+    def can_alone_establish_proof(self) -> bool:
+        """A tree or an oral tradition never satisfies the proof gate on its own (SPEC.md §5)."""
+        return not self.user_generated
+
+    @property
+    def quay(self) -> int:
+        """GEDCOM ``QUAY`` value: 3 primary evidence, 0 unreliable/user estimate.
+
+        Trees map to 1 ("weak data"), not v3's 2. They often hold real pointers, but treating them
+        as secondary evidence is precisely how unsourced lineages spread.
+        """
+        return _QUAY_BY_TIER[self]
+
+
+_QUAY_BY_TIER: dict[SourceTier, int] = {
+    SourceTier.PRIMARY: 3,
+    SourceTier.SECONDARY: 2,
+    SourceTier.CONTEMPORARY_NARRATIVE: 1,
+    SourceTier.USER_GENERATED_TREE: 1,
+    SourceTier.ORAL_HISTORY: 0,
+}
+
+
+class ProviderKind(StrEnum):
+    """How a provider produces data — this decides whether its output may ever be a conclusion."""
+
+    RECORDS = "records"
+    TREES = "trees"
+    MANUAL = "manual"
+
+    @property
+    def produces_conclusions(self) -> bool:
+        """Tree repositories emit hypotheses only ("trust but verify", SPEC.md §3 AD-9)."""
+        return self is not ProviderKind.TREES
+
+
+class EvidenceType(StrEnum):
+    """What a single piece of evidence asserts. Catalogue from SPEC.md §4."""
+
+    BIRTH_DATE = "birth_date"
+    BIRTH_PLACE = "birth_place"
+    DEATH_DATE = "death_date"
+    DEATH_PLACE = "death_place"
+    OCCUPATION = "occupation"
+    RELIGION = "religion"
+    RESIDENCE = "residence"
+    IMMIGRATION = "immigration"
+    NATURALIZATION = "naturalization"
+    MILITARY_SERVICE = "military_service"
+    PARENT_RELATIONSHIP = "parent_relationship"
+    MARRIAGE_RELATIONSHIP = "marriage_relationship"
+    BURIAL = "burial"
+    WITNESS = "witness"
+    GODPARENT = "godparent"
+    NEIGHBOUR = "neighbour"
+    TRAVEL_ASSOCIATE = "travel_associate"
+    NAME_VARIANT = "name_variant"
+
+
+class ClaimType(StrEnum):
+    """Genealogical assertion kinds. Catalogue from SPEC.md §4."""
+
+    PARENT_CHILD = "parent_child"
+    MARRIAGE = "marriage"
+    BIRTH = "birth"
+    DEATH = "death"
+    OCCUPATION = "occupation"
+    RESIDENCE = "residence"
+    MIGRATION = "migration"
+    IDENTITY_MATCH = "identity_match"
+    NAME_VARIANT = "name_variant"
+
+
+class EventType(StrEnum):
+    """Life events, spelled as GEDCOM spells them."""
+
+    BIRTH = "Birth"
+    BAPTISM = "Baptism"
+    MARRIAGE = "Marriage"
+    DEATH = "Death"
+    BURIAL = "Burial"
+    IMMIGRATION = "Immigration"
+    EMIGRATION = "Emigration"
+    NATURALIZATION = "Naturalization"
+    MILITARY = "Military"
+    CENSUS = "Census"
+    PROPERTY_PURCHASE = "PropertyPurchase"
+    WILL = "Will"
+    PROBATE = "Probate"
+
+
+class ComparisonResult(StrEnum):
+    """Three-valued comparison for uncertain genealogical values.
+
+    ``INDETERMINATE`` exists so that missing information never masquerades as a contradiction — an
+    approximate 1884 and an exact 12 Mar 1884 do not conflict, they simply cannot be decided.
+    """
+
+    CONSISTENT = "consistent"
+    CONFLICTING = "conflicting"
+    INDETERMINATE = "indeterminate"
+
+
+class TriState(StrEnum):
+    """Yes / no / we-do-not-know. Used for `living`, where silence is not evidence."""
+
+    YES = "yes"
+    NO = "no"
+    UNKNOWN = "unknown"
+
+
+class ProvenanceAction(StrEnum):
+    """Mutations recorded in the append-only provenance log (SPEC.md §4)."""
+
+    CREATED = "created"
+    UPDATED = "updated"
+    TOMBSTONED = "tombstoned"
+    STATUS_CHANGED = "status_changed"
+    ACCEPTED = "accepted"
+    REJECTED = "rejected"
+
+
+class ActorKind(StrEnum):
+    """Who did it: the audit trail separates human work from machine suggestions."""
+
+    USER = "user"
+    SYSTEM = "system"
+    AI_SUGGESTION = "ai_suggestion"

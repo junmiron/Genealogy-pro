@@ -100,6 +100,8 @@ v3 defined `PROVEN` four incompatible ways (90–100 / ≥95 / ≥85 → PROVEN 
 | `possible` | 50–69 |
 | `speculative` | 0–49 |
 
+**Lifecycle vs gradation.** `ClaimStatus` ∈ {`HYPOTHESIS`, `PROVEN`, `REJECTED`} records where a claim sits in adjudication; the band above records how strongly it is supported. A claim may hold status `PROVEN` only when the gate below passes *and* its band is `proven`. No module may define its own status vocabulary or thresholds — both come from `domain/enums.py`, and this table is the only place the numbers are written down.
+
 ### Scoring function (closed form, deterministic)
 
 For a claim with supporting evidence set *E*: `score = round(Σ wᵢ · sᵢ)` over the five components below, each `sᵢ ∈ [0,1]`. Weights are pack-overridable but default to v3's: **30 / 25 / 20 / 15 / 10**.
