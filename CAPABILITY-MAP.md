@@ -1,7 +1,7 @@
 # Capability Map — Genealogy Pro v4
 
 **Status: APPROVED 2026-10-23** (with amendments below). Module ids are kebab-case, chosen once, never renamed.
-Supersedes the v3 phase list in `D:/Code/hermes-genealogy-pro-v3/SPEC.md`. Canonical project spec: [SPEC.md](SPEC.md).
+Supersedes the v3 phase list in `docs/legacy/v3-SPEC.md`. Canonical project spec: [SPEC.md](SPEC.md).
 
 ## Approved decisions
 
@@ -41,7 +41,7 @@ Supersedes the v3 phase list in `D:/Code/hermes-genealogy-pro-v3/SPEC.md`. Canon
 | `research-planner` | Research questions → deterministic task plans, gap detection, priority, budgets, dead-end detection + recovery, resumable sessions | `archive-connectors`, `graphrag-retrieval` | M4 |
 | `fan-analysis` | Associates (witness/godparent/neighbour/travel companion), repetition scoring, ego networks, community detection, FAN-derived hypotheses | `identity-resolution` | M5 |
 | `migration-analysis` | Galicia→Argentina corridor first: routes, passenger manifests, departure/arrival/settlement inference, chain-migration clusters, migration timelines | `identity-resolution`, `fan-analysis` | M5 |
-| `mcp-server` | Read-only MCP tools exposing the graph to LM Studio/Bionic (`search_person`, `get_claim_provenance`, `explain_conclusion`, `list_evidence_gaps`) — preserves the Hermes-skill origin as a stable contract | `graphrag-retrieval`, `reports` | M6 |
+| `mcp-server` | Read-only MCP tools exposing the graph to LM Studio/Bionic (`search_person`, `get_claim_provenance`, `explain_conclusion`, `list_evidence_gaps`) — preserves the agent-skill origin as a stable contract | `graphrag-retrieval`, `reports` | M6 |
 
 **Cycles:** none. `evidence-engine` must never import from any AI or connector module; enforced by an import-linter rule, because that boundary is what makes conclusions reproducible.
 

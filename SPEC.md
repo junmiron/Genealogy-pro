@@ -3,7 +3,7 @@
 **Version:** 4.0 · **Status:** For approval (Phase 1 gate) · **Date:** 2026-10-23
 **Repo:** `D:/Code/Genealogy-pro` · **Module index:** [CAPABILITY-MAP.md](CAPABILITY-MAP.md) · **Rationale for every change from v3:** [docs/DESIGN-REVIEW.md](docs/DESIGN-REVIEW.md)
 
-This spec supersedes `D:/Code/hermes-genealogy-pro-v3/SPEC.md` (19,013 lines). That document's domain model and methodology are carried forward essentially unchanged; its delivery architecture, agent orchestration, infrastructure requirements and confidence thresholds are replaced. Where this spec is silent, v3 is **not** authoritative — ask.
+This spec supersedes `docs/legacy/v3-SPEC.md` (19,013 lines). That document's domain model and methodology are carried forward essentially unchanged; its delivery architecture, agent orchestration, infrastructure requirements and confidence thresholds are replaced. Where this spec is silent, v3 is **not** authoritative — ask.
 
 ---
 
@@ -40,18 +40,18 @@ Multi-user collaboration, work queues and review roles · paid or credentialed a
 
 | # | Decision | Replaces (v3) | Why |
 |---|---|---|---|
-| AD-1 | **Local-first single process.** FastAPI backend + Vite/React SPA served on `127.0.0.1:8765`. No Docker. | 7-container Compose stack ([SPEC v3:1107](<D:/Code/hermes-genealogy-pro-v3/SPEC.md>)) | Docker is not installed on this machine; the mandated stack could never run. |
+| AD-1 | **Local-first single process.** FastAPI backend + Vite/React SPA served on `127.0.0.1:8765`. No Docker. | 7-container Compose stack ([v3:1107](docs/legacy/v3-SPEC.md)) | Docker is not installed on this machine; the mandated stack could never run. |
 | AD-2 | **SQLite (WAL) + FTS5 + `sqlite-vec`** as system of record, behind a `GraphStore` port. Recursive CTEs for traversal. | Neo4j 5 + APOC + GDS | Zero-install; claims-as-nodes is naturally relational; personal-tree scale (10⁴–10⁵ persons) needs no graph DB. Neo4j remains an optional adapter. |
-| AD-3 | **In-process job table** with `anyio` workers; LLM concurrency = 1 per loaded model slot. | Redis + worker fleet ([SPEC v3:1076](<D:/Code/hermes-genealogy-pro-v3/SPEC.md>)) | LM Studio serves one model slot; a distributed queue adds failure modes without adding throughput. |
+| AD-3 | **In-process job table** with `anyio` workers; LLM concurrency = 1 per loaded model slot. | Redis + worker fleet ([v3:1076](docs/legacy/v3-SPEC.md)) | LM Studio serves one model slot; a distributed queue adds failure modes without adding throughput. |
 | AD-4 | **LM Studio is optional at runtime.** Preflight probes `GET /v1/models`; AI features disable themselves with clear guidance when unreachable. | Implicit always-available AI | Your local server is currently disabled (`enableLocalService = false`). All integrity guarantees are deterministic, so the app must not depend on a model. |
-| AD-5 | **Deterministic adjudication.** Scoring/validation/contradictions/projection are pure functions. The LLM layer cannot write `Claim.status`, create a `Source`, or merge persons. | 14 cooperating agents doing evidence work ([SPEC v3:14782](<D:/Code/hermes-genealogy-pro-v3/SPEC.md>)) | v3's scoring rules are arithmetic; routing them through a model destroys reproducibility, and an agent that both reads archives and writes claims is exactly the failure mode v3's forbidden-behaviours list exists to prevent. |
-| AD-6 | **Local VLM transcription is primary** for handwriting and paleography (Qwen3.8-27B / gemma-4-12B with `mmproj`, already downloaded). Tesseract as fallback/grounding only. | Kraken + Tesseract primary, vision "future" ([SPEC v3:5553](<D:/Code/hermes-genealogy-pro-v3/SPEC.md>)) | Training Kraken models for Spanish/Polish paleography is a research project; capable multilingual vision models are already on this machine. |
-| AD-7 | **Embedding dimension is configuration, recorded in index metadata**, never hardcoded. Default target: `jina-embeddings-v4` (Matryoshka, ≤2048). Changing embedder triggers a re-index job. | `vector dimensions: 1536` ([SPEC v3:1185](<D:/Code/hermes-genealogy-pro-v3/SPEC.md>)) | 1536 is OpenAI's `text-embedding-3-small`; you are not calling OpenAI. |
-| AD-8 | **Token budget sized to the loaded model** (your configured default context is 8,192). Evidence packages are built against an explicit budget with priority-based truncation and a stated omission list. | Unlimited-length context priority lists ([SPEC v3:4908](<D:/Code/hermes-genealogy-pro-v3/SPEC.md>)) | Otherwise retrieval silently overflows and answers degrade unpredictably. |
-| AD-9 | **T0 capture carries v1.** Providers are tiered T0 (manual/file/GEDCOM), T1 (documented API + credentials, deferred), T2 (HTML retrieval, only after per-site ToS review). | 7 uniform connectors ([SPEC v3:2641](<D:/Code/hermes-genealogy-pro-v3/SPEC.md>)) | Most target archives have no public programmatic search; the spec forbids bypassing auth. Manual capture is always available, ToS-clean, and usually the highest-quality evidence. |
+| AD-5 | **Deterministic adjudication.** Scoring/validation/contradictions/projection are pure functions. The LLM layer cannot write `Claim.status`, create a `Source`, or merge persons. | 14 cooperating agents doing evidence work ([v3:14782](docs/legacy/v3-SPEC.md)) | v3's scoring rules are arithmetic; routing them through a model destroys reproducibility, and an agent that both reads archives and writes claims is exactly the failure mode v3's forbidden-behaviours list exists to prevent. |
+| AD-6 | **Local VLM transcription is primary** for handwriting and paleography (Qwen3.8-27B / gemma-4-12B with `mmproj`, already downloaded). Tesseract as fallback/grounding only. | Kraken + Tesseract primary, vision "future" ([v3:5553](docs/legacy/v3-SPEC.md)) | Training Kraken models for Spanish/Polish paleography is a research project; capable multilingual vision models are already on this machine. |
+| AD-7 | **Embedding dimension is configuration, recorded in index metadata**, never hardcoded. Default target: `jina-embeddings-v4` (Matryoshka, ≤2048). Changing embedder triggers a re-index job. | `vector dimensions: 1536` ([v3:1185](docs/legacy/v3-SPEC.md)) | 1536 is OpenAI's `text-embedding-3-small`; you are not calling OpenAI. |
+| AD-8 | **Token budget sized to the loaded model** (your configured default context is 8,192). Evidence packages are built against an explicit budget with priority-based truncation and a stated omission list. | Unlimited-length context priority lists ([v3:4908](docs/legacy/v3-SPEC.md)) | Otherwise retrieval silently overflows and answers degrade unpredictably. |
+| AD-9 | **T0 capture carries v1.** Providers are tiered T0 (manual/file/GEDCOM), T1 (documented API + credentials, deferred), T2 (HTML retrieval, only after per-site ToS review). | 7 uniform connectors ([v3:2641](docs/legacy/v3-SPEC.md)) | Most target archives have no public programmatic search; the spec forbids bypassing auth. Manual capture is always available, ToS-clean, and usually the highest-quality evidence. |
 | AD-10 | **MyHeritage integration = GEDCOM round-trip + user-captured citations.** No authenticated session scraping. | — (new) | MyHeritage exposes no general public records API for individual accounts; scripted access to a logged-in session breaches their ToS and risks your account. GEDCOM import/export is the sanctioned path, and it also exercises the round-trip-integrity requirement. |
-| AD-11 | **Region packs** make geography declarative data. | Hardcoded country routing ([SPEC v3:2641-2700](<D:/Code/hermes-genealogy-pro-v3/SPEC.md>)) | Requirement 3: adding Poland/Italy/France must not require code changes. |
-| AD-12 | **Place authority = Wikidata QID** (+ optional GeoNames later), with historical jurisdiction chains. | `Place` with bare lat/lng, no authority ([SPEC v3:~1938](<D:/Code/hermes-genealogy-pro-v3/SPEC.md>)) | FAN neighbour and migration inference both depend on two records meaning *the same place*; parish boundaries move over time. Wikidata's SPARQL endpoint needs no credentials. |
+| AD-11 | **Region packs** make geography declarative data. | Hardcoded country routing ([v3:2641-2700](docs/legacy/v3-SPEC.md)) | Requirement 3: adding Poland/Italy/France must not require code changes. |
+| AD-12 | **Place authority = Wikidata QID** (+ optional GeoNames later), with historical jurisdiction chains. | `Place` with bare lat/lng, no authority ([v3:~1938](docs/legacy/v3-SPEC.md)) | FAN neighbour and migration inference both depend on two records meaning *the same place*; parish boundaries move over time. Wikidata's SPARQL endpoint needs no credentials. |
 | AD-13 | **Living-person privacy is a first-class module.** Redaction applies to every export surface. | Absent from v3 (zero mentions of living persons/redaction) | EU-based research on real families; GDPR-relevant, and GEDCOM exports are commonly shared with relatives. |
 
 ---
@@ -139,7 +139,7 @@ Any failure ⇒ status is at most `HIGHLY_LIKELY`, and the UI must state which c
 
 ## 6. AI backend contract — LM Studio
 
-**Endpoint:** OpenAI-compatible, default `http://localhost:1234/v1`, configurable (`HERMES_LMSTUDIO_BASE_URL`). No other provider is supported in v1; the client interface stays provider-neutral so one is possible later.
+**Endpoint:** OpenAI-compatible, default `http://localhost:1234/v1`, configurable (`GPRO_LMSTUDIO_BASE_URL`). No other provider is supported in v1; the client interface stays provider-neutral so one is possible later.
 
 | Capability | Endpoint | Notes |
 |---|---|---|
@@ -203,8 +203,8 @@ uv sync                                    # install backend + dev deps from uv.
 cd web && npm install                      # frontend deps (Node 26)
 
 # Develop
-uv run hermes serve                        # http://127.0.0.1:8765  (API + built SPA)
-uv run hermes serve --reload               # API autoreload
+uv run gpro serve                          # http://127.0.0.1:8765  (API + built SPA)
+uv run gpro serve --reload                 # API autoreload
 cd web && npm run dev                      # Vite dev server, proxies /api to :8765
 
 # Quality gates (all must pass before commit)
@@ -215,12 +215,12 @@ uv run mypy src                            # strict on domain/normalization/evid
 cd web && npm run lint && npm run test -- --run && npm run build
 
 # Data operations
-uv run hermes db init                      # create + migrate data/hermes.db
-uv run hermes db backup  --out backups/    # lossless JSONL snapshot
-uv run hermes db restore --in  backups/<file>.jsonl.gz
-uv run hermes ai preflight                 # probe LM Studio, report models/capabilities
-uv run hermes gedcom inspect <file>        # parse report: records, unknown tags, repair plan
-uv run hermes gedcom import  <file> --dry-run
+uv run gpro db init                        # create + migrate data/genealogy.db
+uv run gpro db backup  --out backups/      # lossless JSONL snapshot
+uv run gpro db restore --in  backups/<file>.jsonl.gz
+uv run gpro ai preflight                   # probe LM Studio, report models/capabilities
+uv run gpro gedcom inspect <file>          # parse report: records, unknown tags, repair plan
+uv run gpro gedcom import  <file> --dry-run
 ```
 
 ---
@@ -231,7 +231,7 @@ uv run hermes gedcom import  <file> --dry-run
 D:/Code/Genealogy-pro/
 ├── SPEC.md · CAPABILITY-MAP.md · README.md · CHANGELOG.md · LICENSE
 ├── pyproject.toml · uv.lock · .gitignore · .editorconfig
-├── src/hermes_genealogy/
+├── src/genealogy_pro/
 │   ├── domain/            # entities, ids (uuid v7), value objects, invariants      [domain-model]
 │   ├── normalization/     # dates.py names.py places.py                             [normalization]
 │   ├── storage/           # engine.py migrations/ repositories/ provenance_log.py
@@ -249,7 +249,7 @@ D:/Code/Genealogy-pro/
 │   └── app/               # main.py routes/ deps.py config.py errors.py logging.py  [app-shell-ui backend]
 ├── packs/es-ES/galicia/ · packs/ar/            # declarative region data
 ├── web/                   # Vite + React + TS SPA: src/{routes,components,views,lib,state}
-├── data/                  # RUNTIME — gitignored: hermes.db, media/, exports/, backups/
+├── data/                  # RUNTIME — gitignored: genealogy.db, media/, exports/, backups/
 ├── tests/
 │   ├── unit/  integration/  e2e/
 │   └── fixtures/          # gedcom/ (incl. myheritage_sample/), llm/ (recorded replays), images/
@@ -265,10 +265,10 @@ Module ids from [CAPABILITY-MAP.md](CAPABILITY-MAP.md) map 1:1 to directories; a
 Python: `ruff` (lint + format, line length 100), `mypy --strict` on `domain/`, `normalization/`, `evidence/`, `gedcom/`; Pydantic v2 models at boundaries; frozen dataclasses or `@dataclass(frozen=True)` for pure values. Naming: `snake_case` modules matching module ids, `PascalCase` domain types, `StrEnum` for statuses/bands, no abbreviations except established genealogy terms (`gedcom`, `quay`, `fan`). Docstrings state the rule and cite the spec section — a scoring function should say *why* 0.85.
 
 ```python
-# src/hermes_genealogy/evidence/scoring.py
+# src/genealogy_pro/evidence/scoring.py
 """Confidence scoring. SPEC §5 — deterministic, no LLM, no I/O."""
-from hermes_genealogy.domain import EvidenceSet, ComponentScores, ConfidenceBand
-from hermes_genealogy.evidence.policy import Policy
+from genealogy_pro.domain import EvidenceSet, ComponentScores, ConfidenceBand
+from genealogy_pro.evidence.policy import Policy
 
 def independence_score(evidence: EvidenceSet) -> float:
     """Distinct record types and distinct providers, per SPEC §5.
@@ -339,7 +339,7 @@ Every bug fix starts with a failing test reproducing it. A test is never deleted
 - Keep `evidence/` free of imports from `ai/`, `providers/`, `app/` — enforced by an import-linter rule in CI.
 - Preserve unknown GEDCOM tags verbatim (round-trip integrity is a correctness property, not a nicety).
 - Tombstone rather than delete; append to the provenance log.
-- Take a `hermes db backup` before every migration and test restore on one fixture DB.
+- Take a `gpro db backup` before every migration and test restore on one fixture DB.
 - Update this spec in the same change when behaviour or thresholds move; record threshold changes as ADRs.
 
 **Ask first**
@@ -354,7 +354,7 @@ Every bug fix starts with a failing test reproducing it. A test is never deleted
 - Set `Claim.status` from LLM output, auto-merge people at any score, or delete provenance/contradictions.
 - Commit secrets, credentials, `data/`, media files, or exported GEDCOMs containing living persons.
 - Push to a remote without your explicit request.
-- Modify anything under `D:/Code/hermes-genealogy-pro-v3` (read-only reference).
+- Edit the archived v3 reference under `docs/legacy/`, or the external scaffold it was copied from — both are read-only.
 
 ---
 
@@ -375,7 +375,7 @@ v3's targets assumed server-side infrastructure and cloud models; these reflect 
 
 ## 14. Milestone acceptance criteria
 
-**M0 — foundation.** `hermes db init` creates a migrated DB; date grammar parses/round-trips all v3-style and GEDCOM-style values under property tests; name variant rules pass the Galician/Spanish fixture set; provenance log records every mutation; backup→restore is byte-identical on a seeded corpus.
+**M0 — foundation.** `gpro db init` creates a migrated DB; date grammar parses/round-trips all v3-style and GEDCOM-style values under property tests; name variant rules pass the Galician/Spanish fixture set; provenance log records every mutation; backup→restore is byte-identical on a seeded corpus.
 
 **M1 — first usable app.**
 1. MyHeritage GEDCOM imports with a repair report; unknown vendor tags preserved and re-exported verbatim; round-trip property test passes (import → export → import yields an identical model).

@@ -30,10 +30,10 @@ Specification approved · implementation not started.
 ## Quick start (once implemented)
 
 ```bash
-uv sync                       # backend deps (Python pinned to 3.12 via uv)
-uv run hermes db init         # create + migrate data/hermes.db
-uv run hermes ai preflight    # check LM Studio is reachable and report capabilities
-uv run hermes serve           # http://127.0.0.1:8765
+uv sync                        # backend deps (Python pinned to 3.12 via uv)
+uv run gpro db init            # create + migrate data/genealogy.db
+uv run gpro ai preflight       # check LM Studio is reachable and report capabilities
+uv run gpro serve              # http://127.0.0.1:8765
 ```
 
 Frontend development: `cd web && npm install && npm run dev`.
