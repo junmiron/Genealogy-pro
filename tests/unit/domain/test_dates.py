@@ -103,6 +103,44 @@ def test_julian_dates_are_validated_against_the_julian_leap_rule() -> None:
         CalendarDate(year=1700, month=2, day=29)
 
 
+@pytest.mark.parametrize("year", [300, 500, 700, 1500, 1700, 1800, 1900, 2100])
+def test_julian_february_of_a_gregorian_common_century_year_still_spans_its_month(
+    year: int,
+) -> None:
+    """Leap in the Julian rule, common in the proleptic Gregorian one — and it must still compare.
+
+    Feeding day 29 of such a month to `datetime.date` raised "day is out of range for month", so an
+    old-style entry like FEB 1500 crashed instead of producing a verdict. Hypothesis found this on
+    generated dates; every year below is where the two leap rules disagree.
+    """
+    first, last = CalendarDate(year=year, month=2, calendar=Calendar.JULIAN).to_ordinal_range()
+    assert last - first + 1 == 29
+
+
+def test_julian_leap_day_that_the_gregorian_calendar_lacks_sits_between_its_neighbours() -> None:
+    """`@#DJulian@ 29 FEB 1500` validates as Julian, so it must also be placeable on a day scale."""
+    leap = CalendarDate(year=1500, month=2, day=29, calendar=Calendar.JULIAN).to_ordinal_range()
+    before = CalendarDate(year=1500, month=2, day=28, calendar=Calendar.JULIAN).to_ordinal_range()[
+        0
+    ]
+    after = CalendarDate(year=1500, month=3, day=1, calendar=Calendar.JULIAN).to_ordinal_range()[0]
+
+    assert leap[0] == leap[1]  # one named day, not a span
+    assert before + 1 == leap[0] == after - 1
+
+
+def test_gregorian_ordinals_still_agree_with_the_standard_library() -> None:
+    """The calendar-aware formula must not drift from `date.toordinal()` where stdlib reaches."""
+    for year in (1, 1500, 1884, 1982, 2026):
+        for month in range(1, 13):
+            assert Calendar.GREGORIAN.ordinal(year, month, 1) == date(year, month, 1).toordinal()
+
+
+def test_the_two_reckonings_place_one_civil_date_on_different_days() -> None:
+    """Expected divergence: the scales differ, which is why comparison refuses to cross them."""
+    assert Calendar.JULIAN.ordinal(1500, 3, 1) != Calendar.GREGORIAN.ordinal(1500, 3, 1)
+
+
 def test_iso_renders_only_the_parts_that_are_known() -> None:
     assert CalendarDate(year=1884).iso() == "1884"
     assert CalendarDate(year=1884, month=3).iso() == "1884-03"

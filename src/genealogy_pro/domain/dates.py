@@ -30,6 +30,11 @@ from genealogy_pro.domain.enums import ComparisonResult, TriState
 
 _MAX_YEAR = 9999
 
+#: The Julian Day Number of 0001-01-01 (proleptic Gregorian) is 1721426, and `toordinal()` calls
+#: that same day 1 — so `ordinal = jdn - this` lands both calendars on the ordinal scale of
+#: :meth:`datetime.date.toordinal`. See :meth:`Calendar.ordinal` for why that matters.
+_JDN_MINUS_ORDINAL = 1721425
+
 
 class Calendar(StrEnum):
     """The reckoning a date was written in; only the two West European ones appear here."""
@@ -51,6 +56,25 @@ class Calendar(StrEnum):
         if self is Calendar.JULIAN and month == 2:
             return 29 if self.is_leap_year(year) else 28
         return py_calendar.monthrange(year, month)[1]
+
+    def ordinal(self, year: int, month: int, day: int) -> int:
+        """Day number of this calendar's civil date, on the proleptic-Gregorian ordinal scale.
+
+        Never hands a calendar-specific day to :class:`datetime.date`, which is what makes it safe.
+        1500 and 1700 are leap years in the Julian reckoning and common years in the proleptic
+        Gregorian one, so `date(1500, 2, 29)` — a real day named by an old-style parish entry —
+        raises instead of counting. Every month-end therefore goes through this arithmetic.
+
+        The formula is the standard Julian Day Number, shifted by a constant chosen so Gregorian
+        results are identical to :meth:`datetime.date.toordinal`. Cross-calendar comparison stays
+        refused by :func:`compare_dates`; within one calendar the scale is continuous and correct.
+        """
+        shifted_year = year + 4800 - (14 - month) // 12
+        shifted_month = month + 12 * ((14 - month) // 12) - 3
+        day_number = day + (153 * shifted_month + 2) // 5 + 365 * shifted_year + shifted_year // 4
+        if self is Calendar.JULIAN:
+            return day_number - 32083 - _JDN_MINUS_ORDINAL
+        return day_number - shifted_year // 100 + shifted_year // 400 - 32045 - _JDN_MINUS_ORDINAL
 
 
 class DatePrecision(StrEnum):
@@ -157,17 +181,22 @@ class CalendarDate:
         only month and year are, one year when only the year is. A year-only date covering its whole
         year is what makes ``1884`` consistent with ``12 MAR 1884`` instead of conflicting with it.
 
-        Ordinals are computed on the proleptic-Gregorian reckoning for both calendars, which is safe
-        only because :func:`compare_dates` refuses to compare across calendars.
+        Day numbers come from :meth:`Calendar.ordinal`, each calendar counting its own days —
+        including the Julian leap days that the proleptic Gregorian calendar lacks. Cross-calendar
+        comparison stays refused by :func:`compare_dates`.
         """
         month = self.month
         if month is None:
-            return (date(self.year, 1, 1).toordinal(), date(self.year, 12, 31).toordinal())
+            first = self.calendar.ordinal(self.year, 1, 1)
+            return (first, self.calendar.ordinal(self.year, 12, 31))
         if self.day is not None:
-            stated = date(self.year, month, self.day).toordinal()
+            stated = self.calendar.ordinal(self.year, month, self.day)
             return (stated, stated)
         last_day = self.calendar.last_day_of_month(self.year, month)
-        return (date(self.year, month, 1).toordinal(), date(self.year, month, last_day).toordinal())
+        return (
+            self.calendar.ordinal(self.year, month, 1),
+            self.calendar.ordinal(self.year, month, last_day),
+        )
 
 
 @dataclass(frozen=True, slots=True)
