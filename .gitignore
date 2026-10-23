@@ -1,0 +1,43 @@
+# --- runtime data (never commit: contains real family records) ---
+data/
+*.db
+*.db-wal
+*.db-shm
+backups/
+exports/
+
+# --- privacy guard: real exports may contain living persons ---
+# Tracked only if explicitly anonymised; see SPEC.md §15 Q1.
+tests/fixtures/gedcom/myheritage_sample/
+!tests/fixtures/gedcom/anonymised/
+
+# --- python ---
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+htmlcov/
+.coverage
+coverage.xml
+
+# --- node / vite ---
+node_modules/
+web/dist/
+web/.vite/
+npm-debug.log*
+
+# --- secrets & local config ---
+.env
+.env.*
+*.key
+credentials.json
+
+# --- editors / OS ---
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json

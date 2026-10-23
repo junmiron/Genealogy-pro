@@ -1,0 +1,65 @@
+# Capability Map — Genealogy Pro v4
+
+**Status: APPROVED 2026-10-23** (with amendments below). Module ids are kebab-case, chosen once, never renamed.
+Supersedes the v3 phase list in `D:/Code/hermes-genealogy-pro-v3/SPEC.md`. Canonical project spec: [SPEC.md](SPEC.md).
+
+## Approved decisions
+
+| # | Decision | Source |
+|---|---|---|
+| 1 | Repo at `D:/Code/Genealogy-pro`; v3 folder left untouched | User |
+| 2 | Frontend **Vite + React + TypeScript** (no Next.js — no server deployment) | User |
+| 3 | First research target **Galicia → Argentina**; architecture must extend to all Spain, Poland, Italy, France via **region packs**, not code changes | User |
+| 4 | **No paid/credentialed archive APIs in v1.** Free/open sources only. MyHeritage integration is **GEDCOM round-trip + user-captured citations** — no authenticated scraping (ToS + account risk; also forbidden by v3 §Out Of Scope) | User |
+| 5 | **VLM transcription moves into M1** — the user has handwritten notes and documents to digitise | User |
+| 6 | Local-first: SQLite/WAL + FTS5 + `sqlite-vec`; Neo4j/Qdrant are optional later adapters behind M0 ports | Review §3.A |
+| 7 | LM Studio is an **accelerator, not a dependency**; app fully functional with the local server off | Review §3.D |
+| 8 | **Deterministic adjudication.** LLM proposes into a review queue; only deterministic code or a human sets `Claim.status` | Review §3.C |
+| 9 | **One** versioned confidence policy, replacing v3's four conflicting PROVEN gates | Review §3.B |
+
+---
+
+## Modules
+
+| id | Responsibility | Depends on | Milestone |
+|---|---|---|---|
+| `domain-model` | Canonical entities (Person, Source, Evidence, Claim, Event, Place, Associate, Migration, NameVariant, Hypothesis, Contradiction, ResearchQuestion/Task), immutable ids, invariants, `GraphStore` port | — | M0 |
+| `normalization` | Genealogical date grammar (`ABT/BEF/AFT/INT/FROM/TO`, calendar escapes), name variants + phonetic/fuzzy comparison, place authority (Wikidata/QID) + jurisdiction chains | `domain-model` | M0 |
+| `storage-sqlite` | SQLite/WAL system of record, migrations, append-only provenance log, recursive-CTE traversal, FTS5, lossless JSONL backup/restore | `domain-model` | M0 |
+| `evidence-engine` | **Deterministic.** QUAY/tier mapping, single confidence policy, independence/corroboration/event-proximity scoring, claim validation, contradiction detection, proof-standard gate, derived-tree projection | `domain-model`, `normalization`, `storage-sqlite` | M1 |
+| `gedcom` | Import/export/repair/validate 5.5.1 + 7.0, **lossless preservation of unknown vendor tags**, round-trip integrity, dedup candidates, lossy-export warnings where GEDCOM cannot carry claims | `evidence-engine`, `normalization` | M1 |
+| `capture-manual` | T0 provider: hand-entered and file-drop evidence (image/PDF/note) with citation, repository, media links → review queue | `storage-sqlite`, `evidence-engine` | M1 |
+| `region-packs` | Declarative per-region packs: record-type catalogue, source-tier defaults, civil/parish cutover dates, naming + surname-order conventions, name-variant rules, language set, paleography hints, corridors. Adding Poland = adding a pack, not editing code | `domain-model`, `normalization` | M1 (`es-ES/galicia`, `ar`) |
+| `lmstudio-bridge` | OpenAI-compatible client: preflight/capability probe, chat, vision (`mmproj`), embeddings, JSON-schema-constrained outputs, concurrency = 1 per model slot, token budgeting, recorded-fixture replay harness. **Cannot write claim status.** | `domain-model` | M1 |
+| `transcription-extraction` | VLM/OCR transcription with confidence spans → proposed evidence; entity extraction (persons/places/dates/relationships/witnesses); human review queue; handwritten-note support | `lmstudio-bridge`, `normalization`, `capture-manual`, `region-packs` | M1 |
+| `privacy-export` | Living-person detection + redaction across every export, GDPR data export/erasure, OS-keyring credential store | `storage-sqlite`, `gedcom` | M2 |
+| `reports` | Research report, proof argument, evidence/timeline/migration/FAN reports, explainability-chain view; Markdown → HTML/PDF | `evidence-engine`, `transcription-extraction` | M2 |
+| `app-shell-ui` | FastAPI host + Vite/React workspace: dashboard, tree, person + timeline, capture, evidence inbox/review queue, contradictions, source viewer with transcript overlay, graph explorer, reports | most modules; grows one vertical slice per milestone | M1+ |
+| `archive-connectors` | Provider interface (`capabilities`/`search`/`fetch`/`rate_limit`), tiering T0/T1/T2, router by region + record type from pack data, cache, rate limits, mandatory provenance. **Free/open sources only in v1**, each gated on a per-site ToS check | `domain-model`, `storage-sqlite`, `region-packs` | M3 |
+| `identity-resolution` | Merge-candidate scoring, never auto-merge, review workflow, split/undo, cross-repository correlation | `evidence-engine`, `archive-connectors` | M3 |
+| `graphrag-retrieval` | Hybrid retrieval (FTS5 + vectors) inside a token budget sized to the loaded model, evidence-package builder, cited answers, refuse-to-answer gate | `lmstudio-bridge`, `evidence-engine` | M4 |
+| `research-planner` | Research questions → deterministic task plans, gap detection, priority, budgets, dead-end detection + recovery, resumable sessions | `archive-connectors`, `graphrag-retrieval` | M4 |
+| `fan-analysis` | Associates (witness/godparent/neighbour/travel companion), repetition scoring, ego networks, community detection, FAN-derived hypotheses | `identity-resolution` | M5 |
+| `migration-analysis` | Galicia→Argentina corridor first: routes, passenger manifests, departure/arrival/settlement inference, chain-migration clusters, migration timelines | `identity-resolution`, `fan-analysis` | M5 |
+| `mcp-server` | Read-only MCP tools exposing the graph to LM Studio/Bionic (`search_person`, `get_claim_provenance`, `explain_conclusion`, `list_evidence_gaps`) — preserves the Hermes-skill origin as a stable contract | `graphrag-retrieval`, `reports` | M6 |
+
+**Cycles:** none. `evidence-engine` must never import from any AI or connector module; enforced by an import-linter rule, because that boundary is what makes conclusions reproducible.
+
+---
+
+## Build order — every milestone ships something usable
+
+```
+M0  domain-model → normalization → storage-sqlite                    (foundation)
+M1  evidence-engine → gedcom → capture-manual → region-packs
+    → lmstudio-bridge → transcription-extraction → app-shell-ui(v0.1) ← FIRST USABLE APP
+M2  privacy-export → reports                                          (deliverables + safe sharing)
+M3  archive-connectors(free sources) → identity-resolution            (automated discovery begins)
+M4  graphrag-retrieval → research-planner                             ("ask questions" mode)
+M5  fan-analysis → migration-analysis                                 (specialist methodology)
+M6  mcp-server (+ optional Neo4j/Qdrant adapters, T1/T2 connectors)
+```
+
+Deferred past v1: DNA (§18 of v3), Kraken paleography model training, multi-user teams/work queues, Kubernetes/CI-CD fleet work, paid archive APIs.
+
+**M1 in one sentence:** import your MyHeritage GEDCOM without damaging it, photograph or scan a handwritten note, have the local vision model transcribe and propose structured evidence, review-and-accept it into an evidence-scored tree that shows contradictions instead of hiding them, and export a clean GEDCOM back — with LM Studio switched off still working as a full evidence manager.

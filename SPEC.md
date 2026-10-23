@@ -1,0 +1,406 @@
+# SPEC — Genealogy Pro v4
+
+**Version:** 4.0 · **Status:** For approval (Phase 1 gate) · **Date:** 2026-10-23
+**Repo:** `D:/Code/Genealogy-pro` · **Module index:** [CAPABILITY-MAP.md](CAPABILITY-MAP.md) · **Rationale for every change from v3:** [docs/DESIGN-REVIEW.md](docs/DESIGN-REVIEW.md)
+
+This spec supersedes `D:/Code/hermes-genealogy-pro-v3/SPEC.md` (19,013 lines). That document's domain model and methodology are carried forward essentially unchanged; its delivery architecture, agent orchestration, infrastructure requirements and confidence thresholds are replaced. Where this spec is silent, v3 is **not** authoritative — ask.
+
+---
+
+## 1. Objective
+
+Build a **local-first desktop-style web application** for evidence-driven genealogical research, in which every conclusion is derived from cited sources and can be traced back through its full provenance chain.
+
+The user is a solo researcher (you) reconstructing **Galician → Argentine** family lines, with existing work already on MyHeritage that must be imported without loss. The system must extend to the rest of Spain, Poland, Italy and France by adding declarative *region packs* rather than changing code.
+
+### User stories
+
+1. I import my MyHeritage GEDCOM and every person, family, note, source citation and media reference survives — including vendor tags the app does not understand.
+2. I photograph a handwritten note or parish record; the local vision model transcribes it with per-region confidence; I review the transcription and accept/reject each extracted fact before anything becomes evidence.
+3. I type an ancestor's name, approximate birth year and place; the app shows candidate records from free sources (M3+) and lets me attach manually captured evidence immediately (M1).
+4. I see a family tree where every parent-child edge carries a confidence band and an evidence count, and where **competing parentage is displayed as unresolved rather than silently resolved**.
+5. I click any conclusion and get: claim → evidence → source → repository → citation → confidence calculation → contradictions → reasoning path. If any link is missing, the UI must say *not proven*.
+6. I generate a research report and a GPS-style proof argument, printable to PDF/HTML.
+7. I export GEDCOM back to MyHeritage without losing data on round-trip.
+8. With LM Studio not running, every non-AI feature still works.
+
+### What success looks like
+
+A researcher can begin with *name + approximate date + approximate place*, and end with an evidence-based reconstruction carrying citations, a proof argument, a timeline and a GEDCOM export — while provenance, explainability, auditability and **reproducibility** hold for every conclusion. Reproducibility is added to v3's list deliberately: identical inputs must yield identical confidence scores across runs, machines and model reloads.
+
+---
+
+## 2. Non-goals (v1)
+
+Multi-user collaboration, work queues and review roles · paid or credentialed archive APIs · authenticated scraping of any site (including MyHeritage) · DNA/genetic genealogy · Kraken paleography model training · Kubernetes/CI-CD fleet infrastructure · Neo4j/Qdrant deployments (ports exist; adapters deferred) · mobile apps · real-time sync between machines.
+
+---
+
+## 3. Architecture decisions
+
+| # | Decision | Replaces (v3) | Why |
+|---|---|---|---|
+| AD-1 | **Local-first single process.** FastAPI backend + Vite/React SPA served on `127.0.0.1:8765`. No Docker. | 7-container Compose stack ([SPEC v3:1107](<D:/Code/hermes-genealogy-pro-v3/SPEC.md>)) | Docker is not installed on this machine; the mandated stack could never run. |
+| AD-2 | **SQLite (WAL) + FTS5 + `sqlite-vec`** as system of record, behind a `GraphStore` port. Recursive CTEs for traversal. | Neo4j 5 + APOC + GDS | Zero-install; claims-as-nodes is naturally relational; personal-tree scale (10⁴–10⁵ persons) needs no graph DB. Neo4j remains an optional adapter. |
+| AD-3 | **In-process job table** with `anyio` workers; LLM concurrency = 1 per loaded model slot. | Redis + worker fleet ([SPEC v3:1076](<D:/Code/hermes-genealogy-pro-v3/SPEC.md>)) | LM Studio serves one model slot; a distributed queue adds failure modes without adding throughput. |
+| AD-4 | **LM Studio is optional at runtime.** Preflight probes `GET /v1/models`; AI features disable themselves with clear guidance when unreachable. | Implicit always-available AI | Your local server is currently disabled (`enableLocalService = false`). All integrity guarantees are deterministic, so the app must not depend on a model. |
+| AD-5 | **Deterministic adjudication.** Scoring/validation/contradictions/projection are pure functions. The LLM layer cannot write `Claim.status`, create a `Source`, or merge persons. | 14 cooperating agents doing evidence work ([SPEC v3:14782](<D:/Code/hermes-genealogy-pro-v3/SPEC.md>)) | v3's scoring rules are arithmetic; routing them through a model destroys reproducibility, and an agent that both reads archives and writes claims is exactly the failure mode v3's forbidden-behaviours list exists to prevent. |
+| AD-6 | **Local VLM transcription is primary** for handwriting and paleography (Qwen3.8-27B / gemma-4-12B with `mmproj`, already downloaded). Tesseract as fallback/grounding only. | Kraken + Tesseract primary, vision "future" ([SPEC v3:5553](<D:/Code/hermes-genealogy-pro-v3/SPEC.md>)) | Training Kraken models for Spanish/Polish paleography is a research project; capable multilingual vision models are already on this machine. |
+| AD-7 | **Embedding dimension is configuration, recorded in index metadata**, never hardcoded. Default target: `jina-embeddings-v4` (Matryoshka, ≤2048). Changing embedder triggers a re-index job. | `vector dimensions: 1536` ([SPEC v3:1185](<D:/Code/hermes-genealogy-pro-v3/SPEC.md>)) | 1536 is OpenAI's `text-embedding-3-small`; you are not calling OpenAI. |
+| AD-8 | **Token budget sized to the loaded model** (your configured default context is 8,192). Evidence packages are built against an explicit budget with priority-based truncation and a stated omission list. | Unlimited-length context priority lists ([SPEC v3:4908](<D:/Code/hermes-genealogy-pro-v3/SPEC.md>)) | Otherwise retrieval silently overflows and answers degrade unpredictably. |
+| AD-9 | **T0 capture carries v1.** Providers are tiered T0 (manual/file/GEDCOM), T1 (documented API + credentials, deferred), T2 (HTML retrieval, only after per-site ToS review). | 7 uniform connectors ([SPEC v3:2641](<D:/Code/hermes-genealogy-pro-v3/SPEC.md>)) | Most target archives have no public programmatic search; the spec forbids bypassing auth. Manual capture is always available, ToS-clean, and usually the highest-quality evidence. |
+| AD-10 | **MyHeritage integration = GEDCOM round-trip + user-captured citations.** No authenticated session scraping. | — (new) | MyHeritage exposes no general public records API for individual accounts; scripted access to a logged-in session breaches their ToS and risks your account. GEDCOM import/export is the sanctioned path, and it also exercises the round-trip-integrity requirement. |
+| AD-11 | **Region packs** make geography declarative data. | Hardcoded country routing ([SPEC v3:2641-2700](<D:/Code/hermes-genealogy-pro-v3/SPEC.md>)) | Requirement 3: adding Poland/Italy/France must not require code changes. |
+| AD-12 | **Place authority = Wikidata QID** (+ optional GeoNames later), with historical jurisdiction chains. | `Place` with bare lat/lng, no authority ([SPEC v3:~1938](<D:/Code/hermes-genealogy-pro-v3/SPEC.md>)) | FAN neighbour and migration inference both depend on two records meaning *the same place*; parish boundaries move over time. Wikidata's SPARQL endpoint needs no credentials. |
+| AD-13 | **Living-person privacy is a first-class module.** Redaction applies to every export surface. | Absent from v3 (zero mentions of living persons/redaction) | EU-based research on real families; GDPR-relevant, and GEDCOM exports are commonly shared with relatives. |
+
+---
+
+## 4. Domain model
+
+Carried forward from v3 §"Domain Model and Neo4j Evidence Graph" — this part of the original design is kept because it is correct.
+
+**Fundamental principle:** evidence-first storage, never lineage-first. `Source → Evidence → Claim → Person`. Conclusions are derived; they are never primary objects.
+
+Entities: `Person`, `Source`, `Evidence`, `Claim`, `Archive`/`Provider`, `Event`, `Place`, `Migration`, `NameVariant`, `Associate`, `Hypothesis`, `Contradiction`, `ResearchQuestion`, `ResearchTask`, `ResearchReport`, `MediaObject`, `TranscriptSegment`, `ProvenanceEvent`.
+
+**Reified claims are mandatory.** The store SHALL NOT hold a direct child-of edge. A parent-child assertion is a `Claim` node with role edges to the child and each candidate parent; marriage likewise with two spouse roles. This is what allows competing hypotheses to coexist.
+
+```
+(:Claim {claim_type:'parent_child', status, confidence})
+    -[:CHILD]->  (:Person)
+    -[:PARENT]-> (:Person)     # one per candidate parent, across possibly several claims
+```
+
+Provenance chain (mandatory, enforced on write): `(Source)-[:CONTAINS]->(Evidence)-[:SUPPORTS]->(Claim)-[:ABOUT]->(Person)`; `(Source)-[:FROM_PROVIDER]->(Provider)`.
+
+**Integrity rules — rejected at the repository layer, not in the UI:** orphan evidence; orphan claims; claims without evidence; evidence without source; `PROVEN` status without a complete provenance path. **Allowed by design:** conflicting evidence, multiple simultaneous hypotheses, duplicate candidates. **Never:** deleting provenance, overwriting a retrieved source record, fabricating a claim.
+
+### Additions required in v4 (absent from v3)
+
+- **Genealogical date type.** Structured value supporting exact, `ABT`, `BEF`, `AFT`, `INT`, `FROM`/`TO` ranges, interpreted (`Cal.`) and dual-dated values, plus a calendar marker for pre-1582 records. Comparison is a three-valued relation (`consistent` / `conflicting` / `indeterminate`) — never boolean equality. Uncertainty must survive end-to-end; inventing a missing day or month is forbidden.
+- **Place authority.** `Place { qid, label, jurisdiction_chain[], from_year, to_year }`. Unresolved place strings stay as `PlaceCandidate` rows until resolved, and unresolved places must not participate in FAN/migration joins.
+- **Derived tree projection.** The displayed tree is a pure function of claims: an edge exists if any claim for that pair has status `PROVEN` or `HIGHLY_LIKELY`; edge confidence = max over those claims; where two *different* parents are both `PROVEN` for the same child, mark `unresolved_conflict` and render **both** with a warning badge — never silently pick one.
+- **Privacy fields.** `Person.living: bool | unknown`, derived (no death/burial event AND birth within 100 years OR any evidence of recent life), overridable by the user, driving redaction in AD-13.
+- **Append-only provenance log.** Every mutation writes a `ProvenanceEvent { at, actor, action, entity, before_hash, after_hash, reason }`. Nothing is ever truly deleted; superseded records are tombstoned.
+
+---
+
+## 5. Normative confidence policy (fixes v3 blocker B)
+
+v3 defined `PROVEN` four incompatible ways (90–100 / ≥95 / ≥85 → PROVEN / marriage min 90). v4 has **one** policy table, versioned in the database (`policy_version`), referenced by every module. No module may hardcode a threshold.
+
+### Bands
+
+| Band | Score |
+|---|---|
+| `proven` | 95–100 |
+| `highly_likely` | 85–94 |
+| `probable` | 70–84 |
+| `possible` | 50–69 |
+| `speculative` | 0–49 |
+
+### Scoring function (closed form, deterministic)
+
+For a claim with supporting evidence set *E*: `score = round(Σ wᵢ · sᵢ)` over the five components below, each `sᵢ ∈ [0,1]`. Weights are pack-overridable but default to v3's: **30 / 25 / 20 / 15 / 10**.
+
+| Component | w | Definition |
+|---|---|---|
+| `source_quality` | 30 | `max(tier_score(e))` over *E* — the best document governs. Tier scores: T1 primary=1.00, T2 secondary=0.80, T3 contemporary narrative=0.60, T4 user-generated tree=0.25, T5 oral history=0.10. |
+| `independence` | 25 | Let *K* = distinct record types in *E*, *R* = distinct providers. `clamp((K−1)·0.5 + (R−1)·0.3, 0, 1)`. Single source → 0; two types one provider → 0.5; two types two providers → 0.8; ≥3 types across providers → 1.0. |
+| `corroboration` | 20 | Step function of |E|: 1→0.20, 2→0.60, 3→0.85, ≥4→1.00 (v3's example table, now normative). |
+| `consistency` | 15 | No conflicting evidence → 1.0; conflict resolved in this claim's favour → 0.7; unresolved minor → 0.4; **unresolved major → 0.0**. |
+| `event_proximity` | 10 | Mean over *E* of creation-date distance to the event: ≤1 yr→1.0, ≤5→0.85, ≤15→0.70, ≤40→0.60, >40 or unknown→0.40. |
+
+Every component value is persisted alongside the score so a UI can show *how* 97 was reached (v3 §Required Explainability).
+
+### Status gate — `PROVEN` requires **all** of
+
+```
+score >= 95
+AND source_count            >= 2
+AND independent_source_count>= 2
+AND provenance_complete      = true
+AND unresolved_major_conflicts = 0
+```
+
+Any failure ⇒ status is at most `HIGHLY_LIKELY`, and the UI must state which condition failed. **This deliberately raises v3's Hypothesis-Promotion threshold from 85 to 95** (recorded in ADR-004) because 85 contradicted v3's own GPS acceptance criteria.
+
+### Other single-valued thresholds
+
+| Rule | Value |
+|---|---|
+| Identity merge candidate | score ≥ 90 → `merge_candidate`; 70–89 → `manual_review`; < 70 → reject. **Never auto-merged, at any score.** |
+| Merge signal weights | parents 40 · name 30 · birth year 20 · birth place 20 · spouse 20 · residence 15 (normalised to 100) |
+| Tree-source promotion | A T4 user-generated tree record can never by itself satisfy `PROVEN`; it enters as `HYPOTHESIS` until a civil/parish/archive source corroborates. |
+| Transcription review | ≥95 trusted · 80–94 review recommended · 70–79 manual review required · <70 uncertain (never auto-accepted) |
+
+---
+
+## 6. AI backend contract — LM Studio
+
+**Endpoint:** OpenAI-compatible, default `http://localhost:1234/v1`, configurable (`HERMES_LMSTUDIO_BASE_URL`). No other provider is supported in v1; the client interface stays provider-neutral so one is possible later.
+
+| Capability | Endpoint | Notes |
+|---|---|---|
+| Preflight | `GET /v1/models` | Run at startup and on demand. Reports loaded model, context length, whether vision (`mmproj`) is available, whether embeddings work. Cached; surfaced in Settings. |
+| Transcription (handwriting/paleography) | `POST /v1/chat/completions` with image content parts | Primary path for handwritten notes and parish records. Returns transcription + per-segment confidence. |
+| Entity extraction | `POST /v1/chat/completions`, JSON-schema-constrained output, temperature 0 | Persons/places/dates/relationships/witnesses/occupation from transcript. |
+| Narrative drafting | `POST /v1/chat/completions` | Proof-argument and report prose **from a deterministic evidence package only**. |
+| Embeddings | `POST /v1/embeddings` | Dimension read back and recorded in index metadata (AD-7). |
+
+**Hard rules.**
+
+1. **The AI layer cannot write conclusions.** Its outputs land as `proposed_evidence` rows carrying model id, prompt hash, raw response and timestamp, awaiting human or deterministic-rule acceptance. Enforced by a repository-layer guard plus an automated test that attempts the forbidden writes and expects rejection.
+2. **No fabricated citations.** Any generated text referencing a record must cite identifiers supplied in its input package; a validator rejects output containing person/place/date tokens absent from the package.
+3. **Concurrency = 1** per loaded model slot, with a queue, long timeouts (transcription up to 300 s), and cancellation. Embedding batches never interleave with chat requests.
+4. **Token budgeting.** Default budget derived from the loaded model's context minus response reserve; v3-style priority ordering is applied with explicit truncation and an `omitted_evidence` list returned to the UI. Your current default context is 8,192 tokens — retrieval must be designed for that, not for 128k.
+5. **Determinism where possible.** Temperature 0 for extraction; prompt + model id recorded so any result can be reproduced or re-run after a model change.
+6. **AI-optional.** Every AI feature has a manual equivalent reachable in ≤2 clicks from the same screen.
+
+---
+
+## 7. Region packs (extensibility requirement)
+
+Adding a geography must not require code changes. A pack is declarative data under `packs/<locale>/<region>/`:
+
+```yaml
+# packs/es-ES/galicia/pack.yaml
+id: es-ES.galicia
+languages: [gl, es, la]
+record_types:
+  - { id: parish_baptism, tier: 1, expected_fields: [child_name, birth_date, baptism_date,
+      father, mother, paternal_grandparents, maternal_grandparents, place, witnesses, notes],
+      authority: "Diocesan / parroquia" }
+  - { id: civil_birth,    tier: 1, from_year: 1871, authority: "Registro Civil" }   # Spain's civil registration cutover
+  - { id: parish_marriage,tier: 1, expected_fields: [spouses, parents, witnesses, dispensation, place] }
+  - { id: parish_burial,  tier: 1, expected_fields: [deceased, death_date, burial_date,
+      sacraments, testament, place] }
+naming:
+  surname_order: [paternal, maternal]     # Galician/Spanish two-surname convention
+  patronymics: true
+  castilianisation_risk: true             # Argentine records recast Gl/Es names
+name_variant_rules: [orthographic_accent_drop, x_j_g_swap, u_o_confusion, il_y_el]
+paleography_hints: [latin_interrogations, abbreviations_fr_de_que, dual_dating_pre_1582]
+place_authority: { primary: wikidata, jurisdiction_chain_required: true }
+corridors: [es-ES.galicia -> ar.buenos_aires, es-ES.galicia -> ar.montevideo]
+providers_free: []        # populated in M3 after per-site ToS/API verification
+```
+
+`packs/ar/` carries the receiving side (immigration/naturalisation/cementery record types, Italian and Polish name recast rules). `pl`, `it`, `fr` packs are added later with **no engine changes**; the engine reads only pack fields. Where a fact is genuinely universal it lives in code; anything region-dependent lives in a pack.
+
+**Free-source candidates for M3** (each requires an explicit ToS/API check before implementation, and none is assumed available today): PARES/AGI for colonial-era passenger data, diocesan and provincial historical archives with public viewers, the Argentine national migration index, Wikidata/Wikipedia for places, open cemetery indexes. FamilySearch-style credentialed sources are excluded by decision 4 until you choose otherwise.
+
+---
+
+## 8. Commands
+
+Python is managed by `uv` and pinned to **3.12** (`>=3.12,<3.13`) — the machine's default `python` is 3.14, where several required packages lack mature wheels; uv already has CPython 3.12.11 installed locally.
+
+```bash
+# Setup
+uv sync                                    # install backend + dev deps from uv.lock
+cd web && npm install                      # frontend deps (Node 26)
+
+# Develop
+uv run hermes serve                        # http://127.0.0.1:8765  (API + built SPA)
+uv run hermes serve --reload               # API autoreload
+cd web && npm run dev                      # Vite dev server, proxies /api to :8765
+
+# Quality gates (all must pass before commit)
+uv run pytest -q --cov=src --cov-report=term-missing
+uv run ruff check src tests                # lint
+uv run ruff format --check src tests       # format
+uv run mypy src                            # strict on domain/normalization/evidence/gedcom
+cd web && npm run lint && npm run test -- --run && npm run build
+
+# Data operations
+uv run hermes db init                      # create + migrate data/hermes.db
+uv run hermes db backup  --out backups/    # lossless JSONL snapshot
+uv run hermes db restore --in  backups/<file>.jsonl.gz
+uv run hermes ai preflight                 # probe LM Studio, report models/capabilities
+uv run hermes gedcom inspect <file>        # parse report: records, unknown tags, repair plan
+uv run hermes gedcom import  <file> --dry-run
+```
+
+---
+
+## 9. Project structure
+
+```
+D:/Code/Genealogy-pro/
+├── SPEC.md · CAPABILITY-MAP.md · README.md · CHANGELOG.md · LICENSE
+├── pyproject.toml · uv.lock · .gitignore · .editorconfig
+├── src/hermes_genealogy/
+│   ├── domain/            # entities, ids (uuid v7), value objects, invariants      [domain-model]
+│   ├── normalization/     # dates.py names.py places.py                             [normalization]
+│   ├── storage/           # engine.py migrations/ repositories/ provenance_log.py
+│   │                      # backup.py graph_store_sqlite.py fts.py vec.py          [storage-sqlite]
+│   ├── evidence/          # policy.py scoring.py validation.py contradictions.py
+│   │                      # projection.py            ← NO imports from ai/ or providers/  [evidence-engine]
+│   ├── gedcom/            # tokenizer.py parse/ serialize/ repair/ dedupe.py       [gedcom]
+│   ├── capture/           # intake.py media.py citations.py                        [capture-manual]
+│   ├── packs/             # loader.py schema.py        (+ repo-root packs/)         [region-packs]
+│   ├── ai/                # lmstudio.py preflight.py budgeting.py prompts/
+│   │                      # transcription.py extraction.py fixtures.py             [lmstudio-bridge, transcription-extraction]
+│   ├── providers/         # base.py registry.py cache.py ratelimit.py              [archive-connectors]
+│   ├── identity/ fan/ migration/ graphrag/ planner/ reports/ privacy/
+│   ├── mcp_server/        # read-only tool definitions                             [mcp-server]
+│   └── app/               # main.py routes/ deps.py config.py errors.py logging.py  [app-shell-ui backend]
+├── packs/es-ES/galicia/ · packs/ar/            # declarative region data
+├── web/                   # Vite + React + TS SPA: src/{routes,components,views,lib,state}
+├── data/                  # RUNTIME — gitignored: hermes.db, media/, exports/, backups/
+├── tests/
+│   ├── unit/  integration/  e2e/
+│   └── fixtures/          # gedcom/ (incl. myheritage_sample/), llm/ (recorded replays), images/
+└── docs/                  # DESIGN-REVIEW.md · adrs/ · packs.md · ui.md
+```
+
+Module ids from [CAPABILITY-MAP.md](CAPABILITY-MAP.md) map 1:1 to directories; a module's tests live at the mirrored path under `tests/`.
+
+---
+
+## 10. Code style
+
+Python: `ruff` (lint + format, line length 100), `mypy --strict` on `domain/`, `normalization/`, `evidence/`, `gedcom/`; Pydantic v2 models at boundaries; frozen dataclasses or `@dataclass(frozen=True)` for pure values. Naming: `snake_case` modules matching module ids, `PascalCase` domain types, `StrEnum` for statuses/bands, no abbreviations except established genealogy terms (`gedcom`, `quay`, `fan`). Docstrings state the rule and cite the spec section — a scoring function should say *why* 0.85.
+
+```python
+# src/hermes_genealogy/evidence/scoring.py
+"""Confidence scoring. SPEC §5 — deterministic, no LLM, no I/O."""
+from hermes_genealogy.domain import EvidenceSet, ComponentScores, ConfidenceBand
+from hermes_genealogy.evidence.policy import Policy
+
+def independence_score(evidence: EvidenceSet) -> float:
+    """Distinct record types and distinct providers, per SPEC §5.
+
+    Two documents of the same type from one repository are not independent;
+    a birth certificate plus a marriage record is. Returns 0 for a lone source.
+    """
+    k = len({e.record_type for e in evidence})
+    r = len({e.provider for e in evidence})
+    return clamp((k - 1) * 0.5 + (r - 1) * 0.3, 0.0, 1.0)
+
+def score_claim(evidence: EvidenceSet, conflicts: ConflictSet,
+                event_date: GenealogicalDate, policy: Policy = Policy.current()) -> ComponentScores:
+    """Pure function: identical inputs always yield an identical score."""
+    components = {
+        "source_quality":  max((tier_score(e.tier) for e in evidence), default=0.0),
+        "independence":    independence_score(evidence),
+        "corroboration":   corroboration_score(len(evidence)),
+        "consistency":     consistency_score(conflicts, event_date),
+        "event_proximity": mean(event_proximity(e.created_or_published, event_date) for e in evidence),
+    }
+    total = round(sum(policy.weights[k] * v for k, v in components.items()))
+    return ComponentScores(
+        policy_version=policy.version, components=components, total=total,
+        band=ConfidenceBand.from_score(total),
+        provenance_complete=evidence.has_full_provenance(),
+        unresolved_major_conflicts=len(conflicts.major_unresolved()),
+    )
+```
+
+TypeScript: `eslint` + `prettier`, strict `tsconfig`, functional components with hooks, TanStack Query for server state (no global store beyond UI chrome), no `any`. Design language is quiet and dense — this is a research tool; evidence panels are always visible next to conclusions, never hidden behind an icon.
+
+---
+
+## 11. Testing strategy
+
+**Framework:** `pytest` (+ `hypothesis` for property tests) backend; `vitest` + React Testing Library frontend; Playwright for a small set of critical UI paths (M2+). **No live model and no network in CI** — AI calls replay from recorded fixtures (`tests/fixtures/llm/`), captured once against your actual models.
+
+| Level | Covers |
+|---|---|
+| Unit | Date grammar, name variants, scoring components, policy gate, GEDCOM tokenizer, projection rules |
+| Property (hypothesis) | Date parse/format round-trip; score monotonicity (adding independent corroborating evidence never lowers a score); **GEDCOM import→export is byte-stable for unknown tags**; projection determinism under claim-order permutation |
+| Integration | Repository + provenance log invariants; migration up/down; backup/restore identity; FTS5/vector retrieval against seeded fixtures |
+| Contract | Provider interface conformance per adapter (fixture-driven); LM Studio client against a stubbed OpenAI-compatible server, including timeouts and malformed JSON |
+| Invariant suite | Seeded corpus asserting: no claim without evidence path; no `PROVEN` failing the §5 gate; no auto-merge ever recorded; every mutation has a `ProvenanceEvent`; explainability chain retrievable for 100% of conclusions |
+| Golden-file | Reports and proof arguments rendered from fixed data produce stable Markdown (diff = review signal) |
+
+**Risk-weighted coverage gates** (replacing v3's blanket 90%, which spent effort on plumbing while leaving risky code unspecified):
+
+```
+normalization/*, evidence/policy.py, evidence/scoring.py   ≥ 95% branch
+gedcom/ (parse, serialize, repair)                         ≥ 95% branch
+storage/, capture/, packs/                                 ≥ 85% branch
+app/routes                                                 ≥ 75% branch
+providers/, ai/                                            ≥ 60% branch + mandatory contract tests
+web/src/views                                              component tests on evidence/provenance paths
+```
+
+Every bug fix starts with a failing test reproducing it. A test is never deleted, skipped or weakened to make CI green — that requires your explicit approval (see Boundaries).
+
+---
+
+## 12. Boundaries
+
+**Always do**
+- Run the full quality gate (§8) before any commit; write the failing test first for every bug fix.
+- Persist provenance on every write: source, citation, provider, retrieval timestamp, confidence, model id when AI-assisted.
+- Keep `evidence/` free of imports from `ai/`, `providers/`, `app/` — enforced by an import-linter rule in CI.
+- Preserve unknown GEDCOM tags verbatim (round-trip integrity is a correctness property, not a nicety).
+- Tombstone rather than delete; append to the provenance log.
+- Take a `hermes db backup` before every migration and test restore on one fixture DB.
+- Update this spec in the same change when behaviour or thresholds move; record threshold changes as ADRs.
+
+**Ask first**
+- Any storage schema/migration change, or changing a confidence-policy value (§5) — these alter research conclusions retroactively.
+- Adding a dependency, adding an archive provider, or any network access beyond LM Studio in v1.
+- Anything touching authenticated pages of third-party sites (MyHeritage included), even read-only with your credentials.
+- Weakening/skipping tests, lowering coverage thresholds, adding lint suppressions.
+- Changing the review-queue rule that lets AI output become evidence.
+
+**Never do**
+- Fabricate or infer a source, citation, person or record; invent missing date/day/month text.
+- Set `Claim.status` from LLM output, auto-merge people at any score, or delete provenance/contradictions.
+- Commit secrets, credentials, `data/`, media files, or exported GEDCOMs containing living persons.
+- Push to a remote without your explicit request.
+- Modify anything under `D:/Code/hermes-genealogy-pro-v3` (read-only reference).
+
+---
+
+## 13. Performance targets (local-realistic)
+
+| Operation | Target |
+|---|---|
+| Deterministic read (person, timeline, tree ≤500 nodes) | p95 < 200 ms |
+| Evidence scoring for one claim | < 10 ms |
+| GEDCOM import of a 10 MB / ~30k-record file | < 60 s with progress + repair report |
+| Graph traversal (ancestors to depth 8) | p95 < 400 ms |
+| VLM transcription, one 300 dpi page | p95 < 60 s on your hardware; hard cap 300 s, cancellable |
+| Hybrid retrieval + cited answer (8k context) | p95 < 25 s |
+
+v3's targets assumed server-side infrastructure and cloud models; these reflect a single local model slot. Exceeding a target is a defect to investigate, not a threshold to quietly edit.
+
+---
+
+## 14. Milestone acceptance criteria
+
+**M0 — foundation.** `hermes db init` creates a migrated DB; date grammar parses/round-trips all v3-style and GEDCOM-style values under property tests; name variant rules pass the Galician/Spanish fixture set; provenance log records every mutation; backup→restore is byte-identical on a seeded corpus.
+
+**M1 — first usable app.**
+1. MyHeritage GEDCOM imports with a repair report; unknown vendor tags preserved and re-exported verbatim; round-trip property test passes (import → export → import yields an identical model).
+2. Photo/scan of a handwritten note → VLM transcription with per-segment confidence → proposed persons/places/dates/relationships → review queue where each item is accepted, edited or rejected.
+3. Evidence-scored tree renders; every edge shows band + evidence count; competing parentage renders as `unresolved_conflict` showing both candidates.
+4. Clicking any conclusion returns the full chain of §1 story 5, and states which gate condition failed when not proven.
+5. Contradictions surface in a dedicated view with supporting sources per side.
+6. GEDCOM export re-importable by the same tool without loss; warnings list anything GEDCOM cannot carry (claims/hypotheses/QUAY provenance).
+7. **LM Studio off ⇒ all of 1, 3, 4, 5, 6 still work**, with AI affordances visibly disabled rather than erroring.
+
+**M2.** Research report + proof argument generated from evidence packages, printable to HTML/PDF; living-person redaction verified on every export surface; GDPR data export works; Playwright covers capture→review→tree→report.
+
+**M3.** ≥1 free provider adapter passing contract tests with recorded fixtures and a documented ToS check; identity merge-candidate queue with review UI; still zero auto-merges (asserted by test).
+
+**M4.** Cited answers within token budget, with `omitted_evidence` disclosure; refuse-to-answer gate returns "insufficient evidence" rather than guessing; planner produces deterministic task lists and gap reports.
+
+**M5–M6.** FAN clusters + repetition scoring on Galician witnesses/godparents; Galicia→Argentina corridor reconstruction with chain-migration clusters; read-only MCP server exposing the four tools, usable from LM Studio chat against a real database.
+
+---
+
+## 15. Open questions
+
+1. **MyHeritage sample file (blocking M1's importer).** Please export your tree as GEDCOM and drop it at `tests/fixtures/gedcom/myheritage_sample/` — ideally anonymised, or tell me to treat the folder as gitignored local-only. Building the parser + repair engine against your real export is worth more than any amount of guessing about its quirks (underscore-prefixed vendor tags, `CHAN` records, media references). Two things I need from it: does your export include **media files**, and roughly how many persons/sources/notes does it contain?
+2. **Media handling.** If MyHeritage's GEDCOM lacks images, is the plan to keep originals on disk (app-managed library under `data/media/`), or scan/photograph everything yourself?
+3. **Handwritten notes — what kind?** Your own research notes, family letters/oral history (Tier 5 oral-history evidence), or archival documents (Tier 1–2)? This changes default tiers and prompts; all three are supported, but the defaults differ.
+4. **Pack scope for "whole Spain".** Ship `es-ES/galicia` + a generic `es-ES` fallback in M1, or wait for province-level packs? Default: both, with Galicia overriding.
+5. **App packaging later.** Browser-on-localhost is fine for v1; do you eventually want a packaged desktop binary (Tauri/PyInstaller) and a Windows start-menu entry? Affects whether I keep the launcher CLI clean from M0. Default: yes, but deferred to post-v1.
+6. **Audio notes?** LM Studio exposes local transcription (`/v1/audio/transcriptions`); if you have recorded family interviews, an audio capture path is cheap to add in M2.
