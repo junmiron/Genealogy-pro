@@ -192,12 +192,20 @@ naming:
   surname_order: [paternal, maternal]     # Galician/Spanish two-surname convention
   patronymics: true
   castilianisation_risk: true             # Argentine records recast Gl/Es names
-name_variant_rules: [orthographic_accent_drop, x_j_g_swap, u_o_confusion, il_y_el]
+name_variant_rules: [x_j_g_swap, u_o_confusion, ll_y_swap, b_v_swap, iberian_phonetics]
 paleography_hints: [latin_interrogations, abbreviations_fr_de_que, dual_dating_pre_1582]
 place_authority: { primary: wikidata, jurisdiction_chain_required: true }
 corridors: [es-ES.galicia -> ar.buenos_aires, es-ES.galicia -> ar.montevideo]
 providers_free: []        # populated in M3 after per-site ToS/API verification
 ```
+
+**Name variant rules are ids resolved against `normalization/names.py`'s registry** (Task 0.4), which ships `x_j_g_swap`, `u_o_confusion`, `ll_y_swap`, `b_v_swap` and the opt-in `iberian_phonetics`. An id with no implementation fails pack validation rather than being skipped — a silently missing rule would quietly move confidence numbers. Three properties of this registry are deliberate:
+
+- **Case and accent folding is universal, not a pack rule.** It lives in `normalization/text.py`, so it is not listed here; only *region-specific* letter trades are.
+- **Sound-based folding is opt-in.** Mapping `z` onto `s` is right for Galicia and wrong for Poland, so the engine assumes nothing until a pack names `iberian_phonetics`. This is what keeps "add Polish with no code changes" true rather than scoring Polish names through Iberian rules.
+- **Application order belongs to the engine.** Each rule declares a phase (letter trades before sound folding); packs declare only *which* rules apply, so reordering a `pack.yaml` list cannot change a score.
+
+Hypocorisms (`Pepe` = `José`) are language data, not orthography: a pack supplies them as equivalence groups and the engine ships none.
 
 `packs/ar/` carries the receiving side (immigration/naturalisation/cementery record types, Italian and Polish name recast rules). `pl`, `it`, `fr` packs are added later with **no engine changes**; the engine reads only pack fields. Where a fact is genuinely universal it lives in code; anything region-dependent lives in a pack.
 

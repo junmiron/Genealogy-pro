@@ -1,0 +1,57 @@
+{
+  "_about": "Name-variant corpus for Task 0.4 acceptance (SPEC.md §11 unit level).",
+  "_provenance": [
+    "Pairs are constructed from attested Galician/Spanish orthographic and scribal variation, not copied",
+    "from any user's tree or from a published genealogy. Surnames are common ones chosen so the file can",
+    "be committed without carrying anyone's family data.",
+    "'variants' = two writings of one name (a match must score high). 'distinct' = different people whose",
+    "names share parts (must stay low). Thresholds live in the test, measured and recorded there."
+  ],
+  "_why_these_trades": [
+    "accents were dropped by typewriters and civil clerks; y/i, ll/y, b/v, x/j/g, u/o follow spelling",
+    "shifts and handwriting; h and ph/f follow pronunciation loss; particles are written or omitted at the",
+    "clerk's whim; one of two surnames is routinely dropped; Argentine records reorder them."
+  ],
+  "variants": [
+    {"left": "María Josefa /Nogueira Fernández/", "right": "Maria Josefa /Nogueira Fernandez/", "why": "accents lost in transcription"},
+    {"left": "Rosa /Vilar Castiñeira/", "right": "Rosa /Vilar/", "why": "maternal surname omitted, common for women"},
+    {"left": "Manuel /Fouron Dominguez/", "right": "Manuel /Fouron/", "why": "second surname omitted"},
+    {"left": "Manuel /Fouron Dominguez/", "right": "Manuel /Dominguez Fouron/", "why": "surnames reordered on arrival in Argentina"},
+    {"left": "Josefa /Fouron/", "right": "Fouron, Josefa", "why": "GEDCOM slash form versus comma form"},
+    {"left": "Xesta /Nogueira/", "right": "Gesta /Nogueira/", "why": "Galician x written as Castilian g before e"},
+    {"left": "Xosé /Barreiro/", "right": "José /Barreiro/", "why": "Galician and Castilian spelling of the same name"},
+    {"left": "Andrés /Nogueyra/", "right": "Andrés /Nogueira/", "why": "y for i"},
+    {"left": "Benita /Viqueira/", "right": "Benita /Biqueira/", "why": "b and v interchangeable"},
+    {"left": "Dolores /Caballero/", "right": "Dolores /Cabayero/", "why": "ll written as y after the sounds merged"},
+    {"left": "Antonio /Couceiro/", "right": "Antonio /Couceiru/", "why": "final o written u in Galician handwriting"},
+    {"left": "Isidra /Herrera/", "right": "Isidra /Errera/", "why": "silent h dropped"},
+    {"left": "Felipe /Souto/", "right": "Phelipe /Souto/", "why": "ph for f in 18th-century entries"},
+    {"left": "María /Quintela/", "right": "María /Kintela/", "why": "qu written as k by a non-Iberian clerk"},
+    {"left": "Juana /de la Vega/", "right": "Juana /Vega/", "why": "particle dropped"},
+    {"left": "José Manuel /Otero/", "right": "Manuel /Otero/", "why": "compound given name shortened to the one used"},
+    {"left": "Ramón /Barreiro/", "right": "Ramón /Barreyro/", "why": "ei and ie swapped mid-word"},
+    {"left": "Elena /Ouzande/", "right": "Elena /Osunde/", "why": "z and s confused, unstressed vowel dropped"},
+    {"left": "Casilda /Valladares/", "right": "Casilda /Valadares/", "why": "one l of ll dropped"},
+    {"left": "Santiago /Nogueira/", "right": "Santiago /Nogueria/", "why": "letters transposed by the clerk"}
+  ],
+  "distinct": [
+    {"left": "Manuel /Fouron/", "right": "Manuel /Otero/", "why": "same given name, unrelated families"},
+    {"left": "María /Nogueira/", "right": "Josefa /Nogueira/", "why": "sisters: shared surname, different given names"},
+    {"left": "José /Fouron/", "right": "Manuel /Fouron/", "why": "brothers"},
+    {"left": "Rosa /Vilar Castiñeira/", "right": "Rosa /Vilar Ferreiro/", "why": "same paternal surname, different maternal"},
+    {"left": "Antonio /Etxeberria/", "right": "Antonio /Nogueira/", "why": "Basque versus Galician surname"},
+    {"left": "Benita /Uzqueda/", "right": "Benita /Otero/", "why": "no shared part beyond the given name"},
+    {"left": "María /Fouron Dominguez/", "right": "María /Otero Paz/", "why": "both surnames differ"}
+  ],
+  "_unsolvable_note": [
+    "These pairs are different people yet their names alone look like a match: no spelling metric can",
+    "separate Caballero from Carballa, or Felipe from Felipa. They are recorded here as the name layer's",
+    "blind spot and asserted to score HIGH on purpose — it is why SPEC §5 requires parents, birth year",
+    "and place in any merge decision, and why nothing merges on a name score by itself."
+  ],
+  "unsolvable_by_name_alone": [
+    {"left": "Dolores /Caballero/", "right": "Dolores /Carballa/", "why": "different surnames that share most letters"},
+    {"left": "Felipe /Souto/", "right": "Felipa /Souto/", "why": "brother and sister, one letter apart"},
+    {"left": "Isidra /Herrera/", "right": "Isidro /Herrera/", "why": "sister and brother, one letter apart"}
+  ]
+}
