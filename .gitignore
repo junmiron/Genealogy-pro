@@ -6,10 +6,21 @@ data/
 backups/
 exports/
 
-# --- privacy guard: real exports may contain living persons ---
-# Tracked only if explicitly anonymised; see SPEC.md §15 Q1.
-tests/fixtures/gedcom/myheritage_sample/
-!tests/fixtures/gedcom/anonymised/
+# --- privacy guard: real GEDCOM exports may contain living persons ---
+# Everything in myheritage_sample/ stays local except this folder's README. Note the `/*` — ignoring
+# the directory itself would make the !README.md re-include impossible for git to honour.
+tests/fixtures/gedcom/myheritage_sample/*
+!tests/fixtures/gedcom/myheritage_sample/README.md
+
+# Anything else that smells like a real export, wherever it lands — except the anonymised fixtures,
+# which are faked-content samples and must be committed so the test suite can run on a fresh clone.
+*.ged
+*.GED
+*.ged.zip
+*.gedcom
+!tests/fixtures/gedcom/anonymised/*.ged
+
+# tests/fixtures/gedcom/anonymised/ IS tracked on purpose: faked-content samples belong in the repo.
 
 # --- python ---
 .venv/
