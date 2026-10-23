@@ -24,6 +24,7 @@ from genealogy_pro.domain.enums import (
     SourceTier,
     TriState,
 )
+from genealogy_pro.domain.places import JurisdictionAssertion
 
 
 def _require_text(value: str, field_name: str, what: str) -> str:
@@ -155,7 +156,13 @@ class Event:
 
 @dataclass(frozen=True, slots=True)
 class Place:
-    """A resolved place in a jurisdiction chain; authority id is normally a Wikidata QID."""
+    """A resolved place in a jurisdiction chain; authority id is normally a Wikidata QID.
+
+    `chain` holds the dated parent assertions (SPEC §4 requires `jurisdiction_chain[]`,
+    `from_year`, `to_year`) because containment can only be decided at a year: a parish that moved
+    municipalities in 1936 has two correct parents. Unresolved text is *not* a Place row: it stays
+    :class:`~genealogy_pro.domain.places.PlaceCandidate` until someone resolves it.
+    """
 
     id: str
     label: str
@@ -163,6 +170,9 @@ class Place:
     country: str | None = None
     latitude: float | None = None
     longitude: float | None = None
+    chain: tuple[JurisdictionAssertion, ...] = ()
+    from_year: int | None = None
+    to_year: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -39,7 +39,7 @@ from genealogy_pro.domain.dates import (
     QualifiedDate,
     UnparsedDate,
 )
-from genealogy_pro.normalization.text import canonical_token
+from genealogy_pro.domain.text import canonical_token
 
 # --------------------------------------------------------------------------- month vocabulary
 

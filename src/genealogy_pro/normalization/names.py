@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from types import MappingProxyType
 
-from genealogy_pro.normalization.text import canonical_token
+from genealogy_pro.domain.text import canonical_token
 
 __all__ = [
     "COMPONENT_WEIGHTS",
@@ -297,7 +297,7 @@ class VariantRule:
     """One named spelling normalisation a region pack can ask for.
 
     Rules run on already case-and-accent-folded text (folding is universal, see
-    :mod:`genealogy_pro.normalization.text`); a rule only ever handles the letter trade its name
+    :mod:`genealogy_pro.domain.text`); a rule only ever handles the letter trade its name
     describes. Each must be idempotent — results are cached per comparison key.
     """
 

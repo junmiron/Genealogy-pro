@@ -1,4 +1,10 @@
-"""Canonical domain model (SPEC.md §4). Import vocabulary from here, not from submodules."""
+"""Canonical domain model (SPEC.md §4).
+
+Entities, enums and ids come from this package root. Value-object modules — `dates`, `places`,
+`text` — are imported by path instead, so a consumer depends on just what it needs. That is also
+what lets `storage-sqlite` persist dates and chains without importing the normalisers
+(CAPABILITY-MAP).
+"""
 
 from genealogy_pro.domain.entities import (
     Associate,

@@ -1,7 +1,12 @@
-"""Text folding shared by the normalisers (SPEC.md §10).
+"""Text folding shared by domain values and the normalisers (SPEC.md §10).
 
 Folding is for *matching* only. Raw text from a record is never replaced by its folded form — an
 accent or a letter like ``ł`` is evidence about origin, and Task 0.4 must be able to show it.
+
+This lives in `domain`, not `normalization`, because domain values compare labels too: a chain has
+to know that "A Coruña" and "a coruna" name the same place (Task 0.5). Per CAPABILITY-MAP the
+dependency runs one way — `normalization` may import `domain-model`, never the reverse — so a folder
+used by both belongs at the bottom of the stack.
 """
 
 from __future__ import annotations
@@ -21,5 +26,5 @@ def fold_accents(text: str) -> str:
 
 
 def canonical_token(text: str) -> str:
-    """Lower-cased, accent-free form used as a lookup key for month and qualifier vocabulary."""
+    """Lower-cased, accent-free form used as a lookup key (months, qualifiers, place labels)."""
     return fold_accents(text).casefold().strip()
