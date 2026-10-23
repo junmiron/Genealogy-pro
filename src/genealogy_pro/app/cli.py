@@ -9,6 +9,7 @@ Exit codes
 ``0``  success (also returned for bare ``gpro``, which prints help as information)
 ``2``  usage error — unknown command or malformed arguments
 ``3``  command is specified but not implemented yet, with the task that will implement it
+``4``  the command ran and failed — bad data, a refused migration, an unreadable file
 """
 
 from __future__ import annotations
@@ -20,10 +21,17 @@ from collections.abc import Callable, Sequence
 from typing import Final
 
 from genealogy_pro import __version__
+from genealogy_pro.app.db_commands import handle_db_init
+from genealogy_pro.app.exit_codes import (
+    EXIT_FAILURE,
+    EXIT_NOT_IMPLEMENTED,
+    EXIT_OK,
+    EXIT_USAGE_ERROR,
+)
 
-EXIT_OK: Final[int] = 0
-EXIT_USAGE_ERROR: Final[int] = 2
-EXIT_NOT_IMPLEMENTED: Final[int] = 3
+#: Exit codes live in `exit_codes` (handlers need them without importing this module back); they are
+#: re-exported here because the CLI is what a caller or test reaches for when asking how it failed.
+__all__ = ["EXIT_FAILURE", "EXIT_NOT_IMPLEMENTED", "EXIT_OK", "EXIT_USAGE_ERROR"]
 
 DEFAULT_DB_PATH: Final[str] = "data/genealogy.db"
 DEFAULT_LMSTUDIO_BASE_URL: Final[str] = "http://localhost:1234/v1"
@@ -49,12 +57,11 @@ COMMAND_PATHS: Final[frozenset[CommandPath]] = frozenset(
 )
 
 #: Implemented operations. Populated as milestones land.
-HANDLERS: dict[CommandPath, Handler] = {}
+HANDLERS: dict[CommandPath, Handler] = {("db", "init"): handle_db_init}
 
 #: Not built yet -> the task in tasks/todo.md that will build it. Declared explicitly so a stub can
 #: never be mistaken for working software: running one prints to stderr and exits non-zero.
 STUBS: Final[dict[CommandPath, str]] = {
-    ("db", "init"): "Task 0.6 (storage engine + migrations)",
     ("db", "backup"): "Task 0.9 (lossless backup/restore)",
     ("db", "restore"): "Task 0.9 (lossless backup/restore)",
     ("ai", "preflight"): "Task 1.9 (LM Studio bridge + preflight)",

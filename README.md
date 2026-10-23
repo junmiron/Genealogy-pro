@@ -9,7 +9,8 @@ runtime — the app is fully functional without it).
 
 ## Status
 
-Specification approved · implementation not started.
+Specification approved · **M0 foundation in progress** — Tasks 0.1–0.6 complete (CLI, domain model,
+dates, names, places, storage engine). Progress ledger: [tasks/todo.md](tasks/todo.md).
 
 | Document | Purpose |
 |---|---|
@@ -27,14 +28,18 @@ Specification approved · implementation not started.
 - **Nothing is hidden.** Conflicting evidence persists side by side, merges are only ever *proposed* for
   human review, and a conclusion that cannot show its full chain is reported as not proven.
 
-## Quick start (once implemented)
+## Quick start
 
 ```bash
 uv sync                        # backend deps (Python pinned to 3.12 via uv)
-uv run gpro db init            # create + migrate data/genealogy.db
-uv run gpro ai preflight       # check LM Studio is reachable and report capabilities
-uv run gpro serve              # http://127.0.0.1:8765
+uv run pytest -q               # unit + integration tests
+uv run gpro db init            # create + migrate data/genealogy.db   — implemented (Task 0.6)
+uv run gpro ai preflight       # check LM Studio is reachable         — lands in Task 1.9
+uv run gpro serve              # http://127.0.0.1:8765                — lands in Task 1.12
 ```
+
+Unbuilt commands exit `3` and name the task that will build them, so a stub can never look like
+working software.
 
 Frontend development: `cd web && npm install && npm run dev`.
 

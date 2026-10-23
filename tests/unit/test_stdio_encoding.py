@@ -47,7 +47,9 @@ def test_main_configures_both_console_streams_before_dispatch(
     monkeypatch.setattr(sys, "stdout", out)
     monkeypatch.setattr(sys, "stderr", err)
 
-    assert main(["db", "init"]) == 3  # stub path: no real work, but stdio must already be UTF-8
+    # `ai preflight` is still a stub (Task 1.9): no real work happens, but stdio must already be
+    # UTF-8 before dispatch. `db init` used to be the example here and now writes a database.
+    assert main(["ai", "preflight"]) == 3
 
     assert (out.requested_encoding, err.requested_encoding) == ("utf-8", "utf-8")
     assert "not implemented" in err.getvalue().lower()
