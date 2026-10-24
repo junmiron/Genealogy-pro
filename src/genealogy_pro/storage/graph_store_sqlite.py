@@ -1,0 +1,355 @@
+"""Recursive-CTE traversal over claims-as-edges (SPEC.md AD-2, Task 0.8).
+
+The implementation of :class:`~genealogy_pro.domain.graph.GraphStore` for the system of record. Two
+things are worth stating before the SQL, because they explain shapes in it that would otherwise look
+like paranoia.
+
+**Every walk is bounded twice.** `max_depth` bounds generations; a visited path bounds cycles. The
+depth cap cannot save us from a cycle -- an adoption loop repeats forever inside two generations --
+so each row carries the pipe-delimited set of people already on its path and refuses to step onto it
+again (`instr(visited, '|' || id || '|') = 0`). Claim data asserting that A descends from B and B
+from A is a mistake a researcher can make with two GEDCOM imports; it must produce a short answer,
+not a hung application.
+
+**Nothing here decides which claims count.** `statuses` arrives from the caller on every traversal.
+Storage that quietly preferred `PROVEN` claims would hide competing hypotheses exactly when a
+researcher most wants to see them, and storage that quietly included everything would draw a tree
+out of rejected conclusions. Both are policy, and CAPABILITY-MAP keeps policy out of this module.
+
+Reads only: writes go through :mod:`genealogy_pro.storage.repositories`, which is where SPEC §4's
+rules bite and the audit trail is written. A traversal that could also write would be a second,
+unguarded door into the same rows.
+
+Requires a connection from :func:`genealogy_pro.storage.engine.connect` (it installs the `Row`
+row-factory this module reads columns by name through).
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Final
+
+from genealogy_pro.domain.enums import (
+    ClaimStatus,
+    ClaimType,
+    EvidenceType,
+    LineageRole,
+    ProviderKind,
+    SourceTier,
+)
+from genealogy_pro.domain.graph import (
+    MAX_TRAVERSAL_DEPTH,
+    ClaimExplanation,
+    GraphStore,
+    LineageEdge,
+    SupportedBy,
+)
+from genealogy_pro.storage.codec import json_tuple
+from genealogy_pro.storage.repositories import RepositoryError, read_vocabulary
+
+#: One edge per row of the recursive walk. `visited` is `|id|id|...|`, so membership is a substring
+#: test rather than a re-join back onto the CTE (which SQLite forbids inside its own recursion).
+#:
+#: The status predicate answers three cases, not two. A claim whose status was requested draws the
+#: tree; a claim whose status is known but not requested does not; and a claim holding a word that
+#: is not in the vocabulary at all is pulled into the walk so the reader refuses it out loud.
+#: Filtering that third case away with everything else would be fail-*open*: a conclusion mangled by
+#: a bad restore would vanish from a family tree silently, when SPEC §4 says an unknown vocabulary
+#: value must block rather than pass.
+_LINEAGE_SQL_TEMPLATE: Final[str] = """
+WITH RECURSIVE walk(from_id, to_id, claim_id, status, score, depth, visited) AS (
+    SELECT cr_origin.person_id,
+           cr_target.person_id,
+           c.id,
+           c.status,
+           c.score,
+           1,
+           '|' || cr_origin.person_id || '|' || cr_target.person_id || '|'
+      FROM claim_role cr_origin
+      JOIN claim c
+        ON c.id = cr_origin.claim_id AND c.tombstoned_at IS NULL
+      JOIN claim_role cr_target
+        ON cr_target.claim_id = c.id AND cr_target.role = :target_role
+     WHERE cr_origin.role = :origin_role
+       AND cr_origin.person_id = :person
+       AND cr_target.person_id <> cr_origin.person_id
+       AND {status_filter}
+    UNION ALL
+    SELECT walk.to_id,
+           cr_target.person_id,
+           c.id,
+           c.status,
+           c.score,
+           walk.depth + 1,
+           walk.visited || cr_target.person_id || '|'
+      FROM walk
+      JOIN claim_role cr_origin
+        ON cr_origin.role = :origin_role AND cr_origin.person_id = walk.to_id
+      JOIN claim c
+        ON c.id = cr_origin.claim_id AND c.tombstoned_at IS NULL
+      JOIN claim_role cr_target
+        ON cr_target.claim_id = c.id AND cr_target.role = :target_role
+     WHERE walk.depth < :max_depth
+       AND instr(walk.visited, '|' || cr_target.person_id || '|') = 0
+       AND {status_filter}
+)
+SELECT from_id, to_id, claim_id, status, score, depth
+  FROM walk
+ ORDER BY depth, claim_id, to_id
+"""
+
+#: The claim row on its own: a conclusion with every link un-linked after retirement is still
+#: explainable (as unsupported), so this cannot be derived from the supports query.
+_EXPLAIN_CLAIM_SQL: Final[str] = """
+SELECT id, claim_type, subject_person_id, status, score
+  FROM claim
+ WHERE id = :claim AND tombstoned_at IS NULL
+"""
+
+#: One conclusion and every chain behind it in a single round trip (SPEC §13).
+#:
+#: `UNION` rather than `UNION ALL`, deliberately: lineage that loops back on itself would spin the
+#: recursion with UNION ALL, whereas deduplicating makes it terminate and simply yield no root --
+#: which the reader below turns into an explicit refusal. A cycle in derivation is hand-made data
+#: (the repository refuses to write one), but "hand-edited database" is a supported scenario here:
+#: this is the module that has to survive restores of files nobody trusts.
+#:
+#: Retired sources and providers are still reported, because SPEC §5 counts witnesses over exactly
+#: this set (`ClaimRepository.proof_check` applies no tombstone filter either) -- an explanation
+#: that disagreed with the gate about what counts would be worse than showing a retired citation.
+_EXPLAIN_SUPPORTS_SQL: Final[str] = """
+WITH RECURSIVE upward(src, node) AS (
+    SELECT e.source_id, e.source_id
+      FROM claim_support cs
+      JOIN evidence e ON e.id = cs.evidence_id AND e.tombstoned_at IS NULL
+     WHERE cs.claim_id = :claim AND cs.removed_at IS NULL
+    UNION
+    SELECT upward.src, sd.original_source_id
+      FROM upward
+      JOIN source_derivation sd
+        ON sd.derivative_source_id = upward.node AND sd.removed_at IS NULL
+),
+roots AS (
+    SELECT DISTINCT u.src AS src, u.node AS root
+      FROM upward u
+     WHERE NOT EXISTS (
+         SELECT 1 FROM source_derivation sd2
+          WHERE sd2.derivative_source_id = u.node AND sd2.removed_at IS NULL
+     )
+),
+root_sets AS (
+    -- Ids are UUIDv7, so a comma cannot appear inside one and group_concat stays unambiguous.
+    SELECT src, group_concat(DISTINCT root) AS root_ids
+      FROM roots
+     GROUP BY src
+)
+SELECT cs.evidence_id     AS evidence_id,
+       e.evidence_type    AS evidence_type,
+       e.extracted_text   AS extracted_text,
+       e.confidence       AS confidence,
+       e.segment_ids_json AS segment_ids_json,
+       s.id               AS source_id,
+       s.title            AS source_title,
+       s.citation         AS citation,
+       s.tier             AS tier,
+       p.id               AS provider_id,
+       p.name             AS provider_name,
+       p.kind             AS provider_kind,
+       rs.root_ids        AS root_ids,
+       cs.quality         AS quality,
+       cs.analysis_note   AS analysis_note
+  FROM claim_support cs
+  JOIN evidence e ON e.id = cs.evidence_id AND e.tombstoned_at IS NULL
+  JOIN source   s ON s.id = e.source_id
+  JOIN provider p ON p.id = s.provider_id
+  LEFT JOIN root_sets rs ON rs.src = s.id
+ WHERE cs.claim_id = :claim AND cs.removed_at IS NULL
+ ORDER BY cs.created_at, cs.id
+"""
+
+
+@dataclass(frozen=True, slots=True)
+class _Direction:
+    """One way to read a parent-child claim as an edge.
+
+    The same claim row yields both an ancestor edge and a descendant edge; only which role the
+    frontier person plays changes. Keeping it in one place is what makes `parents_of` and
+    `children_of` two calls rather than two queries that can drift apart.
+    """
+
+    #: Role the person we are standing on plays inside the claim.
+    origin_role: LineageRole
+    #: Role of the people discovered by stepping through it.
+    target_role: LineageRole
+    #: True when walking toward parents, i.e. `from_id` holds the child end of every edge.
+    upward: bool
+
+    def edge(self, row: sqlite3.Row) -> LineageEdge:
+        """Project a walk row onto :class:`LineageEdge`, orienting child and parent correctly."""
+        claim_id = str(row["claim_id"])
+        from_id = str(row["from_id"])
+        to_id = str(row["to_id"])
+        return LineageEdge(
+            child_id=from_id if self.upward else to_id,
+            parent_id=to_id if self.upward else from_id,
+            claim_id=claim_id,
+            status=read_vocabulary(ClaimStatus, row["status"], "status", claim_id),
+            score=None if row["score"] is None else int(str(row["score"])),
+            depth=int(str(row["depth"])),
+        )
+
+
+#: Every word the lifecycle vocabulary currently accepts, bound into each walk so a word outside it
+#: can be recognised as unknown instead of merely unmatched.
+_KNOWN_STATUSES: Final[tuple[str, ...]] = tuple(str(status) for status in ClaimStatus)
+
+_UPWARD: Final[_Direction] = _Direction(LineageRole.CHILD, LineageRole.PARENT, upward=True)
+_DOWNWARD: Final[_Direction] = _Direction(LineageRole.PARENT, LineageRole.CHILD, upward=False)
+
+
+def _validate(statuses: Sequence[ClaimStatus], max_depth: int) -> None:
+    """Reject a traversal request that cannot be answered honestly.
+
+    An empty `statuses` is refused rather than treated as "no claim asserts anything": the two read
+    differently to a researcher, and only one of them is ever meant.
+    """
+    if not statuses:
+        raise ValueError(
+            "statuses must contain at least one ClaimStatus; refusing to guess which conclusions "
+            "draw this tree"
+        )
+    if not 1 <= max_depth <= MAX_TRAVERSAL_DEPTH:
+        raise ValueError(f"max_depth must be between 1 and {MAX_TRAVERSAL_DEPTH}, got {max_depth}")
+
+
+def _lineage_params(
+    person_id: str, statuses: Sequence[ClaimStatus], direction: _Direction, max_depth: int
+) -> dict[str, object]:
+    params: dict[str, object] = {
+        "person": person_id,
+        "origin_role": str(direction.origin_role),
+        "target_role": str(direction.target_role),
+        "max_depth": max_depth,
+    }
+    for index, status in enumerate(statuses):
+        params[f"status{index}"] = str(status)
+    for index, known in enumerate(_KNOWN_STATUSES):
+        params[f"known{index}"] = known
+    return params
+
+
+def _lineage_sql(status_count: int) -> str:
+    requested = ", ".join(f":status{index}" for index in range(status_count))
+    known = ", ".join(f":known{index}" for index in range(len(_KNOWN_STATUSES)))
+    # Unknown words are kept (and then refused by `read_vocabulary`); known-but-unrequested dropped.
+    status_filter = f"(c.status IN ({requested}) OR c.status NOT IN ({known}))"
+    return _LINEAGE_SQL_TEMPLATE.format(status_filter=status_filter)
+
+
+class SqliteGraphStore(GraphStore):
+    """Read-only traversal and explainability over the SQLite system of record."""
+
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self._conn = conn
+
+    # ------------------------------------------------------------------ lineage
+
+    def _walk(
+        self, person_id: str, statuses: tuple[ClaimStatus, ...], direction: _Direction, depth: int
+    ) -> tuple[LineageEdge, ...]:
+        rows = self._conn.execute(
+            _lineage_sql(len(statuses)), _lineage_params(person_id, statuses, direction, depth)
+        ).fetchall()
+        return tuple(direction.edge(row) for row in rows)
+
+    def ancestors(
+        self, person_id: str, *, statuses: tuple[ClaimStatus, ...], max_depth: int
+    ) -> tuple[LineageEdge, ...]:
+        _validate(statuses, max_depth)
+        return self._walk(person_id, statuses, _UPWARD, max_depth)
+
+    def descendants(
+        self, person_id: str, *, statuses: tuple[ClaimStatus, ...], max_depth: int
+    ) -> tuple[LineageEdge, ...]:
+        _validate(statuses, max_depth)
+        return self._walk(person_id, statuses, _DOWNWARD, max_depth)
+
+    def parents_of(
+        self, person_id: str, *, statuses: tuple[ClaimStatus, ...]
+    ) -> tuple[LineageEdge, ...]:
+        return self.ancestors(person_id, statuses=statuses, max_depth=1)
+
+    def children_of(
+        self, person_id: str, *, statuses: tuple[ClaimStatus, ...]
+    ) -> tuple[LineageEdge, ...]:
+        return self.descendants(person_id, statuses=statuses, max_depth=1)
+
+    # ------------------------------------------------------------------ explanation
+
+    def explain_claim(self, claim_id: str) -> ClaimExplanation | None:
+        """The whole provenance path for one conclusion: support, extract, source, provider, root.
+
+        None for an unknown or retired id, matching every other read in this package. A live claim
+        with no support comes back with an empty `supported_by`: unreachable through the
+        repositories, reachable through a hand-edited restore, reported truthfully either way.
+        """
+        row = self._conn.execute(_EXPLAIN_CLAIM_SQL, {"claim": claim_id}).fetchone()
+        if row is None:
+            return None
+        identifier = str(row["id"])
+        supports = tuple(
+            self._supported_by(identifier, support_row)
+            for support_row in self._conn.execute(
+                _EXPLAIN_SUPPORTS_SQL, {"claim": claim_id}
+            ).fetchall()
+        )
+        return ClaimExplanation(
+            claim_id=identifier,
+            claim_type=read_vocabulary(ClaimType, row["claim_type"], "claim_type", identifier),
+            subject_person_id=str(row["subject_person_id"]),
+            status=read_vocabulary(ClaimStatus, row["status"], "status", identifier),
+            score=None if row["score"] is None else int(str(row["score"])),
+            supported_by=supports,
+        )
+
+    def _supported_by(self, claim_id: str, row: sqlite3.Row) -> SupportedBy:
+        evidence_id = str(row["evidence_id"])
+        source_id = str(row["source_id"])
+        return SupportedBy(
+            claim_id=claim_id,
+            evidence_id=evidence_id,
+            evidence_type=read_vocabulary(
+                EvidenceType, row["evidence_type"], "evidence_type", evidence_id
+            ),
+            extracted_text=str(row["extracted_text"]),
+            confidence=None if row["confidence"] is None else int(str(row["confidence"])),
+            transcript_segment_ids=json_tuple(str(row["segment_ids_json"])),
+            source_id=source_id,
+            source_title=str(row["source_title"]),
+            citation=str(row["citation"]),
+            tier=read_vocabulary(SourceTier, row["tier"], "tier", source_id),
+            provider_id=str(row["provider_id"]),
+            provider_name=str(row["provider_name"]),
+            provider_kind=read_vocabulary(
+                ProviderKind, row["provider_kind"], "kind", str(row["provider_id"])
+            ),
+            root_original_ids=_root_ids(row["root_ids"], source_id=source_id, claim_id=claim_id),
+            quality=None if row["quality"] is None else int(str(row["quality"])),
+            analysis_note=str(row["analysis_note"]),
+        )
+
+
+def _root_ids(raw: object, *, source_id: str, claim_id: str) -> tuple[str, ...]:
+    """Split the aggregated root originals for one source.
+
+    Sorted so two runs over the same database produce byte-identical explanations: `group_concat`
+    makes no promise about order, and an explanation that cannot be reproduced is not evidence.
+    """
+    if raw is None or not str(raw):
+        raise RepositoryError(
+            f"claim {claim_id}: source {source_id} has no resolvable root original; its derivation "
+            "lineage loops back on itself, so independence cannot be counted for it"
+        )
+    return tuple(sorted(str(raw).split(",")))

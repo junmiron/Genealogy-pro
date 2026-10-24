@@ -152,6 +152,23 @@ class ClaimType(StrEnum):
     NAME_VARIANT = "name_variant"
 
 
+class LineageRole(StrEnum):
+    """The lineage subset of `claim_role.role` -- the only roles traversal understands.
+
+    A parent-child claim links one person as `child` and each candidate as `parent`; that is what
+    lets two competing sets of parents coexist for one child (SPEC §4), because nothing chooses
+    between them until a status and a score do. Not named `ClaimRole`, which is the role-edge row
+    itself in `domain/entities.py`: the vocabulary and the row are different things.
+
+    `claim_role.role` stays free TEXT in the schema: marriage, witness and godparent roles arrive
+    with their own tasks, and a CHECK here would make every new role a migration. Traversal simply
+    ignores roles it does not know rather than guessing what they connect.
+    """
+
+    CHILD = "child"
+    PARENT = "parent"
+
+
 class EventType(StrEnum):
     """Life events, spelled as GEDCOM spells them."""
 
