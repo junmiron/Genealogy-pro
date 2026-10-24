@@ -264,7 +264,7 @@ def _clock(at: datetime | None) -> tuple[datetime, str]:
     return moment, to_db_datetime(moment)
 
 
-def _vocabulary[TVocab: Enum](
+def read_vocabulary[TVocab: Enum](
     enum_type: type[TVocab], value: object, column: str, record_id: str
 ) -> TVocab:
     """Read a stored word back through the domain vocabulary.
@@ -391,7 +391,7 @@ class PersonRepository(_Writer):
             sex=row["sex"],
             birth_year=row["birth_year"],
             death_year=row["death_year"],
-            living=_vocabulary(TriState, row["living"], "living", str(row["id"])),
+            living=read_vocabulary(TriState, row["living"], "living", str(row["id"])),
         )
 
     def tombstone(
@@ -491,7 +491,7 @@ class SourceRepository(_Writer):
             title=str(row["title"]),
             citation=str(row["citation"]),
             retrieved_at=from_db_datetime(str(row["retrieved_at"])),
-            tier=_vocabulary(SourceTier, row["tier"], "tier", str(row["id"])),
+            tier=read_vocabulary(SourceTier, row["tier"], "tier", str(row["id"])),
             source_type=row["source_type"],
             repository_reference=row["repository_reference"],
             image_path=row["image_path"],
@@ -645,7 +645,7 @@ class EvidenceRepository(_Writer):
         return Evidence(
             id=str(row["id"]),
             source_id=str(row["source_id"]),
-            evidence_type=_vocabulary(
+            evidence_type=read_vocabulary(
                 EvidenceType, row["evidence_type"], "evidence_type", str(row["id"])
             ),
             extracted_text=str(row["extracted_text"]),
@@ -764,9 +764,9 @@ class ClaimRepository(_Writer):
             return None
         return Claim(
             id=str(row["id"]),
-            claim_type=_vocabulary(ClaimType, row["claim_type"], "claim_type", str(row["id"])),
+            claim_type=read_vocabulary(ClaimType, row["claim_type"], "claim_type", str(row["id"])),
             subject_person_id=str(row["subject_person_id"]),
-            status=_vocabulary(ClaimStatus, row["status"], "status", str(row["id"])),
+            status=read_vocabulary(ClaimStatus, row["status"], "status", str(row["id"])),
             value=row["value"],
             event_date=row["event_date"],
             place_id=row["place_id"],
@@ -900,7 +900,7 @@ class ClaimRepository(_Writer):
         if row is None:
             raise RecordNotFoundError(f"no live claim {claim_id} to change")
 
-        previous = _vocabulary(ClaimStatus, row["status"], "status", claim_id)
+        previous = read_vocabulary(ClaimStatus, row["status"], "status", claim_id)
         if status is ClaimStatus.PROVEN:
             check = self.proof_check(claim_id)
             if not check.ok:
@@ -943,7 +943,7 @@ class ClaimRepository(_Writer):
         band = (
             None
             if stored_band is None
-            else _vocabulary(ConfidenceBand, stored_band, "band", claim_id)
+            else read_vocabulary(ConfidenceBand, stored_band, "band", claim_id)
         )
         supports = _scalar(self._conn, _LIVE_SUPPORT_COUNT_SQL, {"claim": claim_id})
 
