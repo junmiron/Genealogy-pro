@@ -124,7 +124,9 @@ For a claim with supporting evidence set *E*: `score = round(Σ wᵢ · sᵢ)` o
 | `consistency` | 15 | No conflicting evidence → 1.0; conflict resolved in this claim's favour → 0.7; unresolved minor → 0.4; **unresolved major → 0.0**. |
 | `event_proximity` | 10 | Mean over *E* of creation-date distance to the event: ≤1 yr→1.0, ≤5→0.85, ≤15→0.70, ≤40→0.60, >40 or unknown→0.40. |
 
-Every component value is persisted alongside the score so a UI can show *how* 97 was reached (v3 §Required Explainability).
+Every component value is persisted alongside the score so a UI can show *how* 97 was reached (v3 §Required Explainability). Storage is one row per component in `claim_score_component`, carrying **the weight actually used**: weights are pack-overridable, so a stored `policy_version` alone would not pin them down, and an explanation must stay reproducible years later without knowing which region pack was active.
+
+**Citation-level quality outranks tier.** GEDCOM 5.5.1 attaches `QUALITY_OF_DATA` (0–3) to the *citation* rather than the source — one register entry is primary information for the baptism it records and secondhand for a grandparent named in passing. So where the researcher asserted a quality on the `(Evidence)-[:SUPPORTS]->(Claim)` link, that assertion governs how the evidence counts toward `source_quality`; where none was made, the source's tier applies. `NULL` must remain distinguishable from an asserted `1` ("no quality stated"). RootsMagic and Gramps both carry this value on import and export, so a round-trip that dropped it would silently degrade someone else's research. The numeric mapping onto `source_quality` is fixed in Task 1.2 — the precedence rule is normative here, but thresholds belong to the policy module alone.
 
 ### Status gate — `PROVEN` requires **all** of
 
@@ -137,6 +139,8 @@ AND unresolved_major_conflicts = 0
 ```
 
 Any failure ⇒ status is at most `HIGHLY_LIKELY`, and the UI must state which condition failed. **This deliberately raises v3's Hypothesis-Promotion threshold from 85 to 95** (recorded in ADR-004) because 85 contradicted v3's own GPS acceptance criteria.
+
+**Counting witnesses.** `source_count` is the number of distinct sources in *E*. `independent_source_count` counts **distinct root originals**: every source in *E* is walked up its `source_derivation` lineage to the record it was copied, indexed or transcribed from, and derivatives collapse onto that one record. This follows professional practice — an image and a transcription of the same register page are one witness, not two — rather than counting custodians, because MyHeritage and FamilySearch both hosting the same Santiago baptism would otherwise satisfy this gate with no corroboration at all, which is precisely the error it exists to prevent. A source with no recorded lineage counts as its own root: unknown provenance is not a hidden duplicate. The `independence` component above still uses providers and record types; that measures breadth of coverage on a graded scale, while this gate enforces a binary safety rule, so the two are deliberately computed differently.
 
 ### Other single-valued thresholds
 

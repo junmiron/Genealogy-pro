@@ -46,6 +46,10 @@ EXPECTED_TABLES: frozenset[str] = frozenset(
         "evidence",
         "claim",
         "claim_role",
+        "claim_support",
+        "claim_score_component",
+        # copies and transcriptions collapse onto the record they came from
+        "source_derivation",
         "event",
         "event_participant",
         # places: resolved records, dated jurisdiction links, unresolved strings kept apart
@@ -69,6 +73,10 @@ EXPECTED_TABLES: frozenset[str] = frozenset(
         "schema_migration",
     }
 )
+
+#: Migrations applied by `init_database`. Bump it when adding one — a test that passed while a
+#: migration went unapplied would let an unfinished schema change look healthy.
+MIGRATION_COUNT = 2
 
 
 @pytest.fixture
@@ -711,7 +719,7 @@ def test_snapshot_is_a_readable_database_of_its_own(db_path: Path) -> None:
     other = connect(copied)
     try:
         assert table_names(other) == EXPECTED_TABLES
-        assert version_count(copied) == 1
+        assert version_count(copied) == MIGRATION_COUNT
     finally:
         other.close()
 
@@ -727,7 +735,7 @@ def test_snapshot_replaces_an_existing_file_of_the_same_name(db_path: Path) -> N
         conn.close()
 
     assert copied.exists()
-    assert version_count(copied) == 1
+    assert version_count(copied) == MIGRATION_COUNT
 
 
 def test_snapshot_carries_the_data_written_before_it(db_path: Path) -> None:
