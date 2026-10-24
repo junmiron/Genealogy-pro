@@ -14,6 +14,7 @@ settings a caller may pass.
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
@@ -98,6 +99,55 @@ def table_names(conn: sqlite3.Connection) -> frozenset[str]:
         "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
     )
     return frozenset(str(row["name"]) for row in rows)
+
+
+#: Suffixes SQLite appends to each FTS5 table for its shadow tables. `content` exists only when the
+#: index keeps its own copy of the text; external-content indexes have none, and listing it costs
+#: nothing while classifying both shapes.
+FTS5_SHADOW_SUFFIXES: Final[tuple[str, ...]] = ("config", "data", "docsize", "idx", "content")
+
+_FTS5_VIRTUAL_TABLE: Final[re.Pattern[str]] = re.compile(
+    r"CREATE\s+VIRTUAL\s+TABLE\s+\"?(?P<name>\w+)\"?\s+USING\s+fts5",
+    re.IGNORECASE,
+)
+
+
+def search_index_table_names(conn: sqlite3.Connection) -> frozenset[str]:
+    """FTS5 virtual tables and the shadow tables behind them.
+
+    Read from `sqlite_master` rather than hardcoded, so an entity indexed by a later migration is
+    classified correctly without someone remembering to edit a list. These tables are derived: they
+    can be deleted and rebuilt from the records at any time, which is why backup excludes them and
+    why counting rows in them would report an index as though it were research.
+    """
+    rows = [
+        (str(row["name"]), row["sql"])
+        for row in conn.execute("SELECT name, sql FROM sqlite_master WHERE type = 'table'")
+    ]
+    virtual = {
+        name
+        for name, definition in rows
+        if definition is not None and _FTS5_VIRTUAL_TABLE.match(str(definition)) is not None
+    }
+
+    def is_shadow(name: str) -> bool:
+        return any(
+            name.startswith(f"{indexed}_{suffix}")
+            for indexed in virtual
+            for suffix in FTS5_SHADOW_SUFFIXES
+        )
+
+    return frozenset(name for name, _ in rows if name in virtual or is_shadow(name))
+
+
+def record_table_names(conn: sqlite3.Connection) -> frozenset[str]:
+    """Tables holding research data: every user table except the derived search indexes.
+
+    One definition on purpose. Backup, restore and row counts all need to know what counts as data,
+    and three separate answers is how an archive ends up missing a table.
+    """
+    indexes = search_index_table_names(conn)
+    return frozenset(name for name in table_names(conn) if name not in indexes)
 
 
 def foreign_key_check(conn: sqlite3.Connection) -> tuple[tuple[object, ...], ...]:

@@ -26,6 +26,8 @@ from genealogy_pro.storage.engine import (
     foreign_key_check,
     foreign_keys_enabled,
     journal_mode,
+    record_table_names,
+    search_index_table_names,
     snapshot,
     synchronous_level,
     table_names,
@@ -35,9 +37,9 @@ from genealogy_pro.storage.migrator import init_database
 #: Every timestamp in the suite is fixed: a stored timestamp must be exactly what was written.
 STAMP = "2026-10-24T09:00:00+00:00"
 
-#: The contract of `gpro db init`. Adding or renaming a table means editing this list in the same
-#: commit that edits SPEC §4, so an omission fails here instead of at first use.
-EXPECTED_TABLES: frozenset[str] = frozenset(
+#: Research data. Adding or renaming one of these means editing this list in the same commit that
+#: edits SPEC §4, so an omission fails here instead of at first use.
+RECORD_TABLES: frozenset[str] = frozenset(
     {
         # evidence chain — Source -> Evidence -> Claim -> Person (SPEC §4)
         "person",
@@ -74,9 +76,36 @@ EXPECTED_TABLES: frozenset[str] = frozenset(
     }
 )
 
+#: Derived search indexes from migration 0003: three FTS5 tables and the shadow tables SQLite builds
+#: behind each. Spelled out rather than pattern-matched, so a fourth indexed entity -- or an index
+#: that quietly failed to build -- fails here. They hold no research data of their own: `backup.py`
+#: leaves them out and rebuilds them from the records.
+SEARCH_INDEX_TABLES: frozenset[str] = frozenset(
+    {
+        "person_fts",
+        "person_fts_config",
+        "person_fts_data",
+        "person_fts_docsize",
+        "person_fts_idx",
+        "source_fts",
+        "source_fts_config",
+        "source_fts_data",
+        "source_fts_docsize",
+        "source_fts_idx",
+        "evidence_fts",
+        "evidence_fts_config",
+        "evidence_fts_data",
+        "evidence_fts_docsize",
+        "evidence_fts_idx",
+    }
+)
+
+#: Everything `gpro db init` is expected to leave behind.
+EXPECTED_TABLES: frozenset[str] = RECORD_TABLES | SEARCH_INDEX_TABLES
+
 #: Migrations applied by `init_database`. Bump it when adding one — a test that passed while a
 #: migration went unapplied would let an unfinished schema change look healthy.
-MIGRATION_COUNT = 2
+MIGRATION_COUNT = 3
 
 
 @pytest.fixture
@@ -171,6 +200,18 @@ def version_count(path: Path) -> int:
 
 def test_init_creates_every_expected_table(db: sqlite3.Connection) -> None:
     assert table_names(db) == EXPECTED_TABLES
+
+
+def test_record_tables_exclude_the_derived_search_indexes(db: sqlite3.Connection) -> None:
+    """Backup and row counts must see records, not the index built on top of them.
+
+    Asserted from both sides on purpose: a helper that quietly started including shadow tables would
+    write an archive full of index internals, and one that dropped a real table would restore a
+    database missing somebody's ancestors.
+    """
+    assert record_table_names(db) == RECORD_TABLES
+    assert search_index_table_names(db) == SEARCH_INDEX_TABLES
+    assert SEARCH_INDEX_TABLES.isdisjoint(record_table_names(db))
 
 
 def test_connect_creates_missing_parent_directories(tmp_path: Path) -> None:
