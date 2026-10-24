@@ -21,7 +21,7 @@ from collections.abc import Callable, Sequence
 from typing import Final
 
 from genealogy_pro import __version__
-from genealogy_pro.app.db_commands import handle_db_init
+from genealogy_pro.app.db_commands import handle_db_backup, handle_db_init, handle_db_restore
 from genealogy_pro.app.exit_codes import (
     EXIT_FAILURE,
     EXIT_NOT_IMPLEMENTED,
@@ -57,13 +57,15 @@ COMMAND_PATHS: Final[frozenset[CommandPath]] = frozenset(
 )
 
 #: Implemented operations. Populated as milestones land.
-HANDLERS: dict[CommandPath, Handler] = {("db", "init"): handle_db_init}
+HANDLERS: dict[CommandPath, Handler] = {
+    ("db", "init"): handle_db_init,
+    ("db", "backup"): handle_db_backup,
+    ("db", "restore"): handle_db_restore,
+}
 
 #: Not built yet -> the task in tasks/todo.md that will build it. Declared explicitly so a stub can
 #: never be mistaken for working software: running one prints to stderr and exits non-zero.
 STUBS: Final[dict[CommandPath, str]] = {
-    ("db", "backup"): "Task 0.9 (lossless backup/restore)",
-    ("db", "restore"): "Task 0.9 (lossless backup/restore)",
     ("ai", "preflight"): "Task 1.9 (LM Studio bridge + preflight)",
     ("gedcom", "inspect"): "Task 1.5 (GEDCOM tokenizer)",
     ("gedcom", "import"): "Task 1.6 (GEDCOM round-trip)",

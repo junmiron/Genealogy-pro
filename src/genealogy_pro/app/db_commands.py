@@ -1,8 +1,8 @@
 """`gpro db ...` command handlers.
 
-Kept out of `cli.py` so the parser stays a parser: argument definitions here, behaviour there. The
-handlers return exit codes rather than raising: a researcher needs one readable line about their
-data, not a traceback.
+Kept out of `cli.py` so the parser stays a parser: argument definitions here, behaviour there.
+The handlers return exit codes rather than raising: a researcher needs one readable line about
+their data, not a traceback.
 """
 
 from __future__ import annotations
@@ -13,7 +13,8 @@ import sys
 from pathlib import Path
 
 from genealogy_pro.app.exit_codes import EXIT_FAILURE, EXIT_OK
-from genealogy_pro.storage.engine import EngineError
+from genealogy_pro.storage.backup import BackupError, create_backup, restore_backup
+from genealogy_pro.storage.engine import EngineError, connect
 from genealogy_pro.storage.migrator import MigrationError, MigrationReport, init_database
 
 
@@ -32,6 +33,55 @@ def handle_db_init(args: argparse.Namespace) -> int:
         return EXIT_FAILURE
 
     print(describe_init(path, report))
+    return EXIT_OK
+
+
+def handle_db_backup(args: argparse.Namespace) -> int:
+    """Archive every record table into one timestamped ``.tar.gz`` under ``--out``.
+
+    The archive is verified by the reader (`gpro db restore` checks it before writing anything), so
+    this command's job is to say plainly what went in: tables, rows, and the digest that answers "is
+    this copy still identical to the one I made?".
+    """
+    path = Path(str(args.db))
+    if not path.exists():
+        message = f"gpro db backup: no database at {path}; run `gpro db init` first"
+        print(message, file=sys.stderr)
+        return EXIT_FAILURE
+
+    try:
+        conn = connect(path)
+    except (EngineError, sqlite3.Error) as exc:
+        print(f"gpro db backup: cannot open {path}: {exc}", file=sys.stderr)
+        return EXIT_FAILURE
+
+    try:
+        result = create_backup(conn, Path(str(args.out)))
+    except (BackupError, sqlite3.Error, OSError) as exc:
+        print(f"gpro db backup: {exc}", file=sys.stderr)
+        return EXIT_FAILURE
+    finally:
+        conn.close()
+
+    print(f"{result.path}: {result.tables} tables, {result.rows} rows")
+    print(f"sha256 {result.sha256}")
+    return EXIT_OK
+
+
+def handle_db_restore(args: argparse.Namespace) -> int:
+    """Rebuild an empty database from an archive named by ``--in``.
+
+    The target must be empty: merging two trees is a decision about research, and the refusal
+    message already names what was found in the way (SPEC §12 -- ask before changing data, not
+    after).
+    """
+    try:
+        outcome = restore_backup(Path(str(args.archive)), Path(str(args.db)))
+    except (BackupError, MigrationError, EngineError, sqlite3.Error, OSError) as exc:
+        print(f"gpro db restore: {exc}", file=sys.stderr)
+        return EXIT_FAILURE
+
+    print(f"{outcome.database}: restored {outcome.rows} rows across {outcome.tables} tables")
     return EXIT_OK
 
 
