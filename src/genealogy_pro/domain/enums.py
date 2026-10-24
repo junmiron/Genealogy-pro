@@ -12,8 +12,9 @@ one place — removes that class of bug at the type level.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from enum import IntEnum, StrEnum
-from typing import Self
+from typing import Final, Self
 
 
 class ConfidenceBand(StrEnum):
@@ -206,3 +207,30 @@ class ActorKind(StrEnum):
     USER = "user"
     SYSTEM = "system"
     AI_SUGGESTION = "ai_suggestion"
+
+
+@dataclass(frozen=True, slots=True)
+class ProofGate:
+    """The counts a conclusion needs alongside the `proven` band to be recorded as `PROVEN`.
+
+    SPEC §5 keeps every number in one place and forbids any module from hardcoding a threshold. The
+    score half of that gate is already here as the band table: asking for `ConfidenceBand.PROVEN`
+    is asking for 95, so restating it would create a second boundary free to drift.
+
+    These two counts live in `domain` rather than `evidence/policy.py`, where they might otherwise
+    belong, because storage enforces them on every write and CAPABILITY-MAP forbids `storage-sqlite`
+    importing the evidence engine. The band table above sets that precedent: normative numbers go
+    in the module everything may read, and policy consumes rather than defines them.
+    """
+
+    #: Distinct sources supporting the claim. One document cannot corroborate itself.
+    min_sources: int = 2
+
+    #: Distinct *root originals* behind those sources (SPEC §5, "Counting witnesses"). Copies of one
+    #: register page on two websites count once, which is what stops a duplicate proving anything.
+    min_independent_originals: int = 2
+
+
+#: The single instance every gate check reads. Changing proof standards means changing this and the
+#: policy version, never editing a comparison in whichever module happens to be checking.
+PROOF_GATE: Final[ProofGate] = ProofGate()

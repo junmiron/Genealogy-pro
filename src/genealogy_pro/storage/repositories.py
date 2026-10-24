@@ -1,0 +1,1003 @@
+"""Guarded writes: where SPEC §4's integrity rules actually bite.
+
+The schema refuses impossible *shapes* -- a blank citation, an evidence row with no source, a delete
+that would erase provenance. It cannot refuse an impossible *conclusion*: a claim marked `PROVEN` on
+two images of one register page is a perfectly well-formed set of rows. That judgement needs the
+rules in SPEC §4 and the gate in §5 applied on every write, which is this module's whole job.
+
+Three properties hold for every method here:
+
+**Row change and audit entry commit together.** :meth:`_Writer._apply` opens one transaction (or
+joins the caller's), writes the rows, then appends the provenance entry. There is no path that
+changes a record without leaving history, and none that leaves history for a change that did not
+happen.
+
+**Nothing is deleted; records are tombstoned.** Tombstoning is refused while it would strand live
+dependents -- retiring a source that still has evidence would leave orphan evidence behind the door
+the schema guards. The caller retires or reassigns the dependents first, in an order the audit trail
+shows.
+
+**Fail closed.** An unknown vocabulary value, a missing score, an unresolved conflict: each blocks
+rather than passes. A conclusion wrongly held at `HYPOTHESIS` costs one look at it; a conclusion
+wrongly marked proven gets cited for a decade.
+
+Only creation and retirement live here today. Editing is deliberately absent: what "update" may
+change, and what must instead become a new record plus a supersession note, depends on the review
+queue that arrives in M1, and guessing now would be dead code with a coverage bill attached.
+
+Depends only on `domain-model` (CAPABILITY-MAP): gate numbers come from `domain.enums`, never from
+here, so no threshold is defined twice.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from enum import Enum
+from typing import Final, cast
+
+from genealogy_pro.domain.entities import (
+    Claim,
+    Evidence,
+    Person,
+    ProvenanceEvent,
+    Source,
+    utcnow,
+)
+from genealogy_pro.domain.enums import (
+    PROOF_GATE,
+    ActorKind,
+    ClaimStatus,
+    ClaimType,
+    ConfidenceBand,
+    EvidenceType,
+    ProvenanceAction,
+    SourceTier,
+    TriState,
+)
+from genealogy_pro.storage import provenance_log
+from genealogy_pro.storage.codec import (
+    from_db_datetime,
+    json_tuple,
+    to_db_datetime,
+    to_json_tuple,
+)
+
+#: SQL statements applied in order inside one transaction, each with its bound parameters.
+type _Statements = Sequence[tuple[str, Sequence[object]]]
+
+
+# ------------------------------------------------------------------ refusals
+
+
+class RepositoryError(RuntimeError):
+    """A write was refused because accepting it would break the evidence model."""
+
+
+class RecordNotFoundError(RepositoryError):
+    """The record, or something it must already point at, is not in the database."""
+
+
+class OrphanEvidenceError(RepositoryError):
+    """Evidence without a usable source (SPEC §4: rejected here, not in the UI)."""
+
+
+class UnsupportedClaimError(RepositoryError):
+    """A claim with no supporting evidence, or stripped down to none while still live."""
+
+
+class ProofGateNotMetError(RepositoryError):
+    """`PROVEN` was requested and SPEC §5's gate says the evidence does not support that yet."""
+
+    def __init__(self, message: str, failures: Sequence[str]) -> None:
+        super().__init__(message)
+        self.failures: tuple[str, ...] = tuple(failures)
+
+
+class BlockedTombstoneError(RepositoryError):
+    """Retiring this record would leave live records pointing at something retired."""
+
+
+class CyclicDerivationError(RepositoryError):
+    """Lineage that loops back on itself, which would leave "root original" undefined."""
+
+
+# ------------------------------------------------------------------ value objects
+
+
+@dataclass(frozen=True, slots=True)
+class CitationAssertion:
+    """What the researcher asserts about one support link, as opposed to what the source says.
+
+    GEDCOM 5.5.1 attaches these to the citation, not the document: `QUALITY_OF_DATA` (0-3) plus the
+    citation's own text. Both annotate one link, so they travel together: keeping them in one value
+    object stops a bare integer arriving without the note that explains it.
+    """
+
+    quality: int | None = None
+    note: str = ""
+
+
+#: The default when a caller asserts nothing: quality stays NULL so the source's tier applies.
+_NO_CITATION_ASSERTION: Final[CitationAssertion] = CitationAssertion()
+
+
+@dataclass(frozen=True, slots=True)
+class ProofCheck:
+    """Every input to SPEC §5's `PROVEN` gate, so a UI can state which condition failed.
+
+    Read from the database rather than passed in: a conclusion is proven by what stands behind it,
+    not by whatever a caller remembered to supply with the request.
+    """
+
+    score: int | None
+    band: ConfidenceBand | None
+    source_count: int
+    independent_source_count: int
+    provenance_complete: bool
+    unresolved_conflicts: int
+
+    @property
+    def ok(self) -> bool:
+        return not self.failures()
+
+    def failures(self) -> tuple[str, ...]:
+        """Reasons in SPEC §5's order; empty means the gate passes."""
+        reasons: list[str] = []
+        if self.band is not ConfidenceBand.PROVEN:
+            described = "unscored" if self.band is None else str(self.band.value)
+            reasons.append(f"band is {described}, needs proven")
+        if self.source_count < PROOF_GATE.min_sources:
+            reasons.append(
+                f"{self.source_count} supporting source(s), needs at least {PROOF_GATE.min_sources}"
+            )
+        if self.independent_source_count < PROOF_GATE.min_independent_originals:
+            reasons.append(
+                f"{self.independent_source_count} independent original record(s), needs at least "
+                f"{PROOF_GATE.min_independent_originals}"
+            )
+        if not self.provenance_complete:
+            reasons.append("provenance chain incomplete (evidence -> source -> provider)")
+        if self.unresolved_conflicts:
+            reasons.append(f"{self.unresolved_conflicts} unresolved conflict(s)")
+        return tuple(reasons)
+
+
+# ------------------------------------------------------------------ SQL
+# Named parameters, so each query reads as one question rather than a row of positional marks.
+
+#: Distinct root originals behind a claim's live evidence: every source is walked up its derivation
+#: lineage and derivatives collapse onto the record they came from (SPEC §5 "Counting witnesses").
+_ROOT_ORIGINALS_SQL: Final[str] = """
+WITH RECURSIVE upward(src, node) AS (
+    SELECT s.id, s.id
+    FROM claim_support cs
+    JOIN evidence e ON e.id = cs.evidence_id
+    JOIN source   s ON s.id = e.source_id
+    WHERE cs.claim_id = :claim AND cs.removed_at IS NULL AND e.tombstoned_at IS NULL
+    UNION ALL
+    SELECT upward.src, sd.original_source_id
+    FROM upward
+    JOIN source_derivation sd
+      ON sd.derivative_source_id = upward.node AND sd.removed_at IS NULL
+)
+SELECT COUNT(DISTINCT node) AS n
+FROM upward u
+WHERE NOT EXISTS (
+    SELECT 1 FROM source_derivation sd2
+    WHERE sd2.derivative_source_id = u.node AND sd2.removed_at IS NULL
+)
+"""
+
+#: Live supports whose chain to a citable, non-retired provider is broken anywhere along it.
+_PROVENANCE_GAPS_SQL: Final[str] = """
+SELECT COUNT(*) AS n
+FROM claim_support cs
+JOIN evidence e ON e.id = cs.evidence_id
+LEFT JOIN source   s ON s.id = e.source_id AND s.tombstoned_at IS NULL
+                     AND length(trim(s.citation)) > 0
+LEFT JOIN provider p ON p.id = s.provider_id AND p.tombstoned_at IS NULL
+WHERE cs.claim_id = :claim AND cs.removed_at IS NULL
+  AND (e.tombstoned_at IS NOT NULL OR s.id IS NULL OR p.id IS NULL)
+"""
+
+#: Conflicts touching the claim itself or the person it is about. Severity grading arrives with
+#: Task 1.3; until then every unresolved conflict blocks proof, which is stricter than SPEC §5 and
+#: fails in the safe direction.
+_UNRESOLVED_CONFLICTS_SQL: Final[str] = """
+SELECT COUNT(*) AS n
+FROM contradiction
+WHERE resolved_at IS NULL AND tombstoned_at IS NULL AND subject_id IN (:claim, :person)
+"""
+
+#: Walk upward from a candidate original; if it reaches the derivative, the new link closes a loop.
+_CYCLE_WALK_SQL: Final[str] = """
+WITH RECURSIVE up(node) AS (
+    SELECT :from_original
+    UNION ALL
+    SELECT sd.original_source_id
+    FROM up JOIN source_derivation sd
+      ON sd.derivative_source_id = up.node AND sd.removed_at IS NULL
+)
+SELECT 1 FROM up WHERE up.node = :toward_derivative LIMIT 1
+"""
+
+#: Walk upward from one source and stop where nothing is attributed above it.
+_ROOT_OF_SOURCE_SQL: Final[str] = """
+WITH RECURSIVE up(node) AS (
+    SELECT ?
+    UNION ALL
+    SELECT sd.original_source_id
+    FROM up JOIN source_derivation sd
+      ON sd.derivative_source_id = up.node AND sd.removed_at IS NULL
+)
+SELECT node FROM up
+WHERE NOT EXISTS (
+    SELECT 1 FROM source_derivation sd2
+    WHERE sd2.derivative_source_id = up.node AND sd2.removed_at IS NULL
+)
+LIMIT 1
+"""
+
+_LIVE_SUPPORT_COUNT_SQL: Final[str] = (
+    "SELECT COUNT(*) AS n FROM claim_support WHERE claim_id = :claim AND removed_at IS NULL"
+)
+
+
+# ------------------------------------------------------------------ helpers
+
+
+def _scalar(conn: sqlite3.Connection, sql: str, params: dict[str, object]) -> int:
+    row = conn.execute(sql, params).fetchone()
+    return 0 if row is None else int(row["n"])
+
+
+def _clock(at: datetime | None) -> tuple[datetime, str]:
+    """Resolve one timestamp per mutation: the caller's clock for imports and tests, else now.
+
+    Both halves come from the same instant so a row's `created_at` and its audit entry's `at` cannot
+    drift apart, which would make an import irreproducible.
+    """
+    moment = utcnow() if at is None else at
+    return moment, to_db_datetime(moment)
+
+
+def _vocabulary[TVocab: Enum](
+    enum_type: type[TVocab], value: object, column: str, record_id: str
+) -> TVocab:
+    """Read a stored word back through the domain vocabulary.
+
+    The schema holds no CHECK on these columns (SPEC §10 keeps one source of truth in
+    `domain/enums.py`), so this is where a value written by an older build, a hand-edited file or a
+    bad restore meets the current vocabulary. Refusing to guess beats inventing a status.
+    """
+    try:
+        return enum_type(value)
+    except ValueError as exc:
+        raise RepositoryError(
+            f"{record_id}: {column} holds {value!r}, which is not in the {enum_type.__name__} "
+            "vocabulary; refusing to guess what it meant"
+        ) from exc
+
+
+# ------------------------------------------------------------------ shared plumbing
+
+
+class _Writer:
+    """Connection, actor, and the one transaction discipline every repository shares."""
+
+    def __init__(self, conn: sqlite3.Connection, actor: ActorKind = ActorKind.USER) -> None:
+        self._conn = conn
+        self._actor = actor
+
+    @property
+    def actor(self) -> ActorKind:
+        """Whose hand the audit trail records. An AI suggestion is never logged as a user action."""
+        return self._actor
+
+    def _apply(
+        self,
+        mutation: provenance_log.Mutation,
+        statements: _Statements,
+        *,
+        at: datetime | None = None,
+    ) -> ProvenanceEvent:
+        """Apply `statements` and their audit entry as one indivisible unit."""
+        conn = self._conn
+        moment, _ = _clock(at)
+        owns_transaction = not conn.in_transaction
+        if owns_transaction:
+            # Take the write lock up front so two writers cannot both read the chain tip.
+            conn.execute("BEGIN IMMEDIATE")
+        try:
+            for sql, params in statements:
+                conn.execute(sql, tuple(params))
+            event = provenance_log.append(conn, mutation, at=moment)
+        except BaseException:
+            if owns_transaction and conn.in_transaction:
+                conn.execute("ROLLBACK")
+            raise
+        if owns_transaction:
+            conn.execute("COMMIT")
+        return event
+
+    def _exists(self, table: str, record_id: str) -> bool:
+        row = self._conn.execute(
+            f"SELECT 1 FROM {table} WHERE id = ? AND tombstoned_at IS NULL", (record_id,)
+        ).fetchone()
+        return row is not None
+
+    def _require(self, table: str, record_id: str, *, why: str) -> None:
+        if not self._exists(table, record_id):
+            raise RecordNotFoundError(f"no live {table} {record_id}: {why}")
+
+    def _live_row(self, table: str, record_id: str) -> sqlite3.Row | None:
+        row = self._conn.execute(
+            f"SELECT * FROM {table} WHERE id = ? AND tombstoned_at IS NULL", (record_id,)
+        ).fetchone()
+        return None if row is None else cast("sqlite3.Row", row)
+
+
+# ------------------------------------------------------------------ person
+
+
+class PersonRepository(_Writer):
+    """People. Names are never identifiers, so every lookup is by id."""
+
+    def create(
+        self, person: Person, *, reason: str = "", at: datetime | None = None
+    ) -> ProvenanceEvent:
+        _, stamp = _clock(at)
+        return self._apply(
+            provenance_log.Mutation(
+                entity_id=person.id,
+                action=ProvenanceAction.CREATED,
+                actor_kind=self.actor,
+                after=person,
+                reason=reason,
+            ),
+            (
+                (
+                    "INSERT INTO person (id, normalized_name, given_name, surname, sex,"
+                    " birth_year, death_year, living, created_at)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        person.id,
+                        person.normalized_name,
+                        person.given_name,
+                        person.surname,
+                        person.sex,
+                        person.birth_year,
+                        person.death_year,
+                        person.living.value,
+                        stamp,
+                    ),
+                ),
+            ),
+            at=at,
+        )
+
+    def get(self, person_id: str) -> Person | None:
+        row = self._live_row("person", person_id)
+        if row is None:
+            return None
+        return Person(
+            id=str(row["id"]),
+            normalized_name=str(row["normalized_name"]),
+            given_name=row["given_name"],
+            surname=row["surname"],
+            sex=row["sex"],
+            birth_year=row["birth_year"],
+            death_year=row["death_year"],
+            living=_vocabulary(TriState, row["living"], "living", str(row["id"])),
+        )
+
+    def tombstone(
+        self, person_id: str, *, reason: str, at: datetime | None = None
+    ) -> ProvenanceEvent:
+        """Retire a person only once nothing live still depends on them."""
+        before = self.get(person_id)
+        if before is None:
+            raise RecordNotFoundError(f"no live person {person_id} to retire")
+
+        dependents = _scalar(
+            self._conn,
+            """
+            SELECT (
+                (SELECT COUNT(*) FROM claim c
+                  WHERE c.subject_person_id = :id AND c.tombstoned_at IS NULL)
+              + (SELECT COUNT(*) FROM claim_role cr JOIN claim c ON c.id = cr.claim_id
+                  WHERE cr.person_id = :id AND c.tombstoned_at IS NULL)
+            ) AS n
+            """,
+            {"id": person_id},
+        )
+        if dependents:
+            raise BlockedTombstoneError(
+                f"person {person_id} still carries {dependents} live claim(s); retire or reassign "
+                "them first, so no conclusion is left pointing at a retired person"
+            )
+
+        _, stamp = _clock(at)
+        return self._apply(
+            provenance_log.Mutation(
+                entity_id=person_id,
+                action=ProvenanceAction.TOMBSTONED,
+                actor_kind=self.actor,
+                before=before,
+                reason=reason,
+            ),
+            (
+                (
+                    "UPDATE person SET tombstoned_at = ? WHERE id = ? AND tombstoned_at IS NULL",
+                    (stamp, person_id),
+                ),
+            ),
+            at=at,
+        )
+
+
+# ------------------------------------------------------------------ source
+
+
+class SourceRepository(_Writer):
+    """Documents and their lineage. A source without a citation cannot exist (schema-enforced)."""
+
+    def create(
+        self, source: Source, *, reason: str = "", at: datetime | None = None
+    ) -> ProvenanceEvent:
+        self._require("provider", source.provider_id, why="a source must come from somewhere")
+        _, stamp = _clock(at)
+        return self._apply(
+            provenance_log.Mutation(
+                entity_id=source.id,
+                action=ProvenanceAction.CREATED,
+                actor_kind=self.actor,
+                after=source,
+                reason=reason,
+            ),
+            (
+                (
+                    "INSERT INTO source (id, provider_id, title, citation, retrieved_at, tier,"
+                    " source_type, repository_reference, image_path, language, created_at)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        source.id,
+                        source.provider_id,
+                        source.title,
+                        source.citation,
+                        to_db_datetime(source.retrieved_at),
+                        int(source.tier),
+                        source.source_type,
+                        source.repository_reference,
+                        source.image_path,
+                        source.language,
+                        stamp,
+                    ),
+                ),
+            ),
+            at=at,
+        )
+
+    def get(self, source_id: str) -> Source | None:
+        row = self._live_row("source", source_id)
+        if row is None:
+            return None
+        return Source(
+            id=str(row["id"]),
+            provider_id=str(row["provider_id"]),
+            title=str(row["title"]),
+            citation=str(row["citation"]),
+            retrieved_at=from_db_datetime(str(row["retrieved_at"])),
+            tier=_vocabulary(SourceTier, row["tier"], "tier", str(row["id"])),
+            source_type=row["source_type"],
+            repository_reference=row["repository_reference"],
+            image_path=row["image_path"],
+            language=row["language"],
+        )
+
+    def tombstone(
+        self, source_id: str, *, reason: str, at: datetime | None = None
+    ) -> ProvenanceEvent:
+        before = self.get(source_id)
+        if before is None:
+            raise RecordNotFoundError(f"no live source {source_id} to retire")
+
+        extracts = _scalar(
+            self._conn,
+            "SELECT COUNT(*) AS n FROM evidence WHERE source_id = :id AND tombstoned_at IS NULL",
+            {"id": source_id},
+        )
+        if extracts:
+            raise BlockedTombstoneError(
+                f"source {source_id} still has {extracts} live evidence extract(s); retire those "
+                "first -- retiring the source would leave orphan evidence (SPEC §4)"
+            )
+
+        _, stamp = _clock(at)
+        return self._apply(
+            provenance_log.Mutation(
+                entity_id=source_id,
+                action=ProvenanceAction.TOMBSTONED,
+                actor_kind=self.actor,
+                before=before,
+                reason=reason,
+            ),
+            (
+                (
+                    "UPDATE source SET tombstoned_at = ? WHERE id = ? AND tombstoned_at IS NULL",
+                    (stamp, source_id),
+                ),
+            ),
+            at=at,
+        )
+
+    # -------------------------------------------------------------- lineage
+
+    def link_original(
+        self,
+        derivative_source_id: str,
+        original_source_id: str,
+        *,
+        reason: str = "",
+        at: datetime | None = None,
+    ) -> ProvenanceEvent:
+        """Record that one source was copied, indexed or transcribed from another.
+
+        This makes independence countable: without it, two websites holding one register page look
+        like corroboration (SPEC §5, "Counting witnesses").
+        """
+        if derivative_source_id == original_source_id:
+            raise CyclicDerivationError(f"source {derivative_source_id} cannot be its own original")
+        self._require("source", derivative_source_id, why="the copy must exist to be attributed")
+        self._require(
+            "source", original_source_id, why="the original must exist to attribute to it"
+        )
+
+        closes_cycle = self._conn.execute(
+            _CYCLE_WALK_SQL,
+            {"from_original": original_source_id, "toward_derivative": derivative_source_id},
+        ).fetchone()
+        if closes_cycle is not None:
+            raise CyclicDerivationError(
+                f"attributing {derivative_source_id} to {original_source_id} would close a loop:"
+                " that original already descends from this copy, so no root could be found"
+            )
+
+        _, stamp = _clock(at)
+        return self._apply(
+            provenance_log.Mutation(
+                entity_id=derivative_source_id,
+                action=ProvenanceAction.UPDATED,
+                actor_kind=self.actor,
+                after={"derived_from": original_source_id},
+                reason=reason or f"derived from {original_source_id}",
+            ),
+            (
+                (
+                    "INSERT INTO source_derivation (derivative_source_id, original_source_id,"
+                    " created_at) VALUES (?, ?, ?)",
+                    (derivative_source_id, original_source_id, stamp),
+                ),
+            ),
+            at=at,
+        )
+
+    def root_original(self, source_id: str) -> str | None:
+        """The record a source ultimately descends from; itself when nothing is attributed.
+
+        ``None`` means the id is unknown or retired. A cycle would make this walk non-terminating,
+        which is why :meth:`link_original` refuses them instead of leaving the walk to cope.
+        """
+        row = self._conn.execute(_ROOT_OF_SOURCE_SQL, (source_id,)).fetchone()
+        return None if row is None else str(row["node"])
+
+
+# ------------------------------------------------------------------ evidence
+
+
+class EvidenceRepository(_Writer):
+    """Extracts from documents. Every one must hang off a live, citable source."""
+
+    def create(
+        self, evidence: Evidence, *, reason: str = "", at: datetime | None = None
+    ) -> ProvenanceEvent:
+        if not self._exists("source", evidence.source_id):
+            raise OrphanEvidenceError(
+                f"evidence {evidence.id} cites source {evidence.source_id}, which is absent or "
+                "retired; orphan evidence is rejected here, not in the UI (SPEC §4)"
+            )
+
+        return self._apply(
+            provenance_log.Mutation(
+                entity_id=evidence.id,
+                action=ProvenanceAction.CREATED,
+                actor_kind=self.actor,
+                after=evidence,
+                reason=reason,
+            ),
+            (
+                (
+                    "INSERT INTO evidence (id, source_id, evidence_type, extracted_text,"
+                    " created_at, confidence, segment_ids_json) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        evidence.id,
+                        evidence.source_id,
+                        evidence.evidence_type.value,
+                        evidence.extracted_text,
+                        # The extract carries its own creation time: pulling the text from the
+                        # record is a fact about the research, not about this write.
+                        to_db_datetime(evidence.created_at),
+                        evidence.confidence,
+                        to_json_tuple(evidence.transcript_segment_ids),
+                    ),
+                ),
+            ),
+            at=at,
+        )
+
+    def get(self, evidence_id: str) -> Evidence | None:
+        row = self._live_row("evidence", evidence_id)
+        if row is None:
+            return None
+        return Evidence(
+            id=str(row["id"]),
+            source_id=str(row["source_id"]),
+            evidence_type=_vocabulary(
+                EvidenceType, row["evidence_type"], "evidence_type", str(row["id"])
+            ),
+            extracted_text=str(row["extracted_text"]),
+            created_at=from_db_datetime(str(row["created_at"])),
+            confidence=row["confidence"],
+            transcript_segment_ids=json_tuple(str(row["segment_ids_json"])),
+        )
+
+    def tombstone(
+        self, evidence_id: str, *, reason: str, at: datetime | None = None
+    ) -> ProvenanceEvent:
+        before = self.get(evidence_id)
+        if before is None:
+            raise RecordNotFoundError(f"no live evidence {evidence_id} to retire")
+
+        load_bearing = _scalar(
+            self._conn,
+            """
+            SELECT COUNT(*) AS n
+            FROM claim_support cs JOIN claim c ON c.id = cs.claim_id
+            WHERE cs.evidence_id = :id AND cs.removed_at IS NULL AND c.tombstoned_at IS NULL
+            """,
+            {"id": evidence_id},
+        )
+        if load_bearing:
+            raise BlockedTombstoneError(
+                f"evidence {evidence_id} still supports {load_bearing} live claim(s); remove the "
+                "support first, so a conclusion is visibly weakened rather than left unsupported"
+            )
+
+        _, stamp = _clock(at)
+        return self._apply(
+            provenance_log.Mutation(
+                entity_id=evidence_id,
+                action=ProvenanceAction.TOMBSTONED,
+                actor_kind=self.actor,
+                before=before,
+                reason=reason,
+            ),
+            (
+                (
+                    "UPDATE evidence SET tombstoned_at = ? WHERE id = ? AND tombstoned_at IS NULL",
+                    (stamp, evidence_id),
+                ),
+            ),
+            at=at,
+        )
+
+
+# ------------------------------------------------------------------ claim
+
+
+class ClaimRepository(_Writer):
+    """Conclusions: born from evidence, scored by policy, proven only when SPEC §5 allows it."""
+
+    def create(
+        self,
+        claim: Claim,
+        supporting_evidence_ids: Sequence[str],
+        *,
+        reason: str = "",
+        at: datetime | None = None,
+    ) -> ProvenanceEvent:
+        """A claim enters the world supported; there is no unsupported entry point.
+
+        Admitting a bare claim would make "not linked yet" a state every later gate had to tolerate,
+        which is how unsourced lineages start: type the conclusion first, find the document never.
+        """
+        if not supporting_evidence_ids:
+            raise UnsupportedClaimError(
+                f"claim {claim.id} would have no evidence; cite at least one extract (SPEC §4)"
+            )
+        unique_ids = list(dict.fromkeys(supporting_evidence_ids))  # keep order, drop repeats
+        for evidence_id in unique_ids:
+            self._require_live_evidence(evidence_id, claim_id=claim.id)
+
+        _, stamp = _clock(at)
+        insert_claim = (
+            "INSERT INTO claim (id, claim_type, subject_person_id, status, value, event_date,"
+            " place_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                claim.id,
+                claim.claim_type.value,
+                claim.subject_person_id,
+                claim.status.value,
+                claim.value,
+                claim.event_date,
+                claim.place_id,
+                stamp,
+            ),
+        )
+        insert_supports = [
+            (
+                "INSERT INTO claim_support (claim_id, evidence_id, quality, analysis_note,"
+                " created_at) VALUES (?, ?, NULL, '', ?)",
+                (claim.id, evidence_id, stamp),
+            )
+            for evidence_id in unique_ids
+        ]
+
+        return self._apply(
+            provenance_log.Mutation(
+                entity_id=claim.id,
+                action=ProvenanceAction.CREATED,
+                actor_kind=self.actor,
+                after=claim,
+                reason=reason or f"supported by {len(unique_ids)} extract(s)",
+            ),
+            (insert_claim, *insert_supports),
+            at=at,
+        )
+
+    def get(self, claim_id: str) -> Claim | None:
+        row = self._live_row("claim", claim_id)
+        if row is None:
+            return None
+        return Claim(
+            id=str(row["id"]),
+            claim_type=_vocabulary(ClaimType, row["claim_type"], "claim_type", str(row["id"])),
+            subject_person_id=str(row["subject_person_id"]),
+            status=_vocabulary(ClaimStatus, row["status"], "status", str(row["id"])),
+            value=row["value"],
+            event_date=row["event_date"],
+            place_id=row["place_id"],
+        )
+
+    def add_support(
+        self,
+        claim_id: str,
+        evidence_id: str,
+        *,
+        citation: CitationAssertion = _NO_CITATION_ASSERTION,
+        reason: str = "",
+        at: datetime | None = None,
+    ) -> ProvenanceEvent:
+        """Attach another extract, with whatever the researcher asserts about that citation."""
+        self._require("claim", claim_id, why="only a live conclusion can take on more evidence")
+        self._require_live_evidence(evidence_id, claim_id=claim_id)
+
+        _, stamp = _clock(at)
+        return self._apply(
+            provenance_log.Mutation(
+                entity_id=claim_id,
+                action=ProvenanceAction.UPDATED,
+                actor_kind=self.actor,
+                after={"added_support": evidence_id, "quality": citation.quality},
+                reason=reason or f"support added from {evidence_id}",
+            ),
+            (
+                (
+                    "INSERT INTO claim_support (claim_id, evidence_id, quality, analysis_note,"
+                    " created_at) VALUES (?, ?, ?, ?, ?)",
+                    (claim_id, evidence_id, citation.quality, citation.note, stamp),
+                ),
+            ),
+            at=at,
+        )
+
+    def remove_support(
+        self, claim_id: str, evidence_id: str, *, reason: str, at: datetime | None = None
+    ) -> ProvenanceEvent:
+        """Un-link an extract.
+
+        The last one cannot go while the conclusion itself still stands, because SPEC §4 forbids a
+        live claim with no evidence. A retired claim is different: retiring first, then un-linking,
+        is the order that lets a discarded conclusion be taken apart without breaking that rule.
+        """
+        known = self._conn.execute("SELECT 1 FROM claim WHERE id = ?", (claim_id,)).fetchone()
+        if known is None:
+            raise RecordNotFoundError(f"no claim {claim_id}: there is nothing here to un-link")
+
+        remaining = _scalar(
+            self._conn,
+            """
+            SELECT COUNT(*) AS n FROM claim_support
+            WHERE claim_id = :claim AND removed_at IS NULL AND evidence_id <> :evidence
+            """,
+            {"claim": claim_id, "evidence": evidence_id},
+        )
+        if remaining == 0 and self._exists("claim", claim_id):
+            raise UnsupportedClaimError(
+                f"removing the only support would leave claim {claim_id} with no evidence; retire "
+                "the claim first if the conclusion no longer stands (SPEC §4)"
+            )
+
+        _, stamp = _clock(at)
+        return self._apply(
+            provenance_log.Mutation(
+                entity_id=claim_id,
+                action=ProvenanceAction.UPDATED,
+                actor_kind=self.actor,
+                after={"removed_support": evidence_id},
+                reason=reason,
+            ),
+            (
+                (
+                    "UPDATE claim_support SET removed_at = ? WHERE claim_id = ? AND evidence_id = ?"
+                    " AND removed_at IS NULL",
+                    (stamp, claim_id, evidence_id),
+                ),
+            ),
+            at=at,
+        )
+
+    def set_score(
+        self,
+        claim_id: str,
+        score: int,
+        *,
+        policy_version: int,
+        reason: str = "",
+        at: datetime | None = None,
+    ) -> ProvenanceEvent:
+        """Store a computed score together with the band its policy implies.
+
+        The band is derived here through :meth:`ConfidenceBand.from_score` rather than accepted from
+        the caller: stored band disagreeing with stored score is exactly the v3 defect where one
+        conclusion could be proven and not-proven at the same time.
+        """
+        self._require("claim", claim_id, why="nothing can be scored that is not there")
+        band = ConfidenceBand.from_score(score)  # range-checked against SPEC §5's table
+
+        _, stamp = _clock(at)
+        return self._apply(
+            provenance_log.Mutation(
+                entity_id=claim_id,
+                action=ProvenanceAction.UPDATED,
+                actor_kind=self.actor,
+                after={"score": score, "band": band.value, "policy_version": policy_version},
+                reason=reason or f"scored {score} under policy v{policy_version}",
+            ),
+            (
+                (
+                    "UPDATE claim SET score = ?, band = ?, policy_version = ?, updated_at = ?"
+                    " WHERE id = ? AND tombstoned_at IS NULL",
+                    (score, band.value, policy_version, stamp, claim_id),
+                ),
+            ),
+            at=at,
+        )
+
+    def change_status(
+        self,
+        claim_id: str,
+        status: ClaimStatus,
+        *,
+        reason: str,
+        at: datetime | None = None,
+    ) -> ProvenanceEvent:
+        """Move a claim along its lifecycle. `PROVEN` is refused unless SPEC §5's gate passes."""
+        row = self._live_row("claim", claim_id)
+        if row is None:
+            raise RecordNotFoundError(f"no live claim {claim_id} to change")
+
+        previous = _vocabulary(ClaimStatus, row["status"], "status", claim_id)
+        if status is ClaimStatus.PROVEN:
+            check = self.proof_check(claim_id)
+            if not check.ok:
+                raise ProofGateNotMetError(
+                    f"claim {claim_id} cannot be marked PROVEN: " + "; ".join(check.failures()),
+                    check.failures(),
+                )
+
+        _, stamp = _clock(at)
+        return self._apply(
+            provenance_log.Mutation(
+                entity_id=claim_id,
+                action=ProvenanceAction.STATUS_CHANGED,
+                actor_kind=self.actor,
+                before={"status": previous.value},
+                after={"status": status.value},
+                reason=reason,
+            ),
+            (
+                (
+                    "UPDATE claim SET status = ?, updated_at = ?"
+                    " WHERE id = ? AND tombstoned_at IS NULL",
+                    (status.value, stamp, claim_id),
+                ),
+            ),
+            at=at,
+        )
+
+    def proof_check(self, claim_id: str) -> ProofCheck:
+        """Evaluate SPEC §5's gate from what is stored, never from caller-supplied numbers."""
+        row = self._conn.execute(
+            "SELECT score, band, subject_person_id FROM claim"
+            " WHERE id = ? AND tombstoned_at IS NULL",
+            (claim_id,),
+        ).fetchone()
+        if row is None:
+            raise RecordNotFoundError(f"no live claim {claim_id} to assess")
+
+        stored_band = row["band"]
+        band = (
+            None
+            if stored_band is None
+            else _vocabulary(ConfidenceBand, stored_band, "band", claim_id)
+        )
+        supports = _scalar(self._conn, _LIVE_SUPPORT_COUNT_SQL, {"claim": claim_id})
+
+        return ProofCheck(
+            score=row["score"],
+            band=band,
+            source_count=_scalar(
+                self._conn,
+                """
+                SELECT COUNT(DISTINCT e.source_id) AS n
+                FROM claim_support cs JOIN evidence e ON e.id = cs.evidence_id
+                WHERE cs.claim_id = :claim AND cs.removed_at IS NULL AND e.tombstoned_at IS NULL
+                """,
+                {"claim": claim_id},
+            ),
+            independent_source_count=_scalar(self._conn, _ROOT_ORIGINALS_SQL, {"claim": claim_id}),
+            provenance_complete=(
+                supports > 0 and _scalar(self._conn, _PROVENANCE_GAPS_SQL, {"claim": claim_id}) == 0
+            ),
+            unresolved_conflicts=_scalar(
+                self._conn,
+                _UNRESOLVED_CONFLICTS_SQL,
+                {"claim": claim_id, "person": str(row["subject_person_id"])},
+            ),
+        )
+
+    def tombstone(
+        self, claim_id: str, *, reason: str, at: datetime | None = None
+    ) -> ProvenanceEvent:
+        before = self.get(claim_id)
+        if before is None:
+            raise RecordNotFoundError(f"no live claim {claim_id} to retire")
+
+        _, stamp = _clock(at)
+        return self._apply(
+            provenance_log.Mutation(
+                entity_id=claim_id,
+                action=ProvenanceAction.TOMBSTONED,
+                actor_kind=self.actor,
+                before=before,
+                reason=reason,
+            ),
+            (
+                (
+                    "UPDATE claim SET tombstoned_at = ? WHERE id = ? AND tombstoned_at IS NULL",
+                    (stamp, claim_id),
+                ),
+            ),
+            at=at,
+        )
+
+    def _require_live_evidence(self, evidence_id: str, *, claim_id: str) -> None:
+        if not self._exists("evidence", evidence_id):
+            raise UnsupportedClaimError(
+                f"claim {claim_id} cannot cite evidence {evidence_id}: it does not exist or was "
+                "retired, and a conclusion may rest on neither"
+            )
