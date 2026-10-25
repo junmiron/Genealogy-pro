@@ -163,7 +163,19 @@ def add_claim(conn: sqlite3.Connection, person_id: str, **extra: object) -> str:
     return claim_id
 
 
-def add_contradiction(conn: sqlite3.Connection, subject_id: str, *, resolved: bool = False) -> None:
+def add_contradiction(
+    conn: sqlite3.Connection,
+    subject_id: str,
+    *,
+    severity: str = "major",
+    resolved: bool = False,
+) -> None:
+    """File a disagreement with a raw INSERT, the way a restored archive would.
+
+    `resolved_at` and `resolution_outcome` are set together because migration 0005 refuses one
+    without the other; a timestamp that does not say on what basis a conflict closed is exactly
+    the ambiguity scoring cannot resolve into SPEC §5's four states.
+    """
     raw_insert(
         conn,
         "contradiction",
@@ -172,8 +184,10 @@ def add_contradiction(conn: sqlite3.Connection, subject_id: str, *, resolved: bo
         subject_id=subject_id,
         field_name="event_date",
         explanation="Civil record says 1884, parish says 12 Mar 1883",
+        severity=severity,
         created_at=MOMENT.isoformat(),
         resolved_at=MOMENT.isoformat() if resolved else None,
+        resolution_outcome="reconciled" if resolved else None,
     )
 
 
@@ -434,26 +448,25 @@ def test_two_genuinely_different_records_can_be_proven(db: sqlite3.Connection) -
     assert event.action.value == "status_changed"
 
 
-def test_an_unresolved_conflict_blocks_proof_even_at_99(db: sqlite3.Connection) -> None:
+def test_an_unresolved_major_conflict_blocks_proof_even_at_99(db: sqlite3.Connection) -> None:
     """GPS requires conflicts resolved before a conclusion; SPEC §5 makes it a hard gate."""
     claim_id, _ = one_supported_claim(db)
     add_contradiction(db, claim_id)
     repo = ClaimRepository(db)
     repo.set_score(claim_id, ComponentScores.without_explanation(total=99, policy_version=1))
 
-    with pytest.raises(ProofGateNotMetError, match="unresolved conflict"):
+    with pytest.raises(ProofGateNotMetError, match="unresolved major conflict"):
         repo.change_status(claim_id, ClaimStatus.PROVEN, reason="mostly agree")
 
 
 def test_a_resolved_conflict_no_longer_blocks_proof(db: sqlite3.Connection) -> None:
     claim_id, _ = one_supported_claim(db)
-    add_contradiction(db, claim_id)
-    db.execute("UPDATE contradiction SET resolved_at = ?", (MOMENT.isoformat(),))
-    db.commit()
+    add_contradiction(db, claim_id, resolved=True)
 
     check = ClaimRepository(db).proof_check(claim_id)
 
-    assert check.unresolved_conflicts == 0
+    assert check.unresolved_major_conflicts == 0
+    assert check.unresolved_minor_conflicts == 0
 
 
 def test_a_broken_provenance_chain_blocks_proof(db: sqlite3.Connection) -> None:

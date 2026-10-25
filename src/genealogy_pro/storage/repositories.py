@@ -32,14 +32,18 @@ here, so no threshold is defined twice.
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
+from types import MappingProxyType
 from typing import Final, cast
 
 from genealogy_pro.domain.entities import (
     Claim,
+    Contradiction,
+    ContradictionResolution,
+    ContradictionSide,
     Evidence,
     Person,
     ProvenanceEvent,
@@ -52,8 +56,10 @@ from genealogy_pro.domain.enums import (
     ClaimStatus,
     ClaimType,
     ConfidenceBand,
+    ConflictSeverity,
     EvidenceType,
     ProvenanceAction,
+    ResolutionOutcome,
     SourceTier,
     TriState,
 )
@@ -101,6 +107,16 @@ class BlockedTombstoneError(RepositoryError):
     """Retiring this record would leave live records pointing at something retired."""
 
 
+class DuplicateContradictionError(RepositoryError):
+    """The same open disagreement is already filed.
+
+    A distinct type because the caller's correct response is to skip it rather than to fix
+    anything: detection re-runs over one pair of records every time a claim is re-scored or a file
+    re-imported, and refusing loudly (instead of inserting a second row) is what keeps the review
+    queue worth reading.
+    """
+
+
 class CyclicDerivationError(RepositoryError):
     """Lineage that loops back on itself, which would leave "root original" undefined."""
 
@@ -138,7 +154,9 @@ class ProofCheck:
     source_count: int
     independent_source_count: int
     provenance_complete: bool
-    unresolved_conflicts: int
+    #: Only these block `PROVEN` (SPEC §5). Minors are reported separately rather than folded in.
+    unresolved_major_conflicts: int
+    unresolved_minor_conflicts: int = 0
 
     @property
     def ok(self) -> bool:
@@ -161,9 +179,27 @@ class ProofCheck:
             )
         if not self.provenance_complete:
             reasons.append("provenance chain incomplete (evidence -> source -> provider)")
-        if self.unresolved_conflicts:
-            reasons.append(f"{self.unresolved_conflicts} unresolved conflict(s)")
+        if self.unresolved_major_conflicts:
+            reasons.append(
+                f"{self.unresolved_major_conflicts} unresolved major conflict(s); "
+                f"{self.unresolved_minor_conflicts} minor one(s) do not block proof"
+            )
         return tuple(reasons)
+
+
+@dataclass(frozen=True, slots=True)
+class ConflictCounts:
+    """What the contradiction table says about one claim, as plain numbers.
+
+    The app layer turns these into `evidence.scoring.Conflicts`. Storage deliberately returns ints
+    and a bool rather than that type: CAPABILITY-MAP forbids `storage-sqlite` importing the evidence
+    engine, and ADR-008 settled where a shared shape belongs — in `domain`, when both ends need one.
+    Here only the caller composes, so nothing needs sharing.
+    """
+
+    unresolved_major: int = 0
+    unresolved_minor: int = 0
+    resolved_in_favour: bool = False
 
 
 # ------------------------------------------------------------------ SQL
@@ -204,13 +240,29 @@ WHERE cs.claim_id = :claim AND cs.removed_at IS NULL
   AND (e.tombstoned_at IS NOT NULL OR s.id IS NULL OR p.id IS NULL)
 """
 
-#: Conflicts touching the claim itself or the person it is about. Severity grading arrives with
-#: Task 1.3; until then every unresolved conflict blocks proof, which is stricter than SPEC §5 and
-#: fails in the safe direction.
-_UNRESOLVED_CONFLICTS_SQL: Final[str] = """
-SELECT COUNT(*) AS n
+#: Open conflicts touching the claim itself or the person it is about, split by severity. SPEC §5
+#: blocks `PROVEN` on *major* conflicts only; a minor one costs 0.4 of the 15 consistency points
+#: and leaves proof reachable, which is what "worth showing, not fatal" has to mean in arithmetic or
+#: it is just prose. Counting both together would revert to Task 0.7's stricter placeholder rule.
+_OPEN_CONFLICTS_SQL: Final[str] = """
+SELECT
+    COALESCE(SUM(CASE WHEN severity = 'major' THEN 1 ELSE 0 END), 0) AS major,
+    COALESCE(SUM(CASE WHEN severity = 'minor' THEN 1 ELSE 0 END), 0) AS minor
 FROM contradiction
 WHERE resolved_at IS NULL AND tombstoned_at IS NULL AND subject_id IN (:claim, :person)
+"""
+
+#: Conflicts adjudicated *in favour of this claim* (SPEC §5's 0.7 state). The winner is the side
+#: `preferred_side` points at, and it has to be that side's own `claim_id`: a resolution whose
+#: winning alternative cites only an extract favours no conclusion, so it must not lift every claim
+#: the disagreement touches.
+_RESOLVED_IN_FAVOUR_SQL: Final[str] = """
+SELECT COUNT(*) AS n
+FROM contradiction c
+JOIN contradiction_side s ON s.contradiction_id = c.id AND s.side = c.preferred_side
+WHERE c.tombstoned_at IS NULL
+  AND c.resolution_outcome = 'resolved_in_favour'
+  AND s.claim_id = :claim
 """
 
 #: Walk upward from a candidate original; if it reaches the derivative, the new link closes a loop.
@@ -993,6 +1045,10 @@ class ClaimRepository(_Writer):
             else read_vocabulary(ConfidenceBand, stored_band, "band", claim_id)
         )
         supports = _scalar(self._conn, _LIVE_SUPPORT_COUNT_SQL, {"claim": claim_id})
+        counts = self._conn.execute(
+            _OPEN_CONFLICTS_SQL,
+            {"claim": claim_id, "person": str(row["subject_person_id"])},
+        ).fetchone()
 
         return ProofCheck(
             score=row["score"],
@@ -1010,11 +1066,34 @@ class ClaimRepository(_Writer):
             provenance_complete=(
                 supports > 0 and _scalar(self._conn, _PROVENANCE_GAPS_SQL, {"claim": claim_id}) == 0
             ),
-            unresolved_conflicts=_scalar(
-                self._conn,
-                _UNRESOLVED_CONFLICTS_SQL,
-                {"claim": claim_id, "person": str(row["subject_person_id"])},
-            ),
+            unresolved_major_conflicts=int(counts["major"]),
+            unresolved_minor_conflicts=int(counts["minor"]),
+        )
+
+    def conflict_counts(self, claim_id: str) -> ConflictCounts:
+        """The contradiction picture of one claim, for scoring's `consistency` component.
+
+        Read from storage rather than passed in, so a caller cannot score a claim as conflict-free
+        by forgetting to look. SPEC §5's four states come out of this plus the policy table:
+        majors open, minors open, resolved in favour, or nothing — and "nothing" is only true when
+        the query says so.
+        """
+        row = self._conn.execute(
+            "SELECT subject_person_id FROM claim WHERE id = ? AND tombstoned_at IS NULL",
+            (claim_id,),
+        ).fetchone()
+        if row is None:
+            raise RecordNotFoundError(f"no live claim {claim_id} to assess conflicts for")
+
+        counts = self._conn.execute(
+            _OPEN_CONFLICTS_SQL,
+            {"claim": claim_id, "person": str(row["subject_person_id"])},
+        ).fetchone()
+        return ConflictCounts(
+            unresolved_major=int(counts["major"]),
+            unresolved_minor=int(counts["minor"]),
+            resolved_in_favour=_scalar(self._conn, _RESOLVED_IN_FAVOUR_SQL, {"claim": claim_id})
+            > 0,
         )
 
     def tombstone(
@@ -1048,3 +1127,268 @@ class ClaimRepository(_Writer):
                 f"claim {claim_id} cannot cite evidence {evidence_id}: it does not exist or was "
                 "retired, and a conclusion may rest on neither"
             )
+
+
+# ------------------------------------------------------------------ contradiction
+
+#: Which records a contradiction may be about, and where to check that one exists. This stays in
+#: storage rather than `domain/enums.py` because it is not a vocabulary the domain reasons over: it
+#: is the list of tables a conflict can attach to, which is exactly what the domain must not know.
+#: An unlisted kind is refused rather than filed, because a disagreement stored against something
+#: nobody queries will never block anything -- fail open, silently.
+_CONTRADICTION_SUBJECT_TABLES: Final[Mapping[str, str]] = MappingProxyType(
+    {"claim": "claim", "person": "person", "evidence": "evidence"}
+)
+
+
+class ContradictionRepository(_Writer):
+    """Disagreements, filed with both sides and never deleted (SPEC §4, §12).
+
+    Nothing wrote here until Task 1.3, which is how SPEC §5's `consistency` component ended up
+    unreachable: every claim scored as conflict-free because a conflict could not exist to be read.
+    """
+
+    def record(
+        self,
+        contradiction: Contradiction,
+        *,
+        reason: str = "",
+        at: datetime | None = None,
+    ) -> ProvenanceEvent:
+        """File a disagreement between two assertions, both of which survive.
+
+        A new row is always open: closing one is :meth:`resolve`, which has to state the basis.
+        Keeping those apart is what stops "recorded" and "settled" from being the same act, which in
+        v3 meant a conflict could be closed by simply writing it down.
+
+        Raises:
+            DuplicateContradictionError: the same field on the same subject already carries an open
+                disagreement between these two texts.
+        """
+        table = _CONTRADICTION_SUBJECT_TABLES.get(contradiction.subject_kind)
+        if table is None:
+            raise RepositoryError(
+                f"{contradiction.id}: subject_kind {contradiction.subject_kind!r} is not one of "
+                f"{', '.join(sorted(_CONTRADICTION_SUBJECT_TABLES))}; a conflict filed against "
+                "nothing would never be found by the gate that has to block on it"
+            )
+        self._require(
+            table, contradiction.subject_id, why="a conflict must attach to a live record"
+        )
+
+        for side in contradiction.sides:
+            if side.evidence_id is not None:
+                self._require(
+                    "evidence",
+                    side.evidence_id,
+                    why="an alternative has to cite an extract that exists",
+                )
+            if side.claim_id is not None:
+                self._require(
+                    "claim",
+                    side.claim_id,
+                    why="an alternative has to cite a conclusion that exists",
+                )
+
+        duplicate = self._open_duplicate(contradiction)
+        if duplicate is not None:
+            raise DuplicateContradictionError(
+                f"{duplicate} already records an open {contradiction.subject_kind} "
+                f"{contradiction.subject_id} disagreement on {contradiction.field_name!r} between "
+                "these same two assertions; resolve it rather than filing it twice"
+            )
+
+        _, stamp = _clock(at)
+        insert_contradiction = (
+            "INSERT INTO contradiction (id, subject_kind, subject_id, field_name, explanation,"
+            " severity, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (
+                contradiction.id,
+                contradiction.subject_kind,
+                contradiction.subject_id,
+                contradiction.field_name,
+                contradiction.explanation,
+                contradiction.severity.value,
+                stamp,
+            ),
+        )
+        insert_sides = tuple(
+            (
+                "INSERT INTO contradiction_side (contradiction_id, side, assertion, evidence_id,"
+                " claim_id) VALUES (?, ?, ?, ?, ?)",
+                (
+                    contradiction.id,
+                    side.side,
+                    side.assertion,
+                    side.evidence_id,
+                    side.claim_id,
+                ),
+            )
+            for side in contradiction.sides
+        )
+
+        return self._apply(
+            provenance_log.Mutation(
+                entity_id=contradiction.id,
+                action=ProvenanceAction.CREATED,
+                actor_kind=self.actor,
+                after=contradiction,
+                reason=reason
+                or f"{contradiction.severity.value} conflict on {contradiction.field_name}",
+            ),
+            (insert_contradiction, *insert_sides),
+            at=at,
+        )
+
+    def resolve(
+        self,
+        contradiction_id: str,
+        resolution: ContradictionResolution,
+        *,
+        reason: str,
+        at: datetime | None = None,
+    ) -> ProvenanceEvent:
+        """Close a disagreement and record on what basis. The row stays (SPEC §12).
+
+        `reason` must say something, which is the one write in this module that insists: SPEC §5
+        pays 0.7 of the consistency points for "resolved in this claim's favour", so an adjudication
+        with no stated basis converts "we stopped looking" into evidence of rigour. Re-resolving is
+        allowed -- researchers change their minds, and the audit trail carries both calls.
+        """
+        if not reason.strip():
+            raise RepositoryError(
+                f"{contradiction_id}: closing a disagreement has to state its basis; an empty "
+                "reason would let a conflict be settled by exhaustion while scoring still reads "
+                "the outcome as a finding"
+            )
+
+        row = self._live_row("contradiction", contradiction_id)
+        if row is None:
+            raise RecordNotFoundError(f"no live contradiction {contradiction_id} to resolve")
+
+        if resolution.preferred_side is not None:
+            winner = self._conn.execute(
+                "SELECT claim_id, evidence_id FROM contradiction_side"
+                " WHERE contradiction_id = ? AND side = ?",
+                (contradiction_id, resolution.preferred_side),
+            ).fetchone()
+            if winner is None:
+                raise RepositoryError(
+                    f"{contradiction_id} has no side {resolution.preferred_side}; preferring a "
+                    "side that was never recorded would credit a conclusion that did not compete"
+                )
+            if winner["claim_id"] is None and winner["evidence_id"] is None:
+                raise RepositoryError(
+                    f"side {resolution.preferred_side} of {contradiction_id} cites neither an "
+                    "extract nor a conclusion, so resolving in its favour would favour nothing"
+                )
+
+        _, stamp = _clock(at)
+        return self._apply(
+            provenance_log.Mutation(
+                entity_id=contradiction_id,
+                action=ProvenanceAction.UPDATED,
+                actor_kind=self.actor,
+                before={
+                    "outcome": row["resolution_outcome"],
+                    "preferred_side": row["preferred_side"],
+                },
+                after={
+                    "outcome": resolution.outcome.value,
+                    "preferred_side": resolution.preferred_side,
+                },
+                reason=reason,
+            ),
+            (
+                (
+                    "UPDATE contradiction SET resolution_outcome = ?, preferred_side = ?,"
+                    " resolved_at = ? WHERE id = ? AND tombstoned_at IS NULL",
+                    (
+                        resolution.outcome.value,
+                        resolution.preferred_side,
+                        stamp,
+                        contradiction_id,
+                    ),
+                ),
+            ),
+            at=at,
+        )
+
+    def get(self, contradiction_id: str) -> Contradiction | None:
+        """Read one disagreement back with both alternatives and its outcome."""
+        row = self._live_row("contradiction", contradiction_id)
+        if row is None:
+            return None
+        return self._entity(
+            row,
+            self._conn.execute(
+                "SELECT side, assertion, evidence_id, claim_id FROM contradiction_side"
+                " WHERE contradiction_id = ? ORDER BY side",
+                (contradiction_id,),
+            ).fetchall(),
+        )
+
+    def open_for(self, subject_id: str) -> tuple[Contradiction, ...]:
+        """Every unresolved disagreement about one record -- the review queue's opening query."""
+        rows = self._conn.execute(
+            "SELECT * FROM contradiction WHERE subject_id = ? AND resolved_at IS NULL"
+            " AND tombstoned_at IS NULL ORDER BY created_at, id",
+            (subject_id,),
+        ).fetchall()
+        if not rows:
+            return ()
+        sides_by_conflict: dict[str, list[sqlite3.Row]] = {}
+        placeholders = ", ".join("?" for _ in rows)
+        for side_row in self._conn.execute(
+            f"SELECT contradiction_id, side, assertion, evidence_id, claim_id"
+            f" FROM contradiction_side WHERE contradiction_id IN ({placeholders}) ORDER BY side",
+            tuple(str(row["id"]) for row in rows),
+        ):
+            sides_by_conflict.setdefault(str(side_row["contradiction_id"]), []).append(side_row)
+        return tuple(self._entity(row, sides_by_conflict.get(str(row["id"]), [])) for row in rows)
+
+    def _open_duplicate(self, contradiction: Contradiction) -> str | None:
+        """The id of an open conflict on the same field whose two texts are these two."""
+        for existing in self.open_for(contradiction.subject_id):
+            if (
+                existing.field_name == contradiction.field_name
+                and existing.subject_kind == contradiction.subject_kind
+                and {side.assertion for side in existing.sides}
+                == {side.assertion for side in contradiction.sides}
+            ):
+                return existing.id
+        return None
+
+    def _entity(self, row: sqlite3.Row, sides: Sequence[sqlite3.Row]) -> Contradiction:
+        """Rebuild one contradiction from its row and its two alternatives."""
+        outcome = row["resolution_outcome"]
+        resolution = (
+            None
+            if outcome is None
+            else ContradictionResolution(
+                outcome=read_vocabulary(
+                    ResolutionOutcome, outcome, "resolution_outcome", str(row["id"])
+                ),
+                preferred_side=(
+                    None if row["preferred_side"] is None else int(row["preferred_side"])
+                ),
+            )
+        )
+        return Contradiction(
+            id=str(row["id"]),
+            subject_kind=str(row["subject_kind"]),
+            subject_id=str(row["subject_id"]),
+            field_name=str(row["field_name"]),
+            explanation=str(row["explanation"]),
+            sides=tuple(
+                ContradictionSide(
+                    side=int(side["side"]),
+                    assertion=str(side["assertion"]),
+                    evidence_id=side["evidence_id"],
+                    claim_id=side["claim_id"],
+                )
+                for side in sides
+            ),
+            severity=read_vocabulary(ConflictSeverity, row["severity"], "severity", str(row["id"])),
+            resolution=resolution,
+        )

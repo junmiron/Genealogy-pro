@@ -44,10 +44,10 @@ class ConfidenceBand(StrEnum):
     def lower_bound(self) -> int:
         """The smallest score still inside this band.
 
-        `evidence/policy.py` has to express "at least proven" without writing 95 down a second time,
-        and the boundary is already declared below. Reading it back off that table keeps SPEC §5's
-        single copy of the number single; restating it in policy would create a second boundary free
-        to drift.
+        `evidence/policy.py` has to express "at least proven" without writing 95 down a second
+        time, and the boundary is already declared below. Reading it back off that table keeps
+        SPEC §5's single copy of the number single; restating it in policy would create a
+        second boundary free to drift.
         """
         return _LOWER_BOUND_BY_BAND[self]
 
@@ -81,10 +81,11 @@ class ClaimStatus(StrEnum):
 class ScoreComponent(StrEnum):
     """The five parts a confidence score is built from (SPEC §5), in weight order.
 
-    These words are stored one row per component in `claim_score_component.component`, so they are
-    vocabulary and not code: renaming a member changes what rows written years ago mean. The numbers
-    attached to them live in `evidence/policy.py`; naming the axes here is what lets storage read a
-    component back without importing the evidence engine (CAPABILITY-MAP forbids that edge).
+    These words are stored one row per component in `claim_score_component.component`, so they
+    are vocabulary and not code: renaming a member changes what rows written years ago mean.
+    The numbers attached to them live in `evidence/policy.py`; naming the axes here is what
+    lets storage read a component back without importing the evidence engine (CAPABILITY-MAP
+    forbids that edge).
     """
 
     SOURCE_QUALITY = "source_quality"
@@ -233,6 +234,46 @@ class ComparisonResult(StrEnum):
     INDETERMINATE = "indeterminate"
 
 
+class ConflictSeverity(StrEnum):
+    """How much a contradiction costs the conclusion it sits on (SPEC.md §5 `consistency`).
+
+    The two words are not adjectives of emphasis: they select different policy values, major
+    scoring consistency at 0.0 and minor at 0.4, and only *major* conflicts block `PROVEN`.
+    Severity that nobody could derive would make "proven" rest on how strongly the recorder
+    felt about it.
+
+    Severity is therefore derived rather than typed — see
+    :func:`genealogy_pro.evidence.contradictions.classify_severity`, which produces it from
+    :class:`ComparisonResult`. Nothing here is guessed when a comparison cannot speak, which is why
+    ``INDETERMINATE`` yields no conflict at all and has deliberately no severity of its own.
+    """
+
+    #: The two assertions cannot both be true of the same fact: competing parentage, two dates
+    #: whose stated extents exclude each other, two places that exclude one another.
+    MAJOR = "major"
+
+    #: A real discrepancy that leaves the conclusion standing — a name spelled otherwise, a place
+    #: recorded at a coarser level that still contains the finer one.
+    MINOR = "minor"
+
+
+class ResolutionOutcome(StrEnum):
+    """How a contradiction was closed. `NULL` in storage means it is still open.
+
+    SPEC §5 needs more than a timestamp: "conflict resolved in this claim's favour" scores 0.7
+    while an unresolved one scores 0.4 or 0.0, and `resolved_at` alone cannot tell those apart
+    from a conflict that was simply dropped. Recording the outcome is what keeps §12's "never
+    delete contradictions" honest — the row stays and says why it stopped mattering.
+    """
+
+    #: One side was preferred over the other; `contradiction.preferred_side` names which.
+    RESOLVED_IN_FAVOUR = "resolved_in_favour"
+
+    #: Both statements turn out true under a better reading — old-style and new-style dates for a
+    #: single baptism, or a widow remarrying under both surnames. Neither side is discarded.
+    RECONCILED = "reconciled"
+
+
 class TriState(StrEnum):
     """Yes / no / we-do-not-know. Used for `living`, where silence is not evidence."""
 
@@ -268,17 +309,19 @@ class ProofGate:
     score half of that gate is already here as the band table: asking for `ConfidenceBand.PROVEN`
     is asking for 95, so restating it would create a second boundary free to drift.
 
-    These two counts live in `domain` rather than `evidence/policy.py`, where they might otherwise
-    belong, because storage enforces them on every write and CAPABILITY-MAP forbids `storage-sqlite`
-    importing the evidence engine. The band table above sets that precedent: normative numbers go
-    in the module everything may read, and policy consumes rather than defines them.
+    These two counts live in `domain` rather than `evidence/policy.py`, where they might
+    otherwise belong, because storage enforces them on every write and CAPABILITY-MAP forbids
+    `storage-sqlite` importing the evidence engine. The band table above sets that precedent:
+    normative numbers go in the module everything may read, and policy consumes rather than
+    defines them.
     """
 
     #: Distinct sources supporting the claim. One document cannot corroborate itself.
     min_sources: int = 2
 
-    #: Distinct *root originals* behind those sources (SPEC §5, "Counting witnesses"). Copies of one
-    #: register page on two websites count once, which is what stops a duplicate proving anything.
+    #: Distinct *root originals* behind those sources (SPEC §5, "Counting witnesses"). Copies of
+    #: one register page on two websites count once, which is what stops a duplicate proving
+    #: anything.
     min_independent_originals: int = 2
 
 

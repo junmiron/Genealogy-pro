@@ -119,6 +119,52 @@ Legend: `[ ]` open · `[x]` done · ⚠ high risk — do early
   - **Evidence:** **1081 tests, zero skips** (no skip marker exists anywhere under `tests/`; verified by grep as well as an all-dots run). ruff format clean across 63 files, `ruff check` "All checks passed!", mypy strict clean over 30 modules. No new suppression: still exactly one `# noqa` in `src/` (`domain/ids.py:69`, pre-existing) and zero `type: ignore`. Coverage as `percent_branches_covered`: `domain/scoring.py` **100%** (12 branches), `evidence/scoring.py` **100%** (20), `evidence/policy.py` **100%** (24); every other `domain/*` 100% except pre-existing `dates.py` 98.9%. Against §11's two separate lines rather than a blend: tier 1 (`domain/*, normalization/*`) measures **98.26%** branch (507/516 arcs) with no module under the floor — `normalization/names.py` still lowest at 95.28%, the M0 watch item — and tier 2 (`evidence/policy.py`, `evidence/scoring.py`) is 100%. Recorded because a blended figure invites re-quoting: `domain/* + evidence/*` happens to be 99.61%, but that pairing is not what §11 gates, and quoting it as "the core" would hide the one module sitting on the edge. New suites: 25 (`tests/unit/domain/test_scoring.py`) + 33 (`tests/unit/evidence/test_scoring.py`) + 6 (`tests/integration/test_score_persistence.py`).
   - **Found while testing — an assertion that would have passed on the wrong row:** the audit test read `provenance_log … ORDER BY seq`, which returned the fixture's *create* entry rather than the score update, so it was happily checking the wrong payload. Now `ORDER BY seq DESC LIMIT 1` with a comment saying why. Worth writing down because a green suite is not evidence that a query selects what its name claims.
 - [ ] **Task 1.3** `evidence/validation.py` + `contradictions.py` — claim validation rules, conflict detection/storage, resolution recommendations preserving alternatives.
+  - **Detection and storage landed 2026-10-25; `validation.py` is what remains.** Migration `0005_contradiction_severity.sql` (user-approved) plus `ContradictionRepository`
+    (`record`/`resolve`/`get`/`open_for`) close the blocker below: a conflict can now exist, be read back with both
+    alternatives as rows, and change what a conclusion is allowed to claim. Recorded as
+    [ADR-009](../docs/adrs/ADR-009-severity-derived-from-comparison.md).
+  - **Severity derived from comparison, which answers the open policy question below without inventing a number:**
+    `CONFLICTING` → major; `CONSISTENT` with different surface forms (coarser containing place, alternate spelling) →
+    minor; identical text → nothing recorded; **`INDETERMINATE` → no conflict at all**, because "ABT 1884" against
+    "12 MAR 1884" is a gap to look for rather than a disagreement to adjudicate — recording it as a conflict would
+    make every approximate date block its own claim forever, and the rational response would be deleting
+    contradictions (§12 forbids). Nothing in `evidence/policy.py` moved.
+  - **Gate now blocks on majors only** (SPEC §5), replacing Task 0.7's deliberately stricter placeholder. Worth
+    stating plainly: under default weights that relaxation changes nothing observable, because an open minor scores
+    `consistency` at 0.4 = 6 of 15 points and caps the best possible total at **91** — below the 95 `proven` needs.
+    The distinction earns its keep in two other places: weights are pack-overridable, and the review queue cannot
+    prioritise without it. Measured rather than asserted (see ADR-009's table).
+  - **`ProofCheck.unresolved_conflicts` split into major/minor**, and `ClaimRepository.conflict_counts()` returns a
+    storage-local `ConflictCounts` for scoring to map onto `evidence.scoring.Conflicts`. Storage still does not import
+    the evidence engine (CAPABILITY-MAP), so per ADR-008's precedent only the caller composes — no shared shape minted
+    into `domain/` while one end is the only composer.
+  - **Two judgement calls made while building, not separately ratified:** (a) filing the same open disagreement twice
+    raises `DuplicateContradictionError` rather than inserting a second row (detection re-runs on every re-score and
+    re-import; order-insensitive; re-filing *is* allowed once resolved — new evidence reopening a settled question is
+    a finding); (b) `resolve()` refuses a blank `reason`, the only write in this repository that insists, because it
+    is the only one that buys points.
+  - **Open question found and surfaced rather than invented away: what does a conflict resolved *against* a claim
+    cost it?** SPEC §5's four states do not name that case, so today the losing conclusion reads "no conflicting
+    evidence" (1.0) and passes `unresolved_major_conflicts = 0`. Verified by probe on a real database: adjudicating
+    between two competing birth claims in favour of one leaves the loser at `open_major=0, resolved_in_favour=False`.
+    Fixing it needs either a fifth consistency value or a new gate condition — both §12 ask-first — so it is put to
+    the user instead of being decided inside a commit. **Decision pending.**
+  - **Evidence:** gates green — **1154 tests, zero skips**, ruff format + `ruff check` clean (66 files), mypy strict
+    clean over 31 modules. Coverage as `percent_branches_covered`: `evidence/contradictions.py` **100% branch**
+    (34 arcs, up from 97% once two unreachable guards went — see below), `storage/repositories.py` 99% (one
+    pre-existing partial). New: 40 unit (`tests/unit/evidence/test_contradictions.py`) + 33 integration
+    (`tests/integration/test_contradictions.py`, including the SQL-refusal cases and a pre-0005 upgrade that backfills
+    `severity='major'` and still blocks proof).
+  - Found while verifying: **the prose rewrapper from earlier in this task had mangled three `#:` doc comments** into
+    `# :` plus sentences broken mid-phrase ("Copies of one : register page"). Confined to uncommitted files — checked
+    with `git log -S'# :'`, which found nothing in history, so no accepted commit carries the damage. Two unreachable
+    defensive branches also went: `_contains()` now takes the authority id it is asked about (the guard against `None`
+    could never fire from its only caller) and `_persons()` uses `cast()`, following this module's own precedent for
+    payload checks — an untestable branch pretending to be safety costs coverage and buys nothing.
+  - Also: two stale pins updated as the schema moved — `test_storage_engine.py`'s table list gained `contradiction_side`
+    and `MIGRATION_COUNT` went to 5; `add_contradiction()` in `test_provenance_invariants.py` now sets
+    `resolution_outcome` alongside its timestamp, because the new CHECK refuses one without the other. That failure was
+    the constraint doing its job on a test helper written before the distinction existed.
   - **Blocker found before writing any code (2026-10-25) — the `consistency` component is unreachable, so `PROVEN` is currently blind to contradictions.** Nothing in `src/` or `tests/` has ever written a `contradiction` row: there is no repository and no `INSERT INTO contradiction` anywhere. Consequences, all silent: `score_claim` always sees `Conflicts()` empty, so `consistency` returns its "no conflict" value and **every claim collects those 15 points for free**; the gate's `unresolved_major_conflicts = 0` is vacuously true; and `_UNRESOLVED_CONFLICTS_SQL` counts a table that can only ever be empty. A conclusion can therefore be labelled `PROVEN` while an unresolved contradiction sits on it — which is v3's defect class, and SPEC §4 explicitly lists "conflicting evidence" as *allowed by design* and §12 forbids deleting contradictions. Task 0.7's storage guard is real but has nothing to read.
   - **Why the existing table cannot carry this without a migration.** `contradiction` (0001) holds `subject_kind`, `subject_id`, `field_name`, `explanation`, `resolved_at`. Three things SPEC §5 needs are absent: **severity** (major scores consistency 0.0, minor 0.4 — indistinguishable today), **both alternatives as data** (§4 "Both sides persist"; a prose `explanation` cannot be compared, ranked or re-scored), and a **resolution outcome** (`resolved_at` alone cannot express §5's "conflict resolved in this claim's favour" → 0.7 versus simply abandoned). So the fix is schema, which SPEC §12 puts behind asking first — proposed as migration `0005_contradiction_severity.sql`, one change rather than two so the table is only re-validated once.
   - **Verified before proposing** (SQLite 3.39): `ALTER TABLE … ADD COLUMN` with a `CHECK` works on a STRICT table, the CHECK is enforced on subsequent writes, and existing rows take the declared default — so `severity NOT NULL DEFAULT 'major'` is safe here precisely because zero contradiction rows exist today; nothing is reinterpreted, and defaulting to *major* fails closed if any row ever appears.

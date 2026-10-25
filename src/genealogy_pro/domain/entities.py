@@ -1,7 +1,8 @@
 """Domain entities (SPEC.md §4).
 
 Evidence-first, never lineage-first: ``Source -> Evidence -> Claim -> Person``. Conclusions derive
-from evidence; they are never primary objects. That is why :class:`Claim` carries role edges rather
+from evidence; they are never primary objects. That is why :class:`Claim` carries role edges
+rather
 than a direct parent-child link — competing parentage must stay representable, not destructive.
 
 Every entity here is frozen. Mutation means writing a new version plus a provenance event; nothing
@@ -17,10 +18,12 @@ from genealogy_pro.domain.enums import (
     ActorKind,
     ClaimStatus,
     ClaimType,
+    ConflictSeverity,
     EventType,
     EvidenceType,
     ProvenanceAction,
     ProviderKind,
+    ResolutionOutcome,
     SourceTier,
     TriState,
 )
@@ -203,14 +206,132 @@ class Hypothesis:
 
 
 @dataclass(frozen=True, slots=True)
+class ContradictionSide:
+    """One of the two alternatives that cannot both hold (SPEC.md §4: "Both sides persist").
+
+    `side` is a number rather than an ordering because storage points at the winner by number
+    (`contradiction.preferred_side`), and "first" would silently mean "preferred" whenever a
+    pair was entered in the other order. Side 1 is not the better claim; it is whichever one
+    arrived first.
+
+    Both references are optional on purpose. A side may be asserted by an extract, a conclusion,
+    both, or neither — an oral tradition in a notebook contradicts a parish entry just as well as
+    another document does, and refusing to record it would lose the contradiction entirely.
+    What scoring cannot do is credit such a resolution *to a particular claim* (see
+    :func:`genealogy_pro.evidence.contradictions.resolved_in_favour_of`).
+    """
+
+    side: int
+    #: What was asserted, as written in the record. Text rather than a parsed value: comparison
+    #: happens once in Python, and a second parse stored here could only ever disagree with it.
+    assertion: str
+    evidence_id: str | None = None
+    claim_id: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.side not in (1, 2):
+            raise ValueError(
+                f"side must be 1 or 2, got {self.side!r}; a contradiction has exactly two "
+                "alternatives, and a third would mean the pair was never really one disagreement"
+            )
+        _require_text(
+            self.assertion, "assertion", "a side that asserts nothing is not an alternative"
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class ContradictionResolution:
+    """How a contradiction stopped blocking (SPEC.md §5's fourth `consistency` state).
+
+    Construction refuses the two shapes that would leave scoring guessing: "resolved in favour"
+    with no side named, and "reconciled" with one — the second contradicts itself, since naming
+    a winner means somebody lost. Storage mirrors both as CHECK constraints so a hand-edited or
+    restored row cannot bypass this; SQL has to hold for rows that never pass through Python
+    construction, while this holds for objects in memory.
+    """
+
+    outcome: ResolutionOutcome
+    preferred_side: int | None = None
+
+    def __post_init__(self) -> None:
+        try:
+            outcome = ResolutionOutcome(self.outcome)
+        except ValueError as exc:
+            raise ValueError(
+                f"{self.outcome!r} is not a ResolutionOutcome; the vocabulary is "
+                f"{', '.join(item.value for item in ResolutionOutcome)}"
+            ) from exc
+        object.__setattr__(self, "outcome", outcome)
+
+        if outcome is ResolutionOutcome.RESOLVED_IN_FAVOUR and self.preferred_side is None:
+            raise ValueError(
+                "resolved_in_favour must name preferred_side; 'in favour' with no winner recorded "
+                "is indistinguishable from a conflict nobody settled"
+            )
+        if outcome is ResolutionOutcome.RECONCILED and self.preferred_side is not None:
+            raise ValueError(
+                f"reconciled cannot prefer side {self.preferred_side}: reconciled means both "
+                "statements stand, so naming a winner contradicts the outcome"
+            )
+        if self.preferred_side is not None and self.preferred_side not in (1, 2):
+            raise ValueError(f"preferred_side must be 1 or 2, got {self.preferred_side!r}")
+
+
+@dataclass(frozen=True, slots=True)
 class Contradiction:
-    """Two pieces of evidence that cannot both hold. Both sides persist (SPEC.md §4)."""
+    """Two assertions that cannot both hold, with both alternatives kept (SPEC.md §4).
+
+    `severity` defaults to :attr:`~genealogy_pro.domain.enums.ConflictSeverity.MAJOR`, which
+    fails closed: an unclassified disagreement blocks proof rather than passing for harmless.
+    Detection is expected to supply it from the comparison that found the conflict
+    (:func:`genealogy_pro.evidence.contradictions.classify_severity`), never from a guess.
+
+    `sides` has no default because §4 makes both alternatives part of what a contradiction
+    *is*: a row holding only prose can be read but not re-scored, which is how a disagreement
+    quietly becomes an annotation nobody acts on. A defaulted empty pair would be worse than
+    required — each construction site would look valid, and every one would fail at runtime.
+    """
 
     id: str
     subject_kind: str
     subject_id: str
     field_name: str
     explanation: str
+    sides: tuple[ContradictionSide, ...]
+    severity: ConflictSeverity = ConflictSeverity.MAJOR
+    resolution: ContradictionResolution | None = None
+
+    def __post_init__(self) -> None:
+        _require_text(self.subject_kind, "subject_kind", "a contradiction must be about something")
+        _require_text(self.subject_id, "subject_id", "a contradiction must belong to a record")
+        _require_text(self.field_name, "field_name", "say which field disagrees")
+        _require_text(self.explanation, "explanation", "state why these two cannot both hold")
+        try:
+            severity = ConflictSeverity(self.severity)
+        except ValueError as exc:
+            raise ValueError(
+                f"{self.severity!r} is not a ConflictSeverity; the vocabulary is "
+                f"{', '.join(item.value for item in ConflictSeverity)}"
+            ) from exc
+        object.__setattr__(self, "severity", severity)
+
+        numbered = [side.side for side in self.sides]
+        if sorted(numbered) != [1, 2]:
+            raise ValueError(
+                f"a contradiction needs exactly the two sides 1 and 2, got {numbered or 'none'}; "
+                "SPEC §4 keeps both alternatives; one side alone is a note, not a conflict"
+            )
+        if self.resolution is not None and self.resolution.preferred_side is not None:
+            winner = next(
+                side for side in self.sides if side.side == self.resolution.preferred_side
+            )
+            if winner.claim_id is None and winner.evidence_id is None:
+                # Not a schema complaint: a winner nobody can cite makes every claim touching this
+                # conflict look adjudicated, which is the opposite of what resolution means.
+                raise ValueError(
+                    f"preferred side {winner.side} cites neither extract nor conclusion, so no "
+                    "claim can be shown to have won; record who asserts the winning side"
+                )
 
 
 @dataclass(frozen=True, slots=True)
