@@ -256,6 +256,35 @@ Legend: `[ ]` open · `[x]` done · ⚠ high risk — do early
     It was run against copies first, so nothing reached the tree; the fix was a script of **explicit** old/new
     block pairs that asserts each block matches exactly once and refuses to write anything if any line still
     exceeds 100. Automatic reflow of docstrings is not safe in this codebase — hand-wrap or use exact pairs.
+- [x] **Slice — stated lineage roles (D-3), prerequisite to Task 1.5.** *Done 2026-10-25.* The importer
+  would otherwise have had to discard HUSB/WIFE: `LineageRole` gains `mother`/`father`, traversal accepts all
+  three parent-side roles in both directions and carries the stated role on every `LineageEdge` (required
+  field — "unstated" has its own word, `parent`), and projection resolves slots **stated first, recorded sex
+  second**: a claim that named its parent settles the slot without consulting the person's sex; plain
+  `parent` falls back to it. A candidate named *both* mother and father by different records is placed nowhere
+  and flagged on that edge alone (recorded sex does not break the tie); stated slots join rivalry with
+  sex-inferred ones, so two stated mothers conflict even when no sex data exists at all. Recorded as
+  [ADR-012](../docs/adrs/ADR-012-stated-positions-outrank-inferred-ones.md).
+  - **D-3 ratified by user delegation** ("make a decision based on best practices", 2026-10-25). The same
+    delegation ratified D-2 (lands as its own slice below) and D-1, which is **ratified but deferred**: nothing
+    on the shortest path resolves conflicts yet, so a gate condition costing a claim for losing an
+    adjudication would be dead code until Task 1.15 / the review queue exists to resolve anything.
+  - Why before Task 1.5 rather than inside it: without mother/father roles the importer's only options were
+    discarding what a record stated (the silent data loss this project exists to prevent) or inventing slots
+    from sex (§12 forbids). Small, self-contained, and unblocks the real export's FAM records.
+  - **Evidence:** gates green — **1214 tests, zero skips**, ruff format + `ruff check` clean (70 files), mypy
+    strict clean over 33 modules, no new suppression. Coverage as `percent_branches_covered`:
+    `evidence/projection.py` **100%** branch (32 arcs), `storage/graph_store_sqlite.py` **100%** (16 arcs —
+    kept at the Task 0.8 level), `domain/enums.py` and `domain/graph.py` 100%. New: 5 unit tests in
+    `tests/unit/evidence/test_projection.py` (stated outranks sex on both sides; plain-parent fallback; two
+    stated mothers with no sex data; stated-vs-inferred rivalry; both-positions-stated flagged and unplaced)
+    plus the Hypothesis strategy now draws roles, so the permutation property covers mixed-role merges — and 3
+    integration tests in `tests/integration/test_graph_store.py` (stated roles come back on edges, survive a
+    multi-generation walk per hop, and `children_of` reads from a stated mother).
+  - Found while building: `domain/graph.py` referenced `LineageRole` without importing it — invisible at
+    runtime because of PEP 563 string annotations, caught by mypy. Also confirmed the standing rule again:
+    ruff format does not reflow docstrings, so four hand-wrapped lines over 100 chars came back as E501 and
+    were fixed by hand.
 - [ ] ⚠ **Task 1.5** `gedcom/tokenizer.py` + `parse/` — 5.5.1 tokenizer preserving unknown vendor tags verbatim; repair report; `gpro gedcom inspect`. **Unblocked 2026-10-23** — real export analysed, build against [docs/myheritage-export-profile.md](../docs/myheritage-export-profile.md).
   - Accept (from the observed profile): all 17 vendor tags survive verbatim; `_UID` recorded as `external_ref` so re-import updates instead of duplicating; `_MARNM` → alternate surname + name-variant edge; `OBJE > FILE` https URLs become URL-carrying `MediaObject`; `QUAY` read when present, never inferred; inline `SOUR <text>` becomes a real `Source`; BOM stripped, CRLF preserved; `FILE` scoped to `OBJE` (`HEAD > FILE` is the export banner).
   - Also: **coverage-gap report** — the sample has 31/35 unsourced individuals and zero notes, so import must emit a ranked gap list (no source / no date / no place, cheapest next step per gap).

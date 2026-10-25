@@ -21,7 +21,12 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from genealogy_pro.domain.enums import ClaimStatus, ConfidenceBand, ParentSlot
+from genealogy_pro.domain.enums import (
+    ClaimStatus,
+    ConfidenceBand,
+    LineageRole,
+    ParentSlot,
+)
 from genealogy_pro.domain.graph import LineageEdge
 from genealogy_pro.evidence.projection import (
     TreeProjection,
@@ -36,6 +41,7 @@ def edge(
     claim_number: int,
     parent_id: str,
     *,
+    role: LineageRole = LineageRole.PARENT,
     score: int | None = 96,
     status: ClaimStatus = ClaimStatus.PROVEN,
 ) -> LineageEdge:
@@ -43,12 +49,14 @@ def edge(
 
     Depth is fixed rather than parameterised because projection ignores it (layout belongs to
     whoever ran the walk), so varying it here would test traversal's bookkeeping and not this
-    module. The one test that needs two depths builds those rows directly.
+    module. The one test that needs two depths builds those rows directly. `role` defaults to plain
+    parenthood, which is what a record states when it names parents without HUSB/WIFE positions.
     """
     return LineageEdge(
         child_id=CHILD,
         parent_id=parent_id,
         claim_id=f"CLM-{claim_number:03d}",
+        role=role,
         status=status,
         score=score,
         depth=1,
@@ -188,6 +196,7 @@ def test_pedigree_collapse_is_one_edge_however_many_times_the_walk_met_it() -> N
         child_id=CHILD,
         parent_id="PER-mother",
         claim_id="CLM-002",
+        role=LineageRole.PARENT,
         status=ClaimStatus.PROVEN,
         score=96,
         depth=3,
@@ -293,6 +302,85 @@ def test_conflict_reasons_come_in_a_fixed_order_whatever_the_input_order() -> No
     ]
 
 
+# --- stated positions outrank inferred ones (ADR-012)---------------------------------------------
+
+
+def test_a_stated_position_outranks_recorded_sex_on_both_sides_at_once() -> None:
+    """HUSB/WIFE say who held which position; a person's recorded sex cannot move them."""
+    projection = project_parent_sets(
+        (
+            edge(1, "PER-stated-mother", role=LineageRole.MOTHER),
+            edge(2, "PER-stated-father", role=LineageRole.FATHER),
+        ),
+        slots={
+            "PER-stated-mother": ParentSlot.FATHER,  # recorded sex says otherwise
+            "PER-stated-father": ParentSlot.MOTHER,
+        },
+    )
+
+    (parent_set,) = projection.parent_sets
+    by_id = {parent.parent_id: parent for parent in parent_set.parents}
+    assert by_id["PER-stated-mother"].slot is ParentSlot.MOTHER
+    assert by_id["PER-stated-father"].slot is ParentSlot.FATHER
+    assert parent_set.contested is False
+
+
+def test_a_plain_parent_edge_falls_back_to_recorded_sex() -> None:
+    """When the record stated only parenthood, the person's recorded sex places them."""
+    projection = project_parent_sets((edge(1, "PER-mother"), edge(2, "PER-father")), slots=SEXED)
+
+    by_id = {parent.parent_id: parent for parent in projection.parent_sets[0].parents}
+    assert by_id["PER-mother"].slot is ParentSlot.MOTHER
+    assert by_id["PER-father"].slot is ParentSlot.FATHER
+
+
+def test_two_stated_mothers_conflict_with_no_sex_data_at_all() -> None:
+    """The conflict must be visible from the records alone; sex data may not exist at all."""
+    projection = project_parent_sets(
+        (
+            edge(1, "PER-mother-a", role=LineageRole.MOTHER),
+            edge(2, "PER-mother-b", role=LineageRole.MOTHER),
+        ),
+    )
+
+    assert parents_of(projection) == ("PER-mother-a", "PER-mother-b")
+    (parent_set,) = projection.parent_sets
+    assert parent_set.contested is True
+    assert all(parent.unresolved_conflict for parent in parent_set.parents)
+    assert all(
+        "mother" in reason for parent in parent_set.parents for reason in parent.conflict_reasons
+    )
+
+
+def test_a_stated_position_joins_rivalry_with_a_sex_inferred_one() -> None:
+    """Stated and inferred slots are the same position: a named mother rivals a sex-mapped one."""
+    projection = project_parent_sets(
+        (edge(1, "PER-stated", role=LineageRole.MOTHER), edge(2, "PER-inferred")),
+        slots={"PER-inferred": ParentSlot.MOTHER},
+    )
+
+    (parent_set,) = projection.parent_sets
+    assert parent_set.contested is True
+    assert all(parent.unresolved_conflict for parent in parent_set.parents)
+
+
+def test_a_candidate_named_both_positions_is_flagged_and_left_unplaced() -> None:
+    """Corrupted data names one person mother and father; neither position may be assumed."""
+    projection = project_parent_sets(
+        (
+            edge(1, "PER-both", role=LineageRole.MOTHER),
+            edge(2, "PER-both", role=LineageRole.FATHER),
+        ),
+        slots={"PER-both": ParentSlot.MOTHER},  # recorded sex must not break the tie
+    )
+
+    (parent_set,) = projection.parent_sets
+    (candidate,) = parent_set.parents
+    assert candidate.slot is ParentSlot.UNKNOWN
+    assert candidate.unresolved_conflict is True
+    assert any("mother" in reason and "father" in reason for reason in candidate.conflict_reasons)
+
+
 # --- determinism (the acceptance criterion)--------------------------------------------------------
 
 
@@ -320,6 +408,9 @@ def lineage_edges(draw: st.DrawFn) -> list[LineageEdge]:
             child_id=draw(st.sampled_from(["PER-c1", "PER-c2"])),
             parent_id=draw(st.sampled_from(["PER-p1", "PER-p2", "PER-p3", "PER-p4"])),
             claim_id=f"CLM-{position:03d}",
+            role=draw(
+                st.sampled_from((LineageRole.PARENT, LineageRole.MOTHER, LineageRole.FATHER))
+            ),
             status=draw(st.sampled_from(ClaimStatus)),
             score=draw(st.one_of(st.none(), st.integers(min_value=0, max_value=100))),
             depth=draw(st.integers(min_value=1, max_value=4)),

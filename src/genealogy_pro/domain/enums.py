@@ -195,6 +195,12 @@ class LineageRole(StrEnum):
     between them until a status and a score do. Not named `ClaimRole`, which is the role-edge row
     itself in `domain/entities.py`: the vocabulary and the row are different things.
 
+    `mother` and `father` are stated positions, not a second kind of parenthood: a GEDCOM family
+    record names its husband and wife explicitly (HUSB/WIFE), and discarding that would leave two
+    competing mothers indistinguishable from one mother and one father -- the exact case SPEC §4's
+    conflict rule exists for. A claim may still use plain `parent` when the record states only
+    parenthood; projection then falls back to recorded sex (ADR-011, refined by ADR-012).
+
     `claim_role.role` stays free TEXT in the schema: marriage, witness and godparent roles arrive
     with their own tasks, and a CHECK here would make every new role a migration. Traversal simply
     ignores roles it does not know rather than guessing what they connect.
@@ -202,21 +208,24 @@ class LineageRole(StrEnum):
 
     CHILD = "child"
     PARENT = "parent"
+    MOTHER = "mother"
+    FATHER = "father"
 
 
 class ParentSlot(StrEnum):
     """Which parent position a candidate occupies -- what separates two candidates from a family.
 
-    :class:`LineageRole` deliberately says `parent`, not `mother`/`father`: the role edge
-    records what a claim asserts, and most records assert only parenthood. But SPEC §4's "two
-    *different* parents both proven" is about candidates competing for **one position**, and nothing
-    else distinguishes positions -- an ordinary child with a recorded mother and father would
-    otherwise read as a conflict on every screen.
+    SPEC §4's "two *different* parents both proven" is about candidates competing for **one
+    position**, and nothing else distinguishes positions: an ordinary child with a recorded mother
+    and father would otherwise read as a conflict on every screen. The slot therefore comes only
+    from what was recorded, in this order (ADR-012):
 
-    So the slot is a property of what was *recorded*, not of the claim, and mapping sex onto it
-    belongs to whoever read the record. Absent sex stays :attr:`UNKNOWN` rather than being inferred:
-    inferring it from a surname or given name would put an invention into the one structure that has
-    to show alternatives (SPEC §12).
+    1. the position the claim itself stated -- `mother`/`father` role edges come straight from a
+       family record's HUSB/WIFE and outrank everything else;
+    2. the person's recorded sex, mapped by whoever read the record; plain `parent` falls back here.
+
+    Absent both, :attr:`UNKNOWN` -- never inferred from a surname or given name, which would put an
+    invention into the one structure that has to show alternatives (SPEC §12).
     """
 
     FATHER = "father"

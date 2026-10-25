@@ -130,9 +130,20 @@ class Seeder:
         )
         return evidence_id
 
-    def role_edges(self, claim_id: str, child: str, parents: tuple[str, ...]) -> None:
+    def role_edges(
+        self,
+        claim_id: str,
+        child: str,
+        parents: tuple[str, ...],
+        parent_roles: tuple[LineageRole, ...] | None = None,
+    ) -> None:
+        """The claim's role rows. `parent_roles` states each parent's position (HUSB/WIFE); absent
+        it, every parent is plain parenthood -- what a record says when it gives no positions."""
+        roles = (
+            parent_roles if parent_roles is not None else tuple(LineageRole.PARENT for _ in parents)
+        )
         rows = [(child, str(LineageRole.CHILD))] + [
-            (parent, str(LineageRole.PARENT)) for parent in parents
+            (parent, str(role)) for parent, role in zip(parents, roles, strict=True)
         ]
         self.conn.executemany(
             "INSERT INTO claim_role (claim_id, person_id, role) VALUES (?, ?, ?)",
@@ -140,7 +151,11 @@ class Seeder:
         )
 
     def lineage_claim(
-        self, child: str, parents: tuple[str, ...], status: ClaimStatus = ClaimStatus.HYPOTHESIS
+        self,
+        child: str,
+        parents: tuple[str, ...],
+        status: ClaimStatus = ClaimStatus.HYPOTHESIS,
+        parent_roles: tuple[LineageRole, ...] | None = None,
     ) -> str:
         """A parent-child conclusion with its role edges and one supporting extract."""
         claim_id = new_id(IdPrefix.CLAIM)
@@ -151,7 +166,7 @@ class Seeder:
             status=status,
         )
         ClaimRepository(self.conn).create(claim, [self.extract(self.source())], reason="fixture")
-        self.role_edges(claim_id, child, parents)
+        self.role_edges(claim_id, child, parents, parent_roles)
         return claim_id
 
 
@@ -481,6 +496,56 @@ def test_roles_outside_the_lineage_vocabulary_are_ignored(
 
     assert store.parents_of(spouse, statuses=ALL_STATUSES) == ()
     assert store.children_of(partner, statuses=ALL_STATUSES) == ()
+
+
+# ------------------------------------------------------------------ stated positions (ADR-012)
+
+
+def test_stated_positions_come_back_on_the_edges(seeder: Seeder, store: SqliteGraphStore) -> None:
+    """HUSB/WIFE arrive as mother/father role rows; traversal must carry them, not flatten to
+    plain `parent`."""
+    father = seeder.person("Outeiro, Xoán")
+    mother = seeder.person("Seoane, Maria")
+    child = seeder.person("Outeiro, Ramón")
+    seeder.lineage_claim(
+        child, (father, mother), parent_roles=(LineageRole.FATHER, LineageRole.MOTHER)
+    )
+
+    edges = store.parents_of(child, statuses=ALL_STATUSES)
+
+    by_parent = {edge.parent_id: edge for edge in edges}
+    assert by_parent[father].role is LineageRole.FATHER
+    assert by_parent[mother].role is LineageRole.MOTHER
+
+
+def test_stated_positions_survive_a_multi_generation_walk(
+    seeder: Seeder, store: SqliteGraphStore
+) -> None:
+    """Each hop re-reads the claim's own role rows; a stated position must not stop at generation
+    one."""
+    grandmother = seeder.person("Fandiño, Rosa")
+    mother = seeder.person("Outeiro, Aurora")
+    child = seeder.person("Mendez Outeiro, Belén")
+    seeder.lineage_claim(mother, (grandmother,), parent_roles=(LineageRole.MOTHER,))
+    seeder.lineage_claim(child, (mother,), parent_roles=(LineageRole.MOTHER,))
+
+    edges = store.ancestors(child, statuses=ALL_STATUSES, max_depth=2)
+
+    by_parent = {edge.parent_id: edge for edge in edges}
+    assert by_parent[mother].role is LineageRole.MOTHER
+    assert by_parent[grandmother].role is LineageRole.MOTHER
+    assert by_parent[grandmother].depth == 2
+
+
+def test_children_of_reads_from_a_stated_mother(seeder: Seeder, store: SqliteGraphStore) -> None:
+    """The downward walk accepts every stated position at its origin end, not only plain parent."""
+    mother = seeder.person("Seoane, Maria")
+    child = seeder.person("Outeiro, Ramón")
+    seeder.lineage_claim(child, (mother,), parent_roles=(LineageRole.MOTHER,))
+
+    edges = store.children_of(mother, statuses=ALL_STATUSES)
+
+    assert edge_pairs(edges) == {(1, child, mother)}
 
 
 # ------------------------------------------------------------------ explainability (SPEC §13)

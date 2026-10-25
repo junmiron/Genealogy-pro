@@ -59,20 +59,21 @@ from genealogy_pro.storage.repositories import RepositoryError, read_vocabulary
 #: a bad restore would vanish from a family tree silently, when SPEC §4 says an unknown vocabulary
 #: value must block rather than pass.
 _LINEAGE_SQL_TEMPLATE: Final[str] = """
-WITH RECURSIVE walk(from_id, to_id, claim_id, status, score, depth, visited) AS (
+WITH RECURSIVE walk(from_id, to_id, claim_id, status, score, depth, visited, role) AS (
     SELECT cr_origin.person_id,
            cr_target.person_id,
            c.id,
            c.status,
            c.score,
            1,
-           '|' || cr_origin.person_id || '|' || cr_target.person_id || '|'
+           '|' || cr_origin.person_id || '|' || cr_target.person_id || '|',
+           {parent_role_expr}
       FROM claim_role cr_origin
       JOIN claim c
         ON c.id = cr_origin.claim_id AND c.tombstoned_at IS NULL
       JOIN claim_role cr_target
-        ON cr_target.claim_id = c.id AND cr_target.role = :target_role
-     WHERE cr_origin.role = :origin_role
+        ON cr_target.claim_id = c.id AND cr_target.role IN ({target_roles})
+     WHERE cr_origin.role IN ({origin_roles})
        AND cr_origin.person_id = :person
        AND cr_target.person_id <> cr_origin.person_id
        AND {status_filter}
@@ -83,19 +84,20 @@ WITH RECURSIVE walk(from_id, to_id, claim_id, status, score, depth, visited) AS 
            c.status,
            c.score,
            walk.depth + 1,
-           walk.visited || cr_target.person_id || '|'
+           walk.visited || cr_target.person_id || '|',
+           {parent_role_expr}
       FROM walk
       JOIN claim_role cr_origin
-        ON cr_origin.role = :origin_role AND cr_origin.person_id = walk.to_id
+        ON cr_origin.role IN ({origin_roles}) AND cr_origin.person_id = walk.to_id
       JOIN claim c
         ON c.id = cr_origin.claim_id AND c.tombstoned_at IS NULL
       JOIN claim_role cr_target
-        ON cr_target.claim_id = c.id AND cr_target.role = :target_role
+        ON cr_target.claim_id = c.id AND cr_target.role IN ({target_roles})
      WHERE walk.depth < :max_depth
        AND instr(walk.visited, '|' || cr_target.person_id || '|') = 0
        AND {status_filter}
 )
-SELECT from_id, to_id, claim_id, status, score, depth
+SELECT from_id, to_id, claim_id, status, score, depth, role
   FROM walk
  ORDER BY depth, claim_id, to_id
 """
@@ -177,14 +179,23 @@ class _Direction:
     The same claim row yields both an ancestor edge and a descendant edge; only which role the
     frontier person plays changes. Keeping it in one place is what makes `parents_of` and
     `children_of` two calls rather than two queries that can drift apart.
+
+    The parent end accepts every stated position -- plain `parent`, or `mother`/`father` when the
+    record named them (HUSB/WIFE, ADR-012). The child end is always just a child: GEDCOM has no
+    finer word for it, and inventing one would be a migration nobody asked for.
     """
 
-    #: Role the person we are standing on plays inside the claim.
-    origin_role: LineageRole
-    #: Role of the people discovered by stepping through it.
-    target_role: LineageRole
+    #: Roles the person we are standing on may hold inside the claim.
+    origin_roles: tuple[LineageRole, ...]
+    #: Roles of the people discovered by stepping through it.
+    target_roles: tuple[LineageRole, ...]
     #: True when walking toward parents, i.e. `from_id` holds the child end of every edge.
     upward: bool
+
+    @property
+    def parent_role_expr(self) -> str:
+        """Which join column carries the stated position of the parent end of each hop."""
+        return "cr_target.role" if self.upward else "cr_origin.role"
 
     def edge(self, row: sqlite3.Row) -> LineageEdge:
         """Project a walk row onto :class:`LineageEdge`, orienting child and parent correctly."""
@@ -195,6 +206,7 @@ class _Direction:
             child_id=from_id if self.upward else to_id,
             parent_id=to_id if self.upward else from_id,
             claim_id=claim_id,
+            role=read_vocabulary(LineageRole, row["role"], "role", claim_id),
             status=read_vocabulary(ClaimStatus, row["status"], "status", claim_id),
             score=None if row["score"] is None else int(str(row["score"])),
             depth=int(str(row["depth"])),
@@ -205,8 +217,19 @@ class _Direction:
 #: can be recognised as unknown instead of merely unmatched.
 _KNOWN_STATUSES: Final[tuple[str, ...]] = tuple(str(status) for status in ClaimStatus)
 
-_UPWARD: Final[_Direction] = _Direction(LineageRole.CHILD, LineageRole.PARENT, upward=True)
-_DOWNWARD: Final[_Direction] = _Direction(LineageRole.PARENT, LineageRole.CHILD, upward=False)
+#: Every position a record may state for the parent end of a lineage link (ADR-012).
+_PARENT_ROLES: Final[tuple[LineageRole, ...]] = (
+    LineageRole.PARENT,
+    LineageRole.MOTHER,
+    LineageRole.FATHER,
+)
+
+_UPWARD: Final[_Direction] = _Direction(
+    origin_roles=(LineageRole.CHILD,), target_roles=_PARENT_ROLES, upward=True
+)
+_DOWNWARD: Final[_Direction] = _Direction(
+    origin_roles=_PARENT_ROLES, target_roles=(LineageRole.CHILD,), upward=False
+)
 
 
 def _validate(statuses: Sequence[ClaimStatus], max_depth: int) -> None:
@@ -229,10 +252,12 @@ def _lineage_params(
 ) -> dict[str, object]:
     params: dict[str, object] = {
         "person": person_id,
-        "origin_role": str(direction.origin_role),
-        "target_role": str(direction.target_role),
         "max_depth": max_depth,
     }
+    for index, role in enumerate(direction.origin_roles):
+        params[f"origin{index}"] = str(role)
+    for index, role in enumerate(direction.target_roles):
+        params[f"target{index}"] = str(role)
     for index, status in enumerate(statuses):
         params[f"status{index}"] = str(status)
     for index, known in enumerate(_KNOWN_STATUSES):
@@ -240,12 +265,19 @@ def _lineage_params(
     return params
 
 
-def _lineage_sql(status_count: int) -> str:
+def _lineage_sql(direction: _Direction, status_count: int) -> str:
     requested = ", ".join(f":status{index}" for index in range(status_count))
     known = ", ".join(f":known{index}" for index in range(len(_KNOWN_STATUSES)))
+    origin_roles = ", ".join(f":origin{index}" for index in range(len(direction.origin_roles)))
+    target_roles = ", ".join(f":target{index}" for index in range(len(direction.target_roles)))
     # Unknown words are kept (and then refused by `read_vocabulary`); known-but-unrequested dropped.
     status_filter = f"(c.status IN ({requested}) OR c.status NOT IN ({known}))"
-    return _LINEAGE_SQL_TEMPLATE.format(status_filter=status_filter)
+    return _LINEAGE_SQL_TEMPLATE.format(
+        origin_roles=origin_roles,
+        target_roles=target_roles,
+        parent_role_expr=direction.parent_role_expr,
+        status_filter=status_filter,
+    )
 
 
 class SqliteGraphStore(GraphStore):
@@ -260,7 +292,8 @@ class SqliteGraphStore(GraphStore):
         self, person_id: str, statuses: tuple[ClaimStatus, ...], direction: _Direction, depth: int
     ) -> tuple[LineageEdge, ...]:
         rows = self._conn.execute(
-            _lineage_sql(len(statuses)), _lineage_params(person_id, statuses, direction, depth)
+            _lineage_sql(direction, len(statuses)),
+            _lineage_params(person_id, statuses, direction, depth),
         ).fetchall()
         return tuple(direction.edge(row) for row in rows)
 

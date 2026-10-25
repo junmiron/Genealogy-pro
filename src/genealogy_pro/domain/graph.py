@@ -29,6 +29,7 @@ from genealogy_pro.domain.enums import (
     ClaimStatus,
     ClaimType,
     EvidenceType,
+    LineageRole,
     ProviderKind,
     SourceTier,
 )
@@ -43,12 +44,15 @@ class LineageEdge:
     """One parent-child link, as asserted by one claim at one generation distance.
 
     The claim id travels with the edge because a relationship that cannot be traced to its evidence
-    is not a fact -- it is a guess with a line drawn through it.
+    is not a fact -- it is a guess with a line drawn through it. `role` carries what the record
+    stated about the *parent* end of this link (`mother`, `father` or plain `parent`), so projection
+    never has to re-guess a position the source already gave (ADR-012).
     """
 
     child_id: str
     parent_id: str
     claim_id: str
+    role: LineageRole
     status: ClaimStatus
     score: int | None
     depth: int

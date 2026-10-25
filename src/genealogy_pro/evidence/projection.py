@@ -16,16 +16,21 @@ the output whatever the verdict.
 **The ambiguity §4 leaves, and how it is read.** Taken literally, "two different parents both
 proven" describes an ordinary child with a mother and a father -- so a literal implementation would
 flag every well-documented family as conflicted, which trains a researcher to ignore the badge. The
-rule is about *candidates competing for one position*, and the only thing that identifies a position
-is recorded sex: `claim_role` says `parent`, never `mother`/`father` (Task 0.8). Hence three rules:
+rule is about *candidates competing for one position*, and a position comes from what was recorded,
+in this order (ADR-012): first the position the claim itself stated -- `mother`/`father` role edges
+come straight from a family record's HUSB/WIFE; second, for plain `parent` edges, the person's
+recorded sex as mapped by whoever read the record. Hence four rules:
 
-* two or more candidates **in the same known slot** -- a conflict;
+* two or more candidates **in the same known slot** -- a conflict, whether the slots were stated or
+  inferred;
+* one candidate named **both** mother and father by different records is placed nowhere and flagged
+  on that edge alone -- never silently resolved to whichever position its recorded sex suggests;
 * more than two distinct parents for one child -- a conflict whatever their sexes, because that
   is the most a person can have;
-* candidates whose sex was never recorded are **not** placed. They stay visible and unflagged,
-  with the ambiguity named in `ProjectedParentSet.caveat`. Guessing they are mother and father would
-  be wrong for competing candidates; guessing they compete would flag every family where a register
-  omitted sex -- and neither guess is what §12's "never delete, never invent" asks for.
+* candidates with neither stated position nor recorded sex are **not** placed. They stay visible and
+  unflagged, with the ambiguity named in `ProjectedParentSet.caveat`. Guessing they are mother and
+  father would be wrong for competing candidates; guessing they compete would flag every family
+  a register omitted sex -- and neither guess is what §12's "never delete, never invent" asks for.
 
 Ordering carries the same discipline: parents come back sorted by person id, **not** by score,
 because a list ordered by strength picks a winner presentationally while claiming to show
@@ -38,7 +43,12 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 
-from genealogy_pro.domain.enums import ClaimStatus, ConfidenceBand, ParentSlot
+from genealogy_pro.domain.enums import (
+    ClaimStatus,
+    ConfidenceBand,
+    LineageRole,
+    ParentSlot,
+)
 from genealogy_pro.domain.graph import LineageEdge
 
 
@@ -133,10 +143,11 @@ def project_parent_sets(
         edges: output of a :class:`~genealogy_pro.domain.graph.GraphStore` walk, or `parents_of`.
             Self-parent links are already excluded by traversal (Task 0.8), and depth is ignored
             because layout belongs to the caller, who knows which root the walk started from.
-        slots: candidate person id to
+        slots: fallback for edges that stated only parenthood -- candidate person id to
             :class:`~genealogy_pro.domain.enums.ParentSlot`, as recorded by whoever read the
-            record. A missing entry means unknown, never a guess; pass nothing when sexes are not
-            in hand and every candidate stays unplaced.
+            record. A claim that named its parent `mother` or `father` does not consult this at all;
+            a missing entry means unknown, never a guess; pass nothing when sexes are not in hand
+            and every plain-parent candidate stays unplaced.
         min_band: weakest band allowed to draw an edge. The default is SPEC §4's own words
             ("`PROVEN` or `HIGHLY_LIKELY`"), read off §5's band table through
             :attr:`~genealogy_pro.domain.enums.ConfidenceBand.lower_bound`. Lowering it for a person
@@ -170,10 +181,16 @@ def project_parent_sets(
 
 @dataclass(frozen=True, slots=True)
 class _PairEvidence:
-    """What several claim rows said about one (child, parent) pair, before any judgement."""
+    """What several claim rows said about one (child, parent) pair, before any judgement.
+
+    `roles` is the set of positions the records stated for the parent end: two claims on one pair
+    that disagree there (`mother` in one, `father` in the other) merge into both, and projection
+    reports the disagreement instead of letting either row win by arriving first.
+    """
 
     claim_ids: tuple[str, ...]
     scores: tuple[int, ...]
+    roles: frozenset[LineageRole]
 
 
 @dataclass(frozen=True, slots=True)
@@ -187,18 +204,20 @@ class _Candidate:
 
 
 def _collect_pairs(edges: Iterable[LineageEdge]) -> dict[tuple[str, str], _PairEvidence]:
-    """Merge rows by (child, parent), keeping every live claim id and score.
+    """Merge rows by (child, parent), keeping every live claim id, score and stated role.
 
-    Order-free by construction: ids go into a set and scores into a list that is only ever read
-    through `max`, so no row can arrive "first" and win the merge.
+    Order-free by construction: ids go into a set, scores into a list that is only ever read through
+    `max`, and roles into a set -- so no row can arrive "first" and win the merge.
     """
     claims: dict[tuple[str, str], set[str]] = {}
     scores: dict[tuple[str, str], list[int]] = {}
+    roles: dict[tuple[str, str], set[LineageRole]] = {}
     for edge in edges:
         if edge.status is ClaimStatus.REJECTED:
             continue
         key = (edge.child_id, edge.parent_id)
         claims.setdefault(key, set()).add(edge.claim_id)
+        roles.setdefault(key, set()).add(edge.role)
         if edge.score is not None:
             scores.setdefault(key, []).append(edge.score)
 
@@ -206,6 +225,7 @@ def _collect_pairs(edges: Iterable[LineageEdge]) -> dict[tuple[str, str], _PairE
         key: _PairEvidence(
             claim_ids=tuple(sorted(claims[key])),
             scores=tuple(scores.get(key, ())),
+            roles=frozenset(roles[key]),
         )
         for key in claims
     }
@@ -264,6 +284,26 @@ def _below_floor_link(
     )
 
 
+def _slot_of(candidate: _Candidate, slots: Mapping[str, ParentSlot]) -> ParentSlot:
+    """The position this candidate occupies -- stated first, recorded sex second (ADR-012).
+
+    A claim that named the parent `mother` or `father` settles it without consulting `slots`,
+    because what a record stated outranks what was inferred from the person's sex. Named in *both*
+    positions by different records, the candidate is placed nowhere: choosing one would be exactly
+    the silent pick §4 forbids, and `_reasons_for` names the disagreement on that edge alone.
+    """
+    roles = candidate.pair.roles
+    mother_stated = LineageRole.MOTHER in roles
+    father_stated = LineageRole.FATHER in roles
+    if mother_stated and not father_stated:
+        return ParentSlot.MOTHER
+    if father_stated and not mother_stated:
+        return ParentSlot.FATHER
+    if mother_stated and father_stated:
+        return ParentSlot.UNKNOWN
+    return slots.get(candidate.parent_id, ParentSlot.UNKNOWN)
+
+
 def _project_one_child(
     child_id: str, candidates: list[_Candidate], slots: Mapping[str, ParentSlot]
 ) -> ProjectedParentSet:
@@ -275,7 +315,7 @@ def _project_one_child(
         ProjectedParent(
             child_id=child_id,
             parent_id=candidate.parent_id,
-            slot=slots.get(candidate.parent_id, ParentSlot.UNKNOWN),
+            slot=_slot_of(candidate, slots),
             score=candidate.score,
             band=candidate.band,
             claim_ids=candidate.pair.claim_ids,
@@ -292,12 +332,14 @@ def _rival_slots(
 ) -> dict[ParentSlot, tuple[str, ...]]:
     """Slots held by two or more candidates -- the case §4 calls a conflict.
 
-    `ParentSlot.UNKNOWN` is excluded on purpose: an unplaced candidate has no position to compete
-    for, so grouping unknowns together would manufacture rivalry out of missing metadata.
+    A slot is whatever `_slot_of` resolves to, stated position first and recorded sex second, so a
+    record that named one candidate mother rivals another whose motherhood was only inferred from
+    sex. `ParentSlot.UNKNOWN` is excluded on purpose: an unplaced candidate has no position to
+    compete for, so grouping unknowns together would manufacture rivalry out of missing metadata.
     """
     by_slot: dict[ParentSlot, set[str]] = {}
     for candidate in candidates:
-        slot = slots.get(candidate.parent_id, ParentSlot.UNKNOWN)
+        slot = _slot_of(candidate, slots)
         if slot is ParentSlot.UNKNOWN:
             continue
         by_slot.setdefault(slot, set()).add(candidate.parent_id)
@@ -313,12 +355,19 @@ def _reasons_for(
 ) -> tuple[str, ...]:
     """Why this link is contested -- in a fixed order, so two identical trees state it identically.
 
-    Slot rivalry first because it names the position at stake; the arithmetic impossibility
-    second, since three candidates usually *are* one disputed slot plus what the records left
-    ambiguous.
+    The records' own disagreement about this candidate's position first, because it is a defect of
+    the evidence naming them rather than of their standing against other candidates; slot rivalry
+    second, since it names the position at stake; the arithmetic impossibility last, since three
+    candidates usually *are* one disputed slot plus what the records left ambiguous.
     """
     reasons: list[str] = []
-    slot = slots.get(candidate.parent_id, ParentSlot.UNKNOWN)
+    roles = candidate.pair.roles
+    if LineageRole.MOTHER in roles and LineageRole.FATHER in roles:
+        reasons.append(
+            "one record names this person the child's mother, another the father; the records "
+            "disagree about which position they held, so neither is assumed"
+        )
+    slot = _slot_of(candidate, slots)
     competing = rivals.get(slot)
     if competing is not None:
         others = ", ".join(pid for pid in competing if pid != candidate.parent_id)
@@ -337,8 +386,18 @@ def _reasons_for(
 
 
 def _caveat(parents: tuple[ProjectedParent, ...]) -> str:
-    """Name what the records could not settle, without calling it a conflict."""
-    unplaced = [parent.parent_id for parent in parents if parent.slot is ParentSlot.UNKNOWN]
+    """Name what the records could not settle, without calling it a conflict.
+
+    Candidates already flagged with a conflict reason are excluded: their unplaced state has a name
+    of its own (the records disagree about them), and listing them again as an open question would
+    report one disagreement twice. What remains is exactly the plain-parent candidates whose sex was
+    never recorded, which is what the wording below says.
+    """
+    unplaced = [
+        parent.parent_id
+        for parent in parents
+        if parent.slot is ParentSlot.UNKNOWN and not parent.unresolved_conflict
+    ]
     if len(parents) >= 2 and unplaced:
         return (
             f"{len(unplaced)} of {len(parents)} candidate(s) have no recorded sex "
