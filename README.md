@@ -9,13 +9,16 @@ runtime — the app is fully functional without it).
 
 ## Status
 
-Specification approved · **M0 foundation in progress** — Tasks 0.1–0.6 complete (CLI, domain model,
-dates, names, places, storage engine). Progress ledger: [tasks/todo.md](tasks/todo.md).
+Specification approved · **M0 foundation complete, checkpoint in review** — Tasks 0.1–0.9 delivered
+(CLI, domain model, dates, names, places, storage engine + migrations, provenance log + guarded
+repositories, graph traversal port, FTS5 search, lossless backup/restore). Progress ledger:
+[tasks/todo.md](tasks/todo.md).
 
 | Document | Purpose |
 |---|---|
 | [SPEC.md](SPEC.md) | Authoritative specification: architecture, domain model, confidence policy, commands, structure, style, testing, boundaries |
 | [CAPABILITY-MAP.md](CAPABILITY-MAP.md) | Approved module map (18 modules), dependency direction, milestone build order M0–M6 |
+| [docs/adrs/](docs/adrs/) | Architecture decision records — why each contested choice was made and what it costs |
 | [docs/DESIGN-REVIEW.md](docs/DESIGN-REVIEW.md) | Review of the v3 design and the reason each change was made |
 
 ## Design in three lines
@@ -31,17 +34,21 @@ dates, names, places, storage engine). Progress ledger: [tasks/todo.md](tasks/to
 ## Quick start
 
 ```bash
-uv sync                        # backend deps (Python pinned to 3.12 via uv)
-uv run pytest -q               # unit + integration tests
-uv run gpro db init            # create + migrate data/genealogy.db   — implemented (Task 0.6)
-uv run gpro ai preflight       # check LM Studio is reachable         — lands in Task 1.9
-uv run gpro serve              # http://127.0.0.1:8765                — lands in Task 1.12
+uv sync                                  # deps (Python pinned to 3.12 via uv; no runtime deps yet)
+uv run pytest -q                         # unit + integration tests
+uv run gpro db init                      # create + migrate data/genealogy.db        — implemented
+uv run gpro db backup --out backups/     # verified JSONL archive, one .tar.gz       — implemented
+uv run gpro db restore --in BACKUP --db NEW.db   # empty target only                — implemented
 ```
 
-Unbuilt commands exit `3` and name the task that will build them, so a stub can never look like
-working software.
+`--db` defaults to `data/genealogy.db`. A backup is a `.tar.gz` holding `manifest.json` plus one JSONL
+file per table, each with its own sha256; two backups of unchanged data are byte-identical. Restore
+verifies the whole archive before it opens a database, then loads in one transaction behind a foreign-key
+and audit-chain check — so the only outcomes are "restored" and "untouched".
 
-Frontend development: `cd web && npm install && npm run dev`.
+Not built yet, and reported as such: `gpro gedcom inspect|import` (Task 1.5/1.6), `gpro ai preflight`
+(Task 1.9) and `gpro serve` with the web workspace (Task 1.12). Unbuilt commands exit `3` and name the
+task that will build them, so a stub can never look like working software.
 
 ## Focus
 

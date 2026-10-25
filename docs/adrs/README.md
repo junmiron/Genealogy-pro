@@ -1,0 +1,36 @@
+# Architecture Decision Records
+
+Decisions that constrain future work, written down so the reasoning outlives the conversation that
+produced it. SPEC.md remains authoritative for *what* the system does; an ADR records *why a contested
+choice was made and what it costs*.
+
+## Index
+
+| # | Decision | Status | One line |
+|---|---|---|---|
+| [ADR-001](ADR-001-sqlite-as-system-of-record.md) | SQLite/WAL as system of record; stdlib-only deterministic core | Accepted | Zero-install storage with `synchronous=FULL` and RESTRICT everywhere; Neo4j stays an adapter behind a port, not a fork. |
+| [ADR-002](ADR-002-derived-conclusions-with-role-edges.md) | Conclusions are derived: reified claims with role edges | Accepted | No child-of edge exists, so competing parentage coexists and the tree is a projection. |
+| [ADR-003](ADR-003-append-only-provenance-in-the-same-transaction.md) | Every mutation logged, append-only, same transaction | Accepted | Row and audit entry commit together or not at all; triggers refuse to edit history; unknown words fail closed. |
+| [ADR-004](ADR-004-proven-gate-at-95-with-independent-originals.md) | `PROVEN` requires 95 and two independent root originals | Accepted | v3's 85 contradicted its own GPS criteria; witnesses are counted as originals, not custodians. **Cited by SPEC §5.** |
+| [ADR-005](ADR-005-search-as-derived-data-with-one-health-operation.md) | Search is derived data with one health operation | Accepted | External-content FTS5, user text treated as data never syntax, and no check that cannot fail. |
+| [ADR-006](ADR-006-deterministic-jsonl-backups-empty-target-only.md) | Byte-deterministic JSONL archives; empty-target restore only | Accepted | Two backups of unchanged data are byte-identical; integrity is demanded at restore, never withheld from backup. |
+
+## When an ADR is required
+
+SPEC §12 and §"Maintenance" make two cases mandatory:
+
+- **Any schema change** (migration) or policy/threshold change — SPEC §5 already cites [ADR-004](ADR-004-proven-gate-at-95-with-independent-originals.md)
+  by number, so **the numbering is load-bearing**: never renumber an accepted ADR to tidy up.
+- Any decision where a reasonable reader would ask "why not the obvious other way?" — that question is
+  what an ADR answers, and it is cheapest to answer once.
+
+## Format
+
+`ADR-NNN-kebab-title.md`, with a status/date/task/spec/code header, then **Context** (the force, not the
+solution), **Decision** (what is now true, in imperative terms, naming the files), **Alternatives
+considered** (real options and why they lost — an ADR without rejected options has recorded a preference,
+not a decision), and **Consequences** (including what got harder, and anything measured rather than
+assumed).
+
+Statuses: `Proposed` → `Accepted` → `Superseded by ADR-NNN`. An accepted ADR is never edited after the
+fact except to correct facts; a changed mind gets a new number.
