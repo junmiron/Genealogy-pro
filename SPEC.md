@@ -343,13 +343,16 @@ TypeScript: `eslint` + `prettier`, strict `tsconfig`, functional components with
 **Risk-weighted coverage gates** (replacing v3's blanket 90%, which spent effort on plumbing while leaving risky code unspecified):
 
 ```
-normalization/*, evidence/policy.py, evidence/scoring.py   ≥ 95% branch
-gedcom/ (parse, serialize, repair)                         ≥ 95% branch
-storage/, capture/, packs/                                 ≥ 85% branch
-app/routes                                                 ≥ 75% branch
-providers/, ai/                                            ≥ 60% branch + mandatory contract tests
-web/src/views                                              component tests on evidence/provenance paths
+domain/*, normalization/*                                   ≥ 95% branch
+evidence/policy.py, evidence/scoring.py                     ≥ 95% branch
+gedcom/ (parse, serialize, repair)                          ≥ 95% branch
+storage/, capture/, packs/                                  ≥ 85% branch
+app/routes                                                  ≥ 75% branch
+providers/, ai/                                             ≥ 60% branch + mandatory contract tests
+web/src/views                                               component tests on evidence/provenance paths
 ```
+
+**Measured how**, because "branch" has already meant two different things in this project: the metric is coverage.py's `percent_branches_covered` (`coverage json` → `summary.percent_branches_covered_display`), never the blended `percent_covered`, which mixes statements with branches and always reads higher. Ratified at the M0 checkpoint (2026-10-25) along with adding `domain/*` to the top tier — under the strict metric three modules sat below a floor they had been reported as meeting, and every uncovered line was a guard no test had ever driven. Re-measure at each milestone checkpoint rather than trusting an earlier snapshot.
 
 Every bug fix starts with a failing test reproducing it. A test is never deleted, skipped or weakened to make CI green — that requires your explicit approval (see Boundaries).
 
