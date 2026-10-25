@@ -586,3 +586,42 @@ def test_place_entity_carries_the_jurisdiction_chain() -> None:
         place.chain, PlaceKey(label="Cambados", level="municipality"), year=1800
     ) is (TriState.YES)
     assert place.to_year is None
+
+
+# --------------------------------------------------------------------------- what cannot be asked
+
+
+def test_a_resolution_refuses_a_blank_label() -> None:
+    """A resolution that does not name the place it vouches for can be trusted but not reviewed."""
+    with pytest.raises(ValueError, match="label must not be empty"):
+        ResolvedPlace(label="   ", level="municipality")
+
+
+@pytest.mark.parametrize("label", [None, "", "   "])
+def test_a_place_key_needs_a_label_or_an_authority_id(label: str | None) -> None:
+    """Asking about nothing would match everything: an empty label folds to the same key as any
+    other empty label, so a blank key is a wildcard nobody intended to draw."""
+    with pytest.raises(ValueError, match="needs a label, a qid, or both"):
+        PlaceKey(label=label)
+
+
+def test_a_place_key_refuses_an_authority_id_that_is_not_canonical() -> None:
+    """`q41183` and `Q41183` are one place to a reader and two places in a join."""
+    with pytest.raises(ValueError, match="not a canonical qid"):
+        PlaceKey(label="Ribeira", authority_id="q41183")
+
+
+def test_join_key_refuses_a_row_without_an_id() -> None:
+    """Every such row would fall back to the same `local:` prefix and merge unrelated places."""
+    with pytest.raises(ValueError, match="non-empty id"):
+        join_key(_StoredPlace("   "))
+
+
+def test_a_parent_the_record_never_named_is_unknown_rather_than_absent() -> None:
+    """`parent_identity` is asked when a caller wonders whether an ancestor is the parent.
+
+    With nothing on either side to compare there is no answer, and `NO` would start a contradiction
+    report about a gap in the transcription. Silence stays `UNKNOWN` (SPEC §4).
+    """
+    assert PARISH_BEFORE_1936.parent_identity(authority_id=None, label=None) is TriState.UNKNOWN
+    assert PARISH_BEFORE_1936.parent_identity(None, "") is TriState.UNKNOWN

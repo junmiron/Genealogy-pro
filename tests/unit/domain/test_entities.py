@@ -9,10 +9,13 @@ from datetime import UTC, datetime
 
 import pytest
 
+from genealogy_pro.domain import enums as domain_enums
 from genealogy_pro.domain.entities import (
     Claim,
     Evidence,
+    Hypothesis,
     Person,
+    ResearchQuestion,
     Source,
 )
 from genealogy_pro.domain.enums import (
@@ -149,3 +152,90 @@ def test_claim_requires_a_subject_and_a_type() -> None:
 
 def test_living_is_tri_state_because_absence_of_evidence_is_not_evidence_of_death() -> None:
     assert {member.value for member in TriState} == {"yes", "no", "unknown"}
+
+
+def test_only_authoritative_tiers_can_establish_proof_on_their_own() -> None:
+    """SPEC §5: a user-contributed tree or an oral tradition never satisfies `PROVEN` alone.
+
+    The rule is stated per tier here so that adding a sixth tier forces the question -- is this
+    something a lineage can be proven from? -- instead of inheriting `True` silently.
+    """
+    assert [tier.can_alone_establish_proof for tier in SourceTier] == [
+        True,  # PRIMARY
+        True,  # SECONDARY
+        True,  # CONTEMPORARY_NARRATIVE
+        False,  # USER_GENERATED_TREE
+        False,  # ORAL_HISTORY
+    ]
+
+
+def test_a_band_table_with_a_hole_falls_through_loudly(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Unreachable while the table spans 0--100, which is exactly why it is tested.
+
+    Trim the bottom row and `from_score(37)` would return ``None`` into a field typed
+    ``ConfidenceBand``: a policy edit would become a silent data-quality bug rather than a crash at
+    the edit. The guard converts that into one loud sentence.
+    """
+    monkeypatch.setattr(domain_enums, "_BAND_LOWER_BOUNDS", ((95, ConfidenceBand.PROVEN),))
+
+    with pytest.raises(AssertionError, match="fell through the band table"):
+        ConfidenceBand.from_score(37)
+
+
+def test_a_naive_retrieval_time_is_refused() -> None:
+    """A timestamp without an offset means two machines will disagree about when it happened.
+
+    Retrieval time decides `event_proximity`, so an ambiguous one moves a score depending on whose
+    clock read it. Refusing at construction keeps the decision out of every later comparison.
+    """
+    with pytest.raises(ValueError, match="timezone-aware"):
+        Source(
+            id="SRC-018f3e2a-7c4d-7e9f-a0b1-c2d3e4f5a6b7",
+            provider_id="PRD-018f3e2a-7c4d-7e9f-a0b1-c2d3e4f5a6b7",
+            title="Baptism record",
+            citation="AHCA, libro 12, f.47v",
+            retrieved_at=datetime(2026, 10, 23, 12, 0),
+            tier=SourceTier.PRIMARY,
+        )
+
+
+@pytest.mark.parametrize("confidence", [-1, 101])
+def test_evidence_confidence_outside_zero_to_hundred_is_refused(confidence: int) -> None:
+    """Both ends, because a transcription pipeline that overflows in one direction will do it in the
+    other, and a stored 480 reads as certainty nobody claimed."""
+    with pytest.raises(ValueError, match="0-100"):
+        Evidence(
+            id="EVI-018f3e2a-7c4d-7e9f-a0b1-c2d3e4f5a6b7",
+            source_id="SRC-018f3e2a-7c4d-7e9f-a0b1-c2d3e4f5a6b7",
+            evidence_type=EvidenceType.BIRTH_DATE,
+            extracted_text="born 12 March 1884",
+            created_at=NOW,
+            confidence=confidence,
+        )
+
+
+def test_evidence_confidence_may_be_left_unasserted() -> None:
+    """Nothing stated is not the same claim as zero confidence, so `None` has to stay available."""
+    evidence = Evidence(
+        id="EVI-018f3e2a-7c4d-7e9f-a0b1-c2d3e4f5a6b7",
+        source_id="SRC-018f3e2a-7c4d-7e9f-a0b1-c2d3e4f5a6b7",
+        evidence_type=EvidenceType.BIRTH_DATE,
+        extracted_text="born 12 March 1884",
+        created_at=NOW,
+    )
+
+    assert evidence.confidence is None
+
+
+def test_a_hypothesis_has_to_say_something() -> None:
+    """Competing explanations are kept forever (SPEC §4); a blank one says nothing.
+
+    Retaining alternatives is only useful if a reviewer can still read what each one claimed.
+    """
+    with pytest.raises(ValueError, match="statement"):
+        Hypothesis(id="HYP-018f3e2a-7c4d-7e9f-a0b1-c2d3e4f5a6b7", statement="   ")
+
+
+def test_a_research_question_has_to_ask_something() -> None:
+    with pytest.raises(ValueError, match="question"):
+        ResearchQuestion(id="RQV-018f3e2a-7c4d-7e9f-a0b1-c2d3e4f5a6b7", question="")
