@@ -43,6 +43,7 @@ from genealogy_pro.domain.enums import (
 )
 from genealogy_pro.domain.graph import MAX_TRAVERSAL_DEPTH, GraphStore, LineageEdge
 from genealogy_pro.domain.ids import IdPrefix, new_id
+from genealogy_pro.domain.scoring import ComponentScores
 from genealogy_pro.storage.engine import connect
 from genealogy_pro.storage.graph_store_sqlite import SqliteGraphStore
 from genealogy_pro.storage.migrator import init_database
@@ -736,7 +737,9 @@ def test_score_and_band_come_back_with_the_conclusion(
         reason="fixture",
     )
 
-    ClaimRepository(db).set_score(claim_id, 88, policy_version=1)
+    ClaimRepository(db).set_score(
+        claim_id, ComponentScores.without_explanation(total=88, policy_version=1)
+    )
 
     explanation = store.explain_claim(claim_id)
 

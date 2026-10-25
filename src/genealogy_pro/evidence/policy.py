@@ -66,6 +66,16 @@ _TIER_SCORES: Final[Mapping[SourceTier, float]] = MappingProxyType(
     }
 )
 
+#: GEDCOM 5.5.1 `QUALITY_OF_DATA` (QUAY) as a fraction, for the citation-level assertion that SPEC
+#: §5 says outranks a source's tier. QUAY 3 ("direct evidence") and 2 ("indirect") line up with T1
+#: and T2, so an explicit assertion agrees with the tier scale where both are stated. QUAY 1 is
+#: "weak data": below a contemporary narrative, but not nothing. QUAY 0 is "data of dubious
+#: quality", which adds nothing to `source_quality` while still counting as one witness toward
+#: corroboration and breadth -- a worthless statement is still a statement someone made.
+_ASSERTED_QUALITY_SCORES: Final[Mapping[int, float]] = MappingProxyType(
+    {3: 1.00, 2: 0.80, 1: 0.40, 0: 0.00}
+)
+
 #: SPEC §5 `corroboration`, as a step function of how many pieces of evidence support a claim. Four
 #: or more all score the same: beyond that, extra copies of the same story corroborate nothing.
 _CORROBORATION_STEPS: Final[Mapping[int, float]] = MappingProxyType({1: 0.20, 2: 0.60, 3: 0.85})
@@ -182,6 +192,25 @@ class ConfidencePolicy:
             raise PolicyError(
                 f"the policy holds no source_quality score for {tier.name}; it covers {covered}. "
                 "A new tier is a change to SPEC §5, not a one-line addition here."
+            ) from exc
+
+    def asserted_quality_score(self, quality: int) -> float:
+        """What an asserted `QUALITY_OF_DATA` is worth toward `source_quality`.
+
+        SPEC §5 makes the assertion govern where one was made and leaves the tier in force where
+        none was -- so this answers only the first case. `None` never reaches here: it means
+        "nothing was stated", which is not the same claim as an asserted 0 (SPEC §5).
+
+        Raises:
+            PolicyError: outside GEDCOM's 0-3. Clamping a typo into a confidence level would let a
+                stray digit move a conclusion.
+        """
+        try:
+            return _ASSERTED_QUALITY_SCORES[quality]
+        except KeyError as exc:
+            raise PolicyError(
+                f"QUALITY_OF_DATA must be 0-3 (GEDCOM 5.5.1), got {quality}; refused rather than "
+                "clamped, because a clamped typo becomes a confidence level"
             ) from exc
 
     def corroboration_value(self, evidence_count: int) -> float:

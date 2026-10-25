@@ -57,6 +57,7 @@ from genealogy_pro.domain.enums import (
     SourceTier,
     TriState,
 )
+from genealogy_pro.domain.scoring import ComponentScores
 from genealogy_pro.storage import provenance_log
 from genealogy_pro.storage.codec import (
     from_db_datetime,
@@ -701,6 +702,17 @@ class EvidenceRepository(_Writer):
 # ------------------------------------------------------------------ claim
 
 
+#: Re-scoring replaces an explanation rather than stacking a second beside it: the primary key is
+#: (claim_id, component), so an INSERT alone would fail the next time the claim is scored.
+_COMPONENT_UPSERT_SQL: Final[str] = (
+    "INSERT INTO claim_score_component (claim_id, component, value, weight, policy_version)"
+    " VALUES (?, ?, ?, ?, ?)"
+    " ON CONFLICT (claim_id, component) DO UPDATE SET"
+    " value = excluded.value, weight = excluded.weight,"
+    " policy_version = excluded.policy_version"
+)
+
+
 class ClaimRepository(_Writer):
     """Conclusions: born from evidence, scored by policy, proven only when SPEC §5 allows it."""
 
@@ -856,37 +868,69 @@ class ClaimRepository(_Writer):
     def set_score(
         self,
         claim_id: str,
-        score: int,
+        score: ComponentScores,
         *,
-        policy_version: int,
         reason: str = "",
         at: datetime | None = None,
     ) -> ProvenanceEvent:
-        """Store a computed score together with the band its policy implies.
+        """Store a computed score and the explanation that produced it, or neither.
 
-        The band is derived here through :meth:`ConfidenceBand.from_score` rather than accepted from
-        the caller: stored band disagreeing with stored score is exactly the v3 defect where one
-        conclusion could be proven and not-proven at the same time.
+        The band comes from :attr:`ComponentScores.band`, which derives it from the total. Storage
+        never takes a band as an argument: a stored band disagreeing with its score is the v3 defect
+        where one conclusion was proven and not-proven at the same time.
+
+        The explanation arrives inside `score` -- component, value and the weight actually applied,
+        because weights are pack-overridable and a bare `policy_version` would not say what 20 meant
+        in whichever pack scored this claim. What is *not* re-checked here is that the words name
+        real components, that each appears once, and that the parts add up to the total: those are
+        construction-time invariants on :class:`ComponentScores`, so any score that exists already
+        holds them. Checking twice would put one rule in two places.
+
+        Everything is written in one transaction (ADR-003). A score whose components failed halfway
+        would be explained by a mixture of two scorings -- the same class of bug as a band that
+        disagrees with its score, just harder to notice.
+
+        Raises:
+            RecordNotFoundError: no such claim, live or retired. A total outside 0-100 never gets
+                here: :class:`ComponentScores` refuses it on construction, against the very band
+                table this method reads.
         """
         self._require("claim", claim_id, why="nothing can be scored that is not there")
-        band = ConfidenceBand.from_score(score)  # range-checked against SPEC §5's table
+        band = score.band
+        rows = tuple(
+            (claim_id, item.component.value, item.value, item.weight, score.policy_version)
+            for item in score.components
+        )
 
         _, stamp = _clock(at)
+        statements: list[tuple[str, tuple[object, ...]]] = [
+            (
+                "UPDATE claim SET score = ?, band = ?, policy_version = ?, updated_at = ?"
+                " WHERE id = ? AND tombstoned_at IS NULL",
+                (score.total, band.value, score.policy_version, stamp, claim_id),
+            )
+        ]
+        statements.extend((_COMPONENT_UPSERT_SQL, row) for row in rows)
+
+        after: dict[str, object] = {
+            "score": score.total,
+            "band": band.value,
+            "policy_version": score.policy_version,
+        }
+        if rows:
+            # The values go into the audit entry too, so an explanation can be rebuilt from the log
+            # alone -- which is what a provenance inspector reads once a claim has been re-scored.
+            after["components"] = {str(row[1]): row[2] for row in rows}
+
         return self._apply(
             provenance_log.Mutation(
                 entity_id=claim_id,
                 action=ProvenanceAction.UPDATED,
                 actor_kind=self.actor,
-                after={"score": score, "band": band.value, "policy_version": policy_version},
-                reason=reason or f"scored {score} under policy v{policy_version}",
+                after=after,
+                reason=reason or f"scored {score.total} under policy v{score.policy_version}",
             ),
-            (
-                (
-                    "UPDATE claim SET score = ?, band = ?, policy_version = ?, updated_at = ?"
-                    " WHERE id = ? AND tombstoned_at IS NULL",
-                    (score, band.value, policy_version, stamp, claim_id),
-                ),
-            ),
+            tuple(statements),
             at=at,
         )
 

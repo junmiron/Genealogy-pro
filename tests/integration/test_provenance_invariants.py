@@ -34,6 +34,7 @@ from genealogy_pro.domain.enums import (
     TriState,
 )
 from genealogy_pro.domain.ids import IdPrefix, new_id
+from genealogy_pro.domain.scoring import ComponentScores
 from genealogy_pro.storage import provenance_log
 from genealogy_pro.storage.engine import connect
 from genealogy_pro.storage.migrator import init_database
@@ -378,7 +379,7 @@ def test_a_highly_likely_score_is_not_proven(db: sqlite3.Connection) -> None:
     """SPEC §5 raised the bar from 85 to 95; a claim at 90 must not slip through."""
     claim_id, _ = one_supported_claim(db)
     repo = ClaimRepository(db)
-    repo.set_score(claim_id, 97 - 7, policy_version=1)
+    repo.set_score(claim_id, ComponentScores.without_explanation(total=97 - 7, policy_version=1))
 
     with pytest.raises(ProofGateNotMetError, match="band is highly_likely"):
         repo.change_status(claim_id, ClaimStatus.PROVEN, reason="nearly there")
@@ -387,7 +388,7 @@ def test_a_highly_likely_score_is_not_proven(db: sqlite3.Connection) -> None:
 def test_one_source_cannot_prove_anything(db: sqlite3.Connection) -> None:
     claim_id, _ = one_supported_claim(db)
     repo = ClaimRepository(db)
-    repo.set_score(claim_id, 97, policy_version=1)
+    repo.set_score(claim_id, ComponentScores.without_explanation(total=97, policy_version=1))
 
     with pytest.raises(ProofGateNotMetError) as excinfo:
         repo.change_status(claim_id, ClaimStatus.PROVEN, reason="one good document")
@@ -404,7 +405,7 @@ def test_two_copies_of_one_register_page_do_not_prove_anything(db: sqlite3.Conne
     assert check_before_scoring.source_count == 2  # what a naive count would have accepted
     assert check_before_scoring.independent_source_count == 1
 
-    repo.set_score(claim_id, 99, policy_version=1)
+    repo.set_score(claim_id, ComponentScores.without_explanation(total=99, policy_version=1))
     with pytest.raises(ProofGateNotMetError, match="independent original"):
         repo.change_status(claim_id, ClaimStatus.PROVEN, reason="two websites agree")
 
@@ -420,7 +421,7 @@ def test_two_genuinely_different_records_can_be_proven(db: sqlite3.Connection) -
     )
     repo = ClaimRepository(db)
     repo.create(claim, [parish, civil])
-    repo.set_score(claim.id, 97, policy_version=1)
+    repo.set_score(claim.id, ComponentScores.without_explanation(total=97, policy_version=1))
 
     event = repo.change_status(
         claim.id, ClaimStatus.PROVEN, reason="parish and civil records agree"
@@ -438,7 +439,7 @@ def test_an_unresolved_conflict_blocks_proof_even_at_99(db: sqlite3.Connection) 
     claim_id, _ = one_supported_claim(db)
     add_contradiction(db, claim_id)
     repo = ClaimRepository(db)
-    repo.set_score(claim_id, 99, policy_version=1)
+    repo.set_score(claim_id, ComponentScores.without_explanation(total=99, policy_version=1))
 
     with pytest.raises(ProofGateNotMetError, match="unresolved conflict"):
         repo.change_status(claim_id, ClaimStatus.PROVEN, reason="mostly agree")
@@ -509,7 +510,8 @@ def test_the_band_is_derived_from_the_score_never_supplied(db: sqlite3.Connectio
     """Stored band disagreeing with stored score is the v3 defect this design removes."""
     claim_id, _ = one_supported_claim(db)
 
-    ClaimRepository(db).set_score(claim_id, 97, policy_version=1)
+    proven = ComponentScores.without_explanation(total=97, policy_version=1)
+    ClaimRepository(db).set_score(claim_id, proven)
 
     stored = db.execute("SELECT score, band, policy_version FROM claim WHERE id = ?", (claim_id,))
     row = stored.fetchone()
@@ -517,15 +519,28 @@ def test_the_band_is_derived_from_the_score_never_supplied(db: sqlite3.Connectio
 
 
 def test_a_score_outside_the_policy_range_is_refused(db: sqlite3.Connection) -> None:
+    """An impossible number is refused on the way in and leaves the claim unscored.
+
+    The refusal happens while building the score, not inside the repository -- which is the point:
+    the range lives in one table (SPEC §5's bands) and nothing has to remember to consult it.
+    """
     claim_id, _ = one_supported_claim(db)
 
     with pytest.raises(ValueError, match="0-100"):
-        ClaimRepository(db).set_score(claim_id, 140, policy_version=1)
+        ClaimRepository(db).set_score(
+            claim_id, ComponentScores.without_explanation(total=140, policy_version=1)
+        )
+
+    row = db.execute("SELECT score, band FROM claim WHERE id = ?", (claim_id,)).fetchone()
+    assert (row["score"], row["band"]) == (None, None)
 
 
 def test_scoring_an_absent_claim_is_refused(db: sqlite3.Connection) -> None:
+    absent = new_id(IdPrefix.CLAIM)
+    score = ComponentScores.without_explanation(total=97, policy_version=1)
+
     with pytest.raises(RecordNotFoundError):
-        ClaimRepository(db).set_score(new_id(IdPrefix.CLAIM), 97, policy_version=1)
+        ClaimRepository(db).set_score(absent, score)
 
 
 # ------------------------------------------------------------------ tombstones, never deletes
@@ -1005,7 +1020,7 @@ def test_a_seeded_corpus_holds_no_prohibited_state(db: sqlite3.Connection) -> No
 
     proven = Claim(id=new_id(IdPrefix.CLAIM), claim_type=ClaimType.BIRTH, subject_person_id=xoan.id)
     claim_repo.create(proven, [parish_extract.id, civil_extract.id])
-    claim_repo.set_score(proven.id, 96, policy_version=1)
+    claim_repo.set_score(proven.id, ComponentScores.without_explanation(total=96, policy_version=1))
     claim_repo.change_status(proven.id, ClaimStatus.PROVEN, reason="parish and civil agree")
 
     hypothesis = Claim(
@@ -1045,7 +1060,9 @@ def test_a_seeded_corpus_holds_no_prohibited_state(db: sqlite3.Connection) -> No
 def test_no_confidence_band_is_stored_that_disagrees_with_its_score(db: sqlite3.Connection) -> None:
     """The v3 defect, expressed as a corpus-wide check."""
     claim_id, _ = one_supported_claim(db)
-    ClaimRepository(db).set_score(claim_id, 72, policy_version=1)
+    ClaimRepository(db).set_score(
+        claim_id, ComponentScores.without_explanation(total=72, policy_version=1)
+    )
 
     rows = db.execute("SELECT score, band FROM claim WHERE band IS NOT NULL").fetchall()
     assert [str(row["band"]) for row in rows] == [ConfidenceBand.PROBABLE.value]

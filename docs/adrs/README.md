@@ -15,6 +15,7 @@ choice was made and what it costs*.
 | [ADR-005](ADR-005-search-as-derived-data-with-one-health-operation.md) | Search is derived data with one health operation | Accepted | External-content FTS5, user text treated as data never syntax, and no check that cannot fail. |
 | [ADR-006](ADR-006-deterministic-jsonl-backups-empty-target-only.md) | Byte-deterministic JSONL archives; empty-target restore only | Accepted | Two backups of unchanged data are byte-identical; integrity is demanded at restore, never withheld from backup. |
 | [ADR-007](ADR-007-record-date-on-the-source.md) | Store when a document was created or published (`source.created_or_published`) | Accepted | Without it `event_proximity` is always "unknown", capping every score at 94 — so `PROVEN` (95) was unreachable in every database. Never derived from retrieval time, never backfilled. |
+| [ADR-008](ADR-008-score-carries-its-explanation.md) | A score carries its explanation and cannot be built inconsistent with it | Accepted | `domain/scoring.py` validates on construction: five components once each, parts summing to the total (half-up), band derived. Storage persists without re-checking. |
 
 ## When an ADR is required
 
