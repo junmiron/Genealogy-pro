@@ -207,7 +207,55 @@ Legend: `[ ]` open · `[x]` done · ⚠ high risk — do early
   - **Why the existing table cannot carry this without a migration.** `contradiction` (0001) holds `subject_kind`, `subject_id`, `field_name`, `explanation`, `resolved_at`. Three things SPEC §5 needs are absent: **severity** (major scores consistency 0.0, minor 0.4 — indistinguishable today), **both alternatives as data** (§4 "Both sides persist"; a prose `explanation` cannot be compared, ranked or re-scored), and a **resolution outcome** (`resolved_at` alone cannot express §5's "conflict resolved in this claim's favour" → 0.7 versus simply abandoned). So the fix is schema, which SPEC §12 puts behind asking first — proposed as migration `0005_contradiction_severity.sql`, one change rather than two so the table is only re-validated once.
   - **Verified before proposing** (SQLite 3.39): `ALTER TABLE … ADD COLUMN` with a `CHECK` works on a STRICT table, the CHECK is enforced on subsequent writes, and existing rows take the declared default — so `severity NOT NULL DEFAULT 'major'` is safe here precisely because zero contradiction rows exist today; nothing is reinterpreted, and defaulting to *major* fails closed if any row ever appears.
   - **Open policy question, also §12 ask-first:** SPEC §5 names "unresolved major" and "unresolved minor" but never defines the boundary, so classifying a conflict is currently a judgement with no rule behind it. Needs numbers in `evidence/policy.py`, not an ad-hoc branch in detection code.
-- [ ] **Task 1.4** `evidence/projection.py` — derived tree from claims; competing parents rendered as `unresolved_conflict`, never silently resolved. *Accept: determinism under claim-order permutation.*
+- [x] **Task 1.4** `evidence/projection.py` — derived tree from claims; competing parents rendered as `unresolved_conflict`, never silently resolved. *Accept: determinism under claim-order permutation.*
+  - **Done 2026-10-25.** `project_parent_sets(edges, *, slots=None, min_band=HIGHLY_LIKELY)` is a pure
+    function over the rows a `GraphStore` walk returned — no SQL, no clock, no locale formatting — so the tree
+    rebuilds identically from stored claims. Acceptance met as a **property**, not an example: Hypothesis draws
+    up to six claim rows over two children and four candidates, then a permutation of them, and both projections
+    must be equal (`tests/unit/evidence/test_projection.py`). That one test pins the two ways order leaks in —
+    a first-wins merge and a note built in arrival order — which no single hand-written case would catch.
+  - **SPEC §4's sentence does not mean what it literally says, and that is recorded rather than smoothed over**
+    ([ADR-011](../docs/adrs/ADR-011-competing-parents-detected-by-recorded-position.md)). "Two *different*
+    parents both `PROVEN` for the same child" describes every child with a mother and a father, so taken
+    literally it flags every complete family — and a badge on every family is a badge nobody reads. A conflict
+    is therefore **two or more candidates in one recorded position** (`domain.enums.ParentSlot`: father,
+    mother, unknown), plus **more than two distinct parents for one child** whatever their sexes, because that
+    is the most a person can have. `claim_role.role` says `parent`, never `mother`/`father` (Task 0.8 kept it
+    free TEXT so new roles cost no migration), which is why position had to come from somewhere else.
+  - **Unplaced candidates are neither grouped nor rivalled.** Two parents of unrecorded sex stay visible and
+    unflagged with the ambiguity named in `ProjectedParentSet.caveat`: guessing "mother and father" would be
+    wrong for rivals, guessing "rivals" would flag most parish families in this corpus. Inferring position from
+    a surname or given name was rejected outright — inventing facts inside the structure whose job is to show
+    alternatives (§12).
+  - **Three silent-failure doors closed on purpose.** Parents order by person id, never by score (a ranking is
+    a choice made with typography); a pair whose claims were never scored cannot draw an edge even at the
+    lowest floor — unknown strength has not failed the floor, it has never met it (§5 fail-closed); and links
+    below §4's floor come back as `UnshownLink` rows with score, band and claim ids rather than being omitted,
+    because M1's headline is a coverage-gap report and an absence cannot be listed or fixed.
+  - **The default floor is §4's own words read off §5's table** (`ConfidenceBand.lower_bound`), so this module
+    contains no threshold; lowering it for a person page that shows weak links is a display choice. A rejected
+    conclusion draws nothing however high it scored, and its claims stay out of `claim_ids`; a child whose every
+    link was rejected appears nowhere — "nothing stands" is not the same answer as "no parents", and only the
+    claim list can tell them apart (Task 1.14).
+  - **Deliberately *not* built:** no `sex → ParentSlot` mapping helper. Deciding that `F`, `Female`, `femelle`
+    and `muller` mean one thing is record vocabulary, which SPEC §7 puts in packs (Task 1.8); an Iberian-only
+    guess inside `domain/` would be the same mistake as inferring sex from a name. Consequence stated plainly:
+    nothing writes slots until Tasks 1.5 and 1.7, so real conflicts are **under**-reported today — safe,
+    but not the feature working end to end.
+  - **Open question for the user (D-3, §12 ask-first):** whether ADR-011's reading of §4 is accepted, or slots
+    should be stored on `claim_role` (`mother`/`father`) at import time instead — the latter makes position a
+    recorded fact rather than a derived one, at the cost of asserting a slot the record may not have stated.
+  - **Evidence:** gates green — **1206 tests, zero skips**, ruff format + `ruff check src tests` clean (70
+    files), mypy strict clean over 33 modules, no new suppression (still exactly one `# noqa` in `src/`,
+    pre-existing). Coverage as `percent_branches_covered`: `evidence/projection.py` **100%** statement and
+    branch; tier 1 (`domain/* + normalization/*`) **98.3%** pure branch (521/530 arcs) with no module under the
+    floor — `normalization/names.py` still lowest at 95.28%, the standing M0 watch item. New: 29 tests.
+  - Found while building: **the scratchpad rewrapper bit again, and only a copy saved the repo.** A line-length
+    pass written to reflow docstrings desynchronised its triple-quote state on `enums.py` and produced
+    `@classmethod def from_score(cls, score: int) -> Self:` — code folded into prose, several files in one run.
+    It was run against copies first, so nothing reached the tree; the fix was a script of **explicit** old/new
+    block pairs that asserts each block matches exactly once and refuses to write anything if any line still
+    exceeds 100. Automatic reflow of docstrings is not safe in this codebase — hand-wrap or use exact pairs.
 - [ ] ⚠ **Task 1.5** `gedcom/tokenizer.py` + `parse/` — 5.5.1 tokenizer preserving unknown vendor tags verbatim; repair report; `gpro gedcom inspect`. **Unblocked 2026-10-23** — real export analysed, build against [docs/myheritage-export-profile.md](../docs/myheritage-export-profile.md).
   - Accept (from the observed profile): all 17 vendor tags survive verbatim; `_UID` recorded as `external_ref` so re-import updates instead of duplicating; `_MARNM` → alternate surname + name-variant edge; `OBJE > FILE` https URLs become URL-carrying `MediaObject`; `QUAY` read when present, never inferred; inline `SOUR <text>` becomes a real `Source`; BOM stripped, CRLF preserved; `FILE` scoped to `OBJE` (`HEAD > FILE` is the export banner).
   - Also: **coverage-gap report** — the sample has 31/35 unsourced individuals and zero notes, so import must emit a ranked gap list (no source / no date / no place, cheapest next step per gap).

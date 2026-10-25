@@ -204,6 +204,26 @@ class LineageRole(StrEnum):
     PARENT = "parent"
 
 
+class ParentSlot(StrEnum):
+    """Which parent position a candidate occupies -- what separates two candidates from a family.
+
+    :class:`LineageRole` deliberately says `parent`, not `mother`/`father`: the role edge
+    records what a claim asserts, and most records assert only parenthood. But SPEC §4's "two
+    *different* parents both proven" is about candidates competing for **one position**, and nothing
+    else distinguishes positions -- an ordinary child with a recorded mother and father would
+    otherwise read as a conflict on every screen.
+
+    So the slot is a property of what was *recorded*, not of the claim, and mapping sex onto it
+    belongs to whoever read the record. Absent sex stays :attr:`UNKNOWN` rather than being inferred:
+    inferring it from a surname or given name would put an invention into the one structure that has
+    to show alternatives (SPEC §12).
+    """
+
+    FATHER = "father"
+    MOTHER = "mother"
+    UNKNOWN = "unknown"
+
+
 class EventType(StrEnum):
     """Life events, spelled as GEDCOM spells them."""
 
