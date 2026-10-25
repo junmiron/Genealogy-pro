@@ -35,6 +35,7 @@ from genealogy_pro.domain.enums import (
     EvidenceType,
     ProvenanceAction,
     ProviderKind,
+    ScoreComponent,
     SourceTier,
     TriState,
 )
@@ -74,6 +75,7 @@ __all__ = [
     "ProviderKind",
     "ResearchQuestion",
     "ResearchTask",
+    "ScoreComponent",
     "Source",
     "SourceTier",
     "TranscriptSegment",

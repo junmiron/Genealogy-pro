@@ -26,6 +26,7 @@ from genealogy_pro.domain.enums import (
     EventType,
     EvidenceType,
     ProviderKind,
+    ScoreComponent,
     SourceTier,
     TriState,
 )
@@ -59,6 +60,40 @@ def test_band_boundaries_match_the_spec(score: int, expected: ConfidenceBand) ->
 def test_scores_outside_zero_to_hundred_are_refused(score: int) -> None:
     with pytest.raises(ValueError, match="0-100"):
         ConfidenceBand.from_score(score)
+
+
+@pytest.mark.parametrize(
+    ("band", "lower_bound"),
+    [
+        (ConfidenceBand.PROVEN, 95),
+        (ConfidenceBand.HIGHLY_LIKELY, 85),
+        (ConfidenceBand.PROBABLE, 70),
+        (ConfidenceBand.POSSIBLE, 50),
+        (ConfidenceBand.SPECULATIVE, 0),
+    ],
+)
+def test_each_band_can_be_asked_for_its_own_lower_bound(
+    band: ConfidenceBand, lower_bound: int
+) -> None:
+    """`evidence/policy.py` has to express "score >= 95" without writing 95 down. Reading the floor
+    back off this table is what keeps SPEC §5's single copy of the number single."""
+    assert band.lower_bound == lower_bound
+
+
+@pytest.mark.parametrize("band", list(ConfidenceBand))
+def test_a_lower_bound_always_derives_the_band_it_came_from(band: ConfidenceBand) -> None:
+    """Catches a boundary typo in either direction: if `proven` said 94 while the table said 95,
+    the gate and the band would disagree by one point and no test elsewhere would notice."""
+    assert ConfidenceBand.from_score(band.lower_bound) is band
+
+
+def test_the_band_table_covers_every_band_exactly_once() -> None:
+    """`lower_bound` reads this table, so a sixth band added without a row would raise ``KeyError``
+    at the worst possible moment -- while explaining somebody's conclusion."""
+    rows = [band for _, band in domain_enums._BAND_LOWER_BOUNDS]
+
+    assert len(rows) == len(ConfidenceBand)
+    assert set(rows) == set(ConfidenceBand)
 
 
 # --- vocabularies must match the specification, no more and no less -------------
@@ -98,6 +133,18 @@ def test_provider_kind_distinguishes_records_from_trees() -> None:
     assert ProviderKind.TREES.produces_conclusions is False
     assert ProviderKind.RECORDS.produces_conclusions is True
     assert ProviderKind.MANUAL.produces_conclusions is True
+
+
+def test_score_components_are_the_five_named_in_spec_5() -> None:
+    """These strings are stored in `claim_score_component.component` and the confidence policy is
+    keyed by them, so a rename here is a data migration -- not a refactor."""
+    assert [component.value for component in ScoreComponent] == [
+        "source_quality",
+        "independence",
+        "corroboration",
+        "consistency",
+        "event_proximity",
+    ]
 
 
 def test_date_comparison_is_three_valued() -> None:

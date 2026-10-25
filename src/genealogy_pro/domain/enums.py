@@ -40,6 +40,17 @@ class ConfidenceBand(StrEnum):
                 return band
         raise AssertionError(f"unreachable: score {score} fell through the band table")
 
+    @property
+    def lower_bound(self) -> int:
+        """The smallest score still inside this band.
+
+        `evidence/policy.py` has to express "at least proven" without writing 95 down a second time,
+        and the boundary is already declared below. Reading it back off that table keeps SPEC §5's
+        single copy of the number single; restating it in policy would create a second boundary free
+        to drift.
+        """
+        return _LOWER_BOUND_BY_BAND[self]
+
 
 #: Band boundaries ARE SPEC.md §5, declared once. `evidence/policy.py` consumes them; it must not
 #: redefine them. Ordered highest first so `from_score` can scan and stop at the first match.
@@ -51,6 +62,13 @@ _BAND_LOWER_BOUNDS: tuple[tuple[int, ConfidenceBand], ...] = (
     (0, ConfidenceBand.SPECULATIVE),
 )
 
+#: Inverse view of the table above -- derived rather than declared a second time, so the two cannot
+#: disagree about where a band starts. `test_the_band_table_covers_every_band_exactly_once` is what
+#: guarantees a lookup here can never miss.
+_LOWER_BOUND_BY_BAND: Final[dict[ConfidenceBand, int]] = {
+    band: lower_bound for lower_bound, band in _BAND_LOWER_BOUNDS
+}
+
 
 class ClaimStatus(StrEnum):
     """Adjudication lifecycle. Gradation is :class:`ConfidenceBand`, not this enum."""
@@ -58,6 +76,22 @@ class ClaimStatus(StrEnum):
     HYPOTHESIS = "HYPOTHESIS"
     PROVEN = "PROVEN"
     REJECTED = "REJECTED"
+
+
+class ScoreComponent(StrEnum):
+    """The five parts a confidence score is built from (SPEC §5), in weight order.
+
+    These words are stored one row per component in `claim_score_component.component`, so they are
+    vocabulary and not code: renaming a member changes what rows written years ago mean. The numbers
+    attached to them live in `evidence/policy.py`; naming the axes here is what lets storage read a
+    component back without importing the evidence engine (CAPABILITY-MAP forbids that edge).
+    """
+
+    SOURCE_QUALITY = "source_quality"
+    INDEPENDENCE = "independence"
+    CORROBORATION = "corroboration"
+    CONSISTENCY = "consistency"
+    EVENT_PROXIMITY = "event_proximity"
 
 
 class SourceTier(IntEnum):

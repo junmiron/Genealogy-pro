@@ -172,10 +172,15 @@ class Corpus:
         )
 
     def score_components(self, claim_id: str) -> None:
-        """Persisted explanation rows: REAL columns, which STRICT tables police by type."""
+        """Persisted explanation rows: REAL columns, which STRICT tables police by type.
+
+        `component` is one of the five words in `domain.enums.ScoreComponent`, because that is how a
+        restored archive has to stay readable -- an invented word would survive the byte round-trip
+        and only fail later, when something tries to explain the score.
+        """
         self.conn.execute(
             "INSERT INTO claim_score_component (claim_id, component, value, weight, policy_version)"
-            " VALUES (?, 'evidence_count', 0.75, 40.0, 1)",
+            " VALUES (?, 'source_quality', 0.75, 30.0, 1)",
             (claim_id,),
         )
 
