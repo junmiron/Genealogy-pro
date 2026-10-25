@@ -118,8 +118,46 @@ Legend: `[ ]` open · `[x]` done · ⚠ high risk — do early
   - **Persistence:** `set_score(claim_id, score, *, reason="", at=None)` writes the claim row and upserts one `claim_score_component` row per component in a single transaction (ADR-003), so re-scoring replaces the previous explanation instead of appending a second one. The audit payload carries the policy version and every component value, which is what lets "why was this 86 *then*" be answered after the numbers move.
   - **Evidence:** **1081 tests, zero skips** (no skip marker exists anywhere under `tests/`; verified by grep as well as an all-dots run). ruff format clean across 63 files, `ruff check` "All checks passed!", mypy strict clean over 30 modules. No new suppression: still exactly one `# noqa` in `src/` (`domain/ids.py:69`, pre-existing) and zero `type: ignore`. Coverage as `percent_branches_covered`: `domain/scoring.py` **100%** (12 branches), `evidence/scoring.py` **100%** (20), `evidence/policy.py` **100%** (24); every other `domain/*` 100% except pre-existing `dates.py` 98.9%. Against §11's two separate lines rather than a blend: tier 1 (`domain/*, normalization/*`) measures **98.26%** branch (507/516 arcs) with no module under the floor — `normalization/names.py` still lowest at 95.28%, the M0 watch item — and tier 2 (`evidence/policy.py`, `evidence/scoring.py`) is 100%. Recorded because a blended figure invites re-quoting: `domain/* + evidence/*` happens to be 99.61%, but that pairing is not what §11 gates, and quoting it as "the core" would hide the one module sitting on the edge. New suites: 25 (`tests/unit/domain/test_scoring.py`) + 33 (`tests/unit/evidence/test_scoring.py`) + 6 (`tests/integration/test_score_persistence.py`).
   - **Found while testing — an assertion that would have passed on the wrong row:** the audit test read `provenance_log … ORDER BY seq`, which returned the fixture's *create* entry rather than the score update, so it was happily checking the wrong payload. Now `ORDER BY seq DESC LIMIT 1` with a comment saying why. Worth writing down because a green suite is not evidence that a query selects what its name claims.
-- [ ] **Task 1.3** `evidence/validation.py` + `contradictions.py` — claim validation rules, conflict detection/storage, resolution recommendations preserving alternatives.
-  - **Detection and storage landed 2026-10-25; `validation.py` is what remains.** Migration `0005_contradiction_severity.sql` (user-approved) plus `ContradictionRepository`
+- [x] **Task 1.3** `evidence/validation.py` + `contradictions.py` — claim validation rules, conflict detection/storage, resolution recommendations preserving alternatives.
+  - **Done 2026-10-25, in two slices: detection and storage first, then the rules.** `validation.py` closes two
+    SPEC §5 sentences that existed as text and as tested properties but were read by nothing. The tree rule
+    ("T4/T5 alone can never satisfy `PROVEN`") had `SourceTier.can_alone_establish_proof` unit-tested since
+    Task 0.2 with no production reader — an all-tree claim caps at **78** under the ratified weights, so no
+    outcome ever looked wrong, which is exactly how an unenforced rule survives review. Now surfaced by
+    `tree_source_promotion()`. Recorded as [ADR-010](../docs/adrs/ADR-010-findings-additive-and-advice-is-not-adjudication.md).
+  - **Findings are additive to the gate, and divide labour with gaps at *present* versus *absent*.**
+    `ComponentScores.gaps` says what an evidence set lacks (soft, costs points — scoring already lists undated
+    and untyped records, so validation does not duplicate them); a `Finding` says a SPEC rule is broken by what
+    **is** there. Nothing in this module recomputes whether a claim is proven: `proof_check()` stays the
+    write-time authority (ADR-004). Findings are derived on demand and never persisted, so renaming a code
+    costs no migration and cannot contradict a row written under an older name.
+  - **Recommendations rank with scoring's own yardstick.** `_record_value` became public
+    `record_strength(record, policy=DEFAULT_POLICY)` instead of validation writing its own tier ranking: advice
+    computed on a second scale could prefer the side `source_quality` then ranks lower. The cost of inheriting
+    §5 rather than restating it is that inheritance is invisible, so both halves are pinned by tests (a T3 cited
+    at QUAY 3 outranks a T2; typing "3" into a web-tree citation does not make it primary), plus one property
+    named for what it protects — *emphasis is not evidence*: re-weighting `source_quality` down cannot flip a
+    recommendation, because which document is stronger must not depend on how much a pack cares about the answer.
+  - **It decides nothing, in two senses.** Ties and missing documents answer `preferred_side=None` with a
+    rationale naming what would settle it — no recency, provider-count or completeness tiebreak, each of which
+    is an unratified threshold smuggled in through a helpful default, and for competing parentage would resolve
+    silently what ADR-002 says must coexist. And the return type is deliberately not `ContradictionResolution`,
+    so handing advice to `resolve()` is a mistake a reader can see; the test proves the refusal comes from the
+    adjudication type rather than from duck-typing a field.
+  - **Deliberately *not* done — both are §12 ask-first and went to the user instead of into this commit.**
+    **D-1**: what a conflict adjudicated *against* a claim costs it (ADR-009's consequences; verified by probe,
+    the loser still reads "no conflicting evidence"). **D-2**: the tree rule has no write-time enforcement, so a
+    pack overriding `source_quality` could let hearsay reach 95 — recommended fix is
+    `min_authority_backed_sources = 1` in `domain/enums.PROOF_GATE` plus a named failure in `proof_check()`,
+    which changes nothing observable under the ratified weights, and that is precisely why behaviour tests alone
+    could never catch the hole.
+  - **Evidence:** gates green — **1177 tests, zero skips** (no skip marker exists anywhere under `tests/`),
+    ruff format + `ruff check` clean (68 files), mypy strict clean over 32 modules. Coverage as
+    `percent_branches_covered`: `evidence/validation.py` **100%** statement and branch (14 arcs). New: 23 tests
+    in `tests/unit/evidence/test_validation.py`, including antisymmetry over all 25 tier pairs — one side or no
+    basis, never both, never order-dependent. Nothing calls `claim_findings()` yet; Tasks 1.7, 1.12 and 1.14 put
+    it in front of a researcher, so until then the rule can fail only in tests.
+  - **Detection and storage landed earlier the same day.** Migration `0005_contradiction_severity.sql` (user-approved) plus `ContradictionRepository`
     (`record`/`resolve`/`get`/`open_for`) close the blocker below: a conflict can now exist, be read back with both
     alternatives as rows, and change what a conclusion is allowed to claim. Recorded as
     [ADR-009](../docs/adrs/ADR-009-severity-derived-from-comparison.md).

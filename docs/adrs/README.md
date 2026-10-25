@@ -17,6 +17,7 @@ choice was made and what it costs*.
 | [ADR-007](ADR-007-record-date-on-the-source.md) | Store when a document was created or published (`source.created_or_published`) | Accepted | Without it `event_proximity` is always "unknown", capping every score at 94 — so `PROVEN` (95) was unreachable in every database. Never derived from retrieval time, never backfilled. |
 | [ADR-008](ADR-008-score-carries-its-explanation.md) | A score carries its explanation and cannot be built inconsistent with it | Accepted | `domain/scoring.py` validates on construction: five components once each, parts summing to the total (half-up), band derived. Storage persists without re-checking. |
 | [ADR-009](ADR-009-severity-derived-from-comparison.md) | Conflict severity is derived from the comparison, never typed | Accepted | `CONFLICTING` → major blocks proof; an undecidable pair (`INDETERMINATE`) records **no** conflict — a gap to look for, not a disagreement to adjudicate. Both alternatives become rows so 0.7 "resolved in favour" has a referent. |
+| [ADR-010](ADR-010-findings-additive-and-advice-is-not-adjudication.md) | Validation findings are additive to the gate; advice is not adjudication | Accepted | `proof_check()` stays the only writer of "proven"; a Finding names a rule *broken by what is there* while a gap names what is missing. Recommendations rank with scoring's own `record_strength` and answer `None` rather than inventing a tiebreak. |
 
 ## When an ADR is required
 

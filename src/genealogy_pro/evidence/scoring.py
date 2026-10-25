@@ -70,8 +70,13 @@ class Conflicts:
                 raise ValueError(f"{field_name} must not be negative, got {count}")
 
 
-def _record_value(record: SupportingRecord, policy: ConfidencePolicy) -> float:
-    """What one document contributes to `source_quality`.
+def record_strength(record: SupportingRecord, policy: ConfidencePolicy = DEFAULT_POLICY) -> float:
+    """What one document is worth as evidence -- the yardstick for ranking as well as scoring.
+
+    Public because ranking two competing alternatives has to use *this* number and not a second
+    formula beside it (`evidence/validation.py`). A recommendation computed from a different scale
+    could favour the side the score then disagrees with, which is v3's four-definitions-of-proven
+    defect wearing a smaller hat.
 
     An asserted citation quality governs (SPEC §5): a source's tier describes the document while
     QUAY describes this particular statement inside it -- primary information for the baptism the
@@ -187,7 +192,7 @@ def score_claim(
 
     no_conflicts = Conflicts()
     values = {
-        ScoreComponent.SOURCE_QUALITY: max(_record_value(record, policy) for record in evidence),
+        ScoreComponent.SOURCE_QUALITY: max(record_strength(record, policy) for record in evidence),
         ScoreComponent.INDEPENDENCE: _independence(evidence, policy),
         ScoreComponent.CORROBORATION: policy.corroboration_value(len(evidence)),
         ScoreComponent.CONSISTENCY: _consistency(conflicts or no_conflicts, policy),
