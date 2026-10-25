@@ -81,6 +81,12 @@ class Source:
     citation: str
     retrieved_at: datetime
     tier: SourceTier
+    #: When the document itself was created or published, as written ("1884", "ABT 1852"). This is
+    #: what `event_proximity` measures -- how close the record stands to the event it reports. NULL
+    #: means nobody has stated it: scoring treats that as unknown (SPEC §5), never as the day the
+    #: file was downloaded, which would score a 2026 scan of an 1884 register as perfectly
+    #: contemporary.
+    created_or_published: str | None = None
     source_type: str | None = None
     repository_reference: str | None = None
     image_path: str | None = None

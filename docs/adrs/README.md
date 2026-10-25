@@ -14,6 +14,7 @@ choice was made and what it costs*.
 | [ADR-004](ADR-004-proven-gate-at-95-with-independent-originals.md) | `PROVEN` requires 95 and two independent root originals | Accepted | v3's 85 contradicted its own GPS criteria; witnesses are counted as originals, not custodians. **Cited by SPEC §5.** |
 | [ADR-005](ADR-005-search-as-derived-data-with-one-health-operation.md) | Search is derived data with one health operation | Accepted | External-content FTS5, user text treated as data never syntax, and no check that cannot fail. |
 | [ADR-006](ADR-006-deterministic-jsonl-backups-empty-target-only.md) | Byte-deterministic JSONL archives; empty-target restore only | Accepted | Two backups of unchanged data are byte-identical; integrity is demanded at restore, never withheld from backup. |
+| [ADR-007](ADR-007-record-date-on-the-source.md) | Store when a document was created or published (`source.created_or_published`) | Accepted | Without it `event_proximity` is always "unknown", capping every score at 94 — so `PROVEN` (95) was unreachable in every database. Never derived from retrieval time, never backfilled. |
 
 ## When an ADR is required
 

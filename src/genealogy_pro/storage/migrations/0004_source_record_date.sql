@@ -1,0 +1,19 @@
+-- 0004: when the document itself was created or published -- SPEC §5 `event_proximity`.
+--
+-- Why this needed a migration rather than a cleverer query: SPEC §5 measures how contemporary each
+-- supporting record is with the event it reports ("<=1 yr -> 1.0 ... >40 or unknown -> 0.40"), and
+-- nothing in 0001..0003 recorded when a document was created. `retrieved_at` is when *we* looked at
+-- it; `created_at` is when the row was inserted. Neither is the record's own date, so every source
+-- scored "unknown" and the ceiling for any claim in any database was
+--
+--     30 + 25 + 20 + 15 + 10 * 0.4 = 94  -> band `highly_likely`, never `proven`.
+--
+-- A proof standard that no conclusion can reach is not a strict standard, it is a broken one, so the
+-- field SPEC §12's reference implementation already calls `e.created_or_published` gets stored here.
+--
+-- Nullable and unconstrained on purpose. Most sources in a real tree carry no such date, and a NOT
+-- NULL would push whoever enters them to invent a year -- which is exactly how fabricated dates get
+-- into a genealogy, and it would score as maximally contemporary. The value stays a raw genealogical
+-- string ("1884", "ABT 1852") just like `claim.event_date`: parsing belongs to
+-- normalization/dates.py, which already refuses to turn an unreadable date into a confident one.
+ALTER TABLE source ADD COLUMN created_or_published TEXT;

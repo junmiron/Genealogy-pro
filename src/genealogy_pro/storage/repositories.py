@@ -461,8 +461,9 @@ class SourceRepository(_Writer):
             (
                 (
                     "INSERT INTO source (id, provider_id, title, citation, retrieved_at, tier,"
-                    " source_type, repository_reference, image_path, language, created_at)"
-                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    " created_or_published, source_type, repository_reference, image_path,"
+                    " language, created_at)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         source.id,
                         source.provider_id,
@@ -470,6 +471,7 @@ class SourceRepository(_Writer):
                         source.citation,
                         to_db_datetime(source.retrieved_at),
                         int(source.tier),
+                        source.created_or_published,
                         source.source_type,
                         source.repository_reference,
                         source.image_path,
@@ -492,6 +494,7 @@ class SourceRepository(_Writer):
             citation=str(row["citation"]),
             retrieved_at=from_db_datetime(str(row["retrieved_at"])),
             tier=read_vocabulary(SourceTier, row["tier"], "tier", str(row["id"])),
+            created_or_published=row["created_or_published"],
             source_type=row["source_type"],
             repository_reference=row["repository_reference"],
             image_path=row["image_path"],

@@ -149,7 +149,11 @@ def test_migration_makes_records_that_predate_it_searchable(tmp_path: Path) -> N
 
     report = migrate(conn, default_migrations())
 
-    assert [item.version for item in report.applied] == [3]
+    # Derived rather than spelled out: what this test claims is that nothing *before* the FTS
+    # migration replayed onto a database that already had it. Naming [3] would say that only until
+    # the next migration exists, and then fail for a reason unrelated to search.
+    pending_after_version_two = [m.version for m in default_migrations() if m.version >= 3]
+    assert [item.version for item in report.applied] == pending_after_version_two
     hits = fts.search_people(conn, "encarnacion")
     assert [hit.person_id for hit in hits] == [elder]
     conn.close()
