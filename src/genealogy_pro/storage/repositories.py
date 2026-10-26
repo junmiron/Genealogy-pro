@@ -153,6 +153,8 @@ class ProofCheck:
     band: ConfidenceBand | None
     source_count: int
     independent_source_count: int
+    #: Distinct supporting sources issued by an authority (SPEC §5's tree rule); see `failures()`.
+    authority_backed_source_count: int
     provenance_complete: bool
     #: Only these block `PROVEN` (SPEC §5). Minors are reported separately rather than folded in.
     unresolved_major_conflicts: int
@@ -176,6 +178,12 @@ class ProofCheck:
             reasons.append(
                 f"{self.independent_source_count} independent original record(s), needs at least "
                 f"{PROOF_GATE.min_independent_originals}"
+            )
+        if self.authority_backed_source_count < PROOF_GATE.min_authority_backed_sources:
+            reasons.append(
+                f"{self.authority_backed_source_count} authority-backed source(s), needs at least "
+                f"{PROOF_GATE.min_authority_backed_sources}: a user-generated tree or oral history "
+                "alone can never satisfy PROVEN (SPEC §5)"
             )
         if not self.provenance_complete:
             reasons.append("provenance chain incomplete (evidence -> source -> provider)")
@@ -227,6 +235,25 @@ WHERE NOT EXISTS (
     WHERE sd2.derivative_source_id = u.node AND sd2.removed_at IS NULL
 )
 """
+
+#: Tiers that can stand on their own as proof, bound into `_AUTHORITY_BACKED_SOURCES_SQL` so the
+#: vocabulary keeps its single home in `domain/enums.py`. A source with an unknown tier word matches
+#: nothing and therefore cannot satisfy SPEC §5's tree rule -- fail closed in the direction that
+#: matters: a mangled restore can never smuggle hearsay through the gate.
+_AUTHORITY_TIERS: Final[tuple[str, ...]] = tuple(
+    str(tier) for tier in SourceTier if not tier.user_generated
+)
+
+#: Distinct live supporting sources issued by an authority (SPEC §5's tree rule): user-generated
+#: trees and oral histories count as witnesses but can never satisfy `PROVEN` on their own.
+_AUTHORITY_BACKED_SOURCES_SQL: Final[str] = (
+    "SELECT COUNT(DISTINCT e.source_id) AS n"
+    " FROM claim_support cs"
+    " JOIN evidence e ON e.id = cs.evidence_id"
+    " JOIN source s ON s.id = e.source_id"
+    f" WHERE cs.claim_id = :claim AND cs.removed_at IS NULL AND e.tombstoned_at IS NULL"
+    f" AND s.tier IN ({', '.join(f':tier{index}' for index in range(len(_AUTHORITY_TIERS)))})"
+)
 
 #: Live supports whose chain to a citable, non-retired provider is broken anywhere along it.
 _PROVENANCE_GAPS_SQL: Final[str] = """
@@ -1049,6 +1076,10 @@ class ClaimRepository(_Writer):
             _OPEN_CONFLICTS_SQL,
             {"claim": claim_id, "person": str(row["subject_person_id"])},
         ).fetchone()
+        authority_params: dict[str, object] = {
+            "claim": claim_id,
+            **{f"tier{index}": tier for index, tier in enumerate(_AUTHORITY_TIERS)},
+        }
 
         return ProofCheck(
             score=row["score"],
@@ -1063,6 +1094,9 @@ class ClaimRepository(_Writer):
                 {"claim": claim_id},
             ),
             independent_source_count=_scalar(self._conn, _ROOT_ORIGINALS_SQL, {"claim": claim_id}),
+            authority_backed_source_count=_scalar(
+                self._conn, _AUTHORITY_BACKED_SOURCES_SQL, authority_params
+            ),
             provenance_complete=(
                 supports > 0 and _scalar(self._conn, _PROVENANCE_GAPS_SQL, {"claim": claim_id}) == 0
             ),

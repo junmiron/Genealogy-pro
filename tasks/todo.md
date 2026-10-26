@@ -285,6 +285,33 @@ Legend: `[ ]` open · `[x]` done · ⚠ high risk — do early
     runtime because of PEP 563 string annotations, caught by mypy. Also confirmed the standing rule again:
     ruff format does not reflow docstrings, so four hand-wrapped lines over 100 chars came back as E501 and
     were fixed by hand.
+- [x] **Slice — tree rule enforced at write time (D-2).** *Done 2026-10-26.* SPEC §5 says a T4/T5 source
+  "can never by itself satisfy `PROVEN`", but the gate had no such condition: under the ratified weights an
+  all-tree claim caps at 78, so nothing ever looked wrong -- until a pack re-weights `source_quality`, which
+  Task 1.1 made legal. `ProofGate` gains `min_authority_backed_sources = 1`; `proof_check()` counts distinct
+  live supporting sources whose tier can stand on its own as proof (bound from `SourceTier` into the SQL, so
+  the vocabulary keeps one home); `ProofCheck` carries `authority_backed_source_count` and `failures()` names
+  the condition in §5's order. SPEC §5's gate block now lists it — the rule moves from threshold table to
+  enforced gate without changing its meaning: trees corroborate, never stand alone. Recorded as
+  [ADR-013](../docs/adrs/ADR-013-tree-rule-enforced-at-write-time.md).
+  - **D-2 ratified by user delegation** (same session as D-3); **D-1 ratified but deferred** until Task 1.15 /
+    the review queue resolves conflicts — a gate condition costing a claim for losing an adjudication would be
+    dead code while nothing adjudicates.
+  - Deliberately not done: no refusal of T4/T5 sources at write time (they enter as `HYPOTHESIS` and
+    corroborate — AD-9), and no changes in `evidence/validation.py` (findings stay additive, ADR-010).
+  - **Evidence:** gates green — **1216 tests, zero skips**, ruff format + `ruff check` clean (70 files), mypy
+    strict clean over 33 modules, no new suppression. Coverage as `percent_branches_covered`:
+    `storage/repositories.py` **99%** branch (101/102 — the one partial is pre-existing at line 372, present
+    since Task 0.7; every arc this slice added is covered), `domain/enums.py` **100%**. New: 2 integration
+    tests in `tests/integration/test_provenance_invariants.py` — an all-tree claim at score 95 fails *only*
+    the authority condition (isolated by passing every other gate condition) and is refused by
+    `change_status`; one authority-issued source among trees clears it and the whole gate passes. The existing
+    four-failure pin was checked, not bumped: its fixture's PRIMARY source satisfies the new condition.
+  - Also recorded this session (Task 1.9 precondition): LM Studio's server is up on **:1235** with a VLM in
+    VRAM (RTX 5090, ~25 GB; verified via `lms server status` + `nvidia-smi`) and is the only inference backend
+    on this machine. User reconfirmed: **use that already-loaded model — never load another into RAM**. The
+    client will connect to the existing server only (no spawning its own process, no model-load requests),
+    base URL configurable, capabilities read from native `/api/v0/models`.
 - [ ] ⚠ **Task 1.5** `gedcom/tokenizer.py` + `parse/` — 5.5.1 tokenizer preserving unknown vendor tags verbatim; repair report; `gpro gedcom inspect`. **Unblocked 2026-10-23** — real export analysed, build against [docs/myheritage-export-profile.md](../docs/myheritage-export-profile.md).
   - Accept (from the observed profile): all 17 vendor tags survive verbatim; `_UID` recorded as `external_ref` so re-import updates instead of duplicating; `_MARNM` → alternate surname + name-variant edge; `OBJE > FILE` https URLs become URL-carrying `MediaObject`; `QUAY` read when present, never inferred; inline `SOUR <text>` becomes a real `Source`; BOM stripped, CRLF preserved; `FILE` scoped to `OBJE` (`HEAD > FILE` is the export banner).
   - Also: **coverage-gap report** — the sample has 31/35 unsourced individuals and zero notes, so import must emit a ranked gap list (no source / no date / no place, cheapest next step per gap).
@@ -294,6 +321,7 @@ Legend: `[ ]` open · `[x]` done · ⚠ high risk — do early
 - [ ] **Task 1.8** `packs/loader.py` + `packs/es-ES/galicia`, `packs/ar` — pack schema validated; engine reads only pack fields.
 - [ ] **Task 1.9** `ai/lmstudio.py` preflight + client + token budgeting (default context read from loaded model) + recorded-fixture replay harness. *Accept: app degrades visibly when server is off; forbidden-write guard test passes.*
   - **Runtime precondition, recorded 2026-10-25:** the user's instruction is to use **whatever model is loaded in LM Studio at the time**, never a hardcoded id — which is already how preflight is designed (`GET /v1/models` reports model, context length, vision `mmproj`, embeddings; budget derived from what answers). But something must serve an OpenAI-compatible endpoint: as of this date **nothing listens on :1234** and `enableLocalService = false`, with models at `G:\AI\LM Studio Models`. Enabling it is a one-time user action (app setting, or `lms server start`); until then every AI feature stays disabled by design (AD-4) and Tasks 1.9–1.11 are built and tested against recorded fixtures only.
+  - **Runtime precondition updated 2026-10-26:** the server is up on **:1235** (not :1234) with a VLM loaded in VRAM (RTX 5090, ~25 GB used; `lms server status` + `nvidia-smi` verified), and it is the only inference backend on this machine. The user reconfirmed twice: **use that already-loaded model — never load another one into RAM**. Consequence for the client: connect to the existing server only, no spawning of its own inference process, no model-load requests; base URL configurable (default :1234, overridable via `GPRO_LMSTUDIO_BASE_URL`), and preflight reads capabilities from LM Studio's native `/api/v0/models`, because the OpenAI-compatible endpoint does not expose vision or context.
   - **Task 1.10 depends on preflight reporting vision.** If the loaded model has no `mmproj`, handwritten-note transcription cannot run — surface that as a named gap rather than substituting a text-only model, which would silently produce confident nonsense about an image (SPEC §12).
 - [ ] **Task 1.10** `ai/transcription.py` — VLM transcription with per-segment confidence, cancellable, ≤300 s cap.
 - [ ] **Task 1.11** `ai/extraction.py` — JSON-schema-constrained entity extraction; citation-token validator rejects text absent from source.

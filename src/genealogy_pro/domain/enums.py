@@ -353,6 +353,14 @@ class ProofGate:
     #: anything.
     min_independent_originals: int = 2
 
+    #: Distinct supporting sources issued by an authority -- tiers that can stand on their own as
+    #: proof (`SourceTier.can_alone_establish_proof`). SPEC §5's tree rule, enforced at write time:
+    #: a T4 user-generated tree record can never by itself satisfy `PROVEN`. Under the ratified
+    #: weights this changes nothing observable (an all-tree claim caps below `proven`), which is
+    #: precisely why behaviour tests alone could never catch its absence -- a pack re-weighting
+    #: `source_quality` would let hearsay reach 95 and pass every other condition.
+    min_authority_backed_sources: int = 1
+
 
 #: The single instance every gate check reads. Changing proof standards means changing this and the
 #: policy version, never editing a comparison in whichever module happens to be checking.

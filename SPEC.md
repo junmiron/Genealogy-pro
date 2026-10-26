@@ -134,13 +134,14 @@ Every component value is persisted alongside the score so a UI can show *how* 97
 score >= 95
 AND source_count            >= 2
 AND independent_source_count>= 2
+AND authority_backed_sources>= 1
 AND provenance_complete      = true
 AND unresolved_major_conflicts = 0
 ```
 
 Any failure ⇒ status is at most `HIGHLY_LIKELY`, and the UI must state which condition failed. **This deliberately raises v3's Hypothesis-Promotion threshold from 85 to 95** (recorded in ADR-004) because 85 contradicted v3's own GPS acceptance criteria.
 
-**Counting witnesses.** `source_count` is the number of distinct sources in *E*. `independent_source_count` counts **distinct root originals**: every source in *E* is walked up its `source_derivation` lineage to the record it was copied, indexed or transcribed from, and derivatives collapse onto that one record. This follows professional practice — an image and a transcription of the same register page are one witness, not two — rather than counting custodians, because MyHeritage and FamilySearch both hosting the same Santiago baptism would otherwise satisfy this gate with no corroboration at all, which is precisely the error it exists to prevent. A source with no recorded lineage counts as its own root: unknown provenance is not a hidden duplicate. The `independence` component above still uses providers and record types; that measures breadth of coverage on a graded scale, while this gate enforces a binary safety rule, so the two are deliberately computed differently.
+**Counting witnesses.** `source_count` is the number of distinct sources in *E*. `independent_source_count` counts **distinct root originals**: every source in *E* is walked up its `source_derivation` lineage to the record it was copied, indexed or transcribed from, and derivatives collapse onto that one record. This follows professional practice — an image and a transcription of the same register page are one witness, not two — rather than counting custodians, because MyHeritage and FamilySearch both hosting the same Santiago baptism would otherwise satisfy this gate with no corroboration at all, which is precisely the error it exists to prevent. A source with no recorded lineage counts as its own root: unknown provenance is not a hidden duplicate. The `independence` component above still uses providers and record types; that measures breadth of coverage on a graded scale, while this gate enforces a binary safety rule, so the two are deliberately computed differently. `authority_backed_sources` counts distinct sources whose tier can stand on its own as proof (T1–T3): it is the tree-source promotion rule above enforced at write time -- trees and oral histories may corroborate but can never by themselves satisfy `PROVEN`. Under default weights an all-tree claim cannot reach `proven` by score alone; the condition exists because weights are pack-overridable, and a rule only the score enforces stops being enforced the moment a pack re-weights.
 
 ### Other single-valued thresholds
 

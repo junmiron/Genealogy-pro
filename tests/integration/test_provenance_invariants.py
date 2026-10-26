@@ -93,7 +93,10 @@ def add_provider(conn: sqlite3.Connection, name: str = "MyHeritage") -> str:
 
 
 def add_source(
-    conn: sqlite3.Connection, provider_id: str, title: str = "Bautismos, libro 12"
+    conn: sqlite3.Connection,
+    provider_id: str,
+    title: str = "Bautismos, libro 12",
+    tier: SourceTier = SourceTier.PRIMARY,
 ) -> str:
     source_id = new_id(IdPrefix.SOURCE)
     raw_insert(
@@ -104,7 +107,7 @@ def add_source(
         title=title,
         citation="Parroquial de San Bartolomeu, libro 12, f.47v",
         retrieved_at=MOMENT.isoformat(),
-        tier=int(SourceTier.PRIMARY),
+        tier=int(tier),
         created_at=MOMENT.isoformat(),
     )
     return source_id
@@ -491,6 +494,49 @@ def test_the_gate_reports_every_failing_condition_at_once(db: sqlite3.Connection
     assert len(failures) == 4  # band, sources, independent originals, conflicts
     assert any("band" in reason for reason in failures)
     assert any("independent original" in reason for reason in failures)
+
+
+def _two_source_claim(db: sqlite3.Connection, tiers: tuple[SourceTier, SourceTier]) -> str:
+    """A claim with two independent sources of the given tiers and a proven-band score.
+
+    Every gate condition passes except whatever the tiers imply -- which is what isolates the tree
+    rule as the only variable under test.
+    """
+    person_id = add_person(db)
+    evidence_ids = [add_evidence(db, add_source(db, add_provider(db), tier=tier)) for tier in tiers]
+    claim_id = add_claim(db, person_id)
+    for evidence_id in evidence_ids:
+        add_support_row(db, claim_id, evidence_id)
+    ClaimRepository(db).set_score(
+        claim_id, ComponentScores.without_explanation(total=95, policy_version=1)
+    )
+    return claim_id
+
+
+def test_an_all_tree_claim_fails_the_authority_condition_even_at_95(db: sqlite3.Connection) -> None:
+    """SPEC §5's tree rule at write time: T4/T5 alone can never satisfy PROVEN, whatever they
+    score."""
+    claim_id = _two_source_claim(db, (SourceTier.USER_GENERATED_TREE, SourceTier.ORAL_HISTORY))
+
+    check = ClaimRepository(db).proof_check(claim_id)
+
+    assert check.authority_backed_source_count == 0
+    # Every other condition passes; the authority rule is the only failure.
+    assert [reason for reason in check.failures() if "authority" not in reason] == []
+    with pytest.raises(ProofGateNotMetError, match="authority-backed"):
+        ClaimRepository(db).change_status(claim_id, ClaimStatus.PROVEN, reason="the trees agree")
+
+
+def test_one_authority_issued_source_clears_the_condition(db: sqlite3.Connection) -> None:
+    """The rule forbids trees *by themselves*: one certificate corroborating two trees is
+    proof-grade."""
+    claim_id = _two_source_claim(db, (SourceTier.USER_GENERATED_TREE, SourceTier.PRIMARY))
+
+    check = ClaimRepository(db).proof_check(claim_id)
+
+    assert check.authority_backed_source_count == 1
+    assert all("authority" not in reason for reason in check.failures())
+    assert check.ok is True
 
 
 def test_a_rejected_proof_leaves_the_claim_exactly_as_it_was(db: sqlite3.Connection) -> None:
