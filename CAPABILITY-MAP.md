@@ -27,7 +27,7 @@ Supersedes the v3 phase list in `docs/legacy/v3-SPEC.md`. Canonical project spec
 | `normalization` | Genealogical date grammar (`ABT/BEF/AFT/INT/FROM/TO`, calendar escapes), name variants + phonetic/fuzzy comparison, place authority (Wikidata/QID) + jurisdiction chains | `domain-model` | M0 |
 | `storage-sqlite` | SQLite/WAL system of record, migrations, append-only provenance log, recursive-CTE traversal, FTS5, lossless JSONL backup/restore | `domain-model` | M0 |
 | `evidence-engine` | **Deterministic.** QUAY/tier mapping, single confidence policy, independence/corroboration/event-proximity scoring, claim validation, contradiction detection, proof-standard gate, derived-tree projection | `domain-model`, `normalization`, `storage-sqlite` | M1 |
-| `gedcom` | Import/export/repair/validate 5.5.1 + 7.0, **lossless preservation of unknown vendor tags**, round-trip integrity, dedup candidates, lossy-export warnings where GEDCOM cannot carry claims | `evidence-engine`, `normalization` | M1 |
+| `gedcom` | Import/export/repair/validate 5.5.1 + 7.0, **lossless preservation of unknown vendor tags**, round-trip integrity, dedup candidates, lossy-export warnings where GEDCOM cannot carry claims | `evidence-engine`, `normalization`, `storage-sqlite`¹ | M1 |
 | `capture-manual` | T0 provider: hand-entered and file-drop evidence (image/PDF/note) with citation, repository, media links → review queue | `storage-sqlite`, `evidence-engine` | M1 |
 | `region-packs` | Declarative per-region packs: record-type catalogue, source-tier defaults, civil/parish cutover dates, naming + surname-order conventions, name-variant rules, language set, paleography hints, corridors. Adding Poland = adding a pack, not editing code | `domain-model`, `normalization` | M1 (`es-ES/galicia`, `ar`) |
 | `lmstudio-bridge` | OpenAI-compatible client: preflight/capability probe, chat, vision (`mmproj`), embeddings, JSON-schema-constrained outputs, concurrency = 1 per model slot, token budgeting, recorded-fixture replay harness. **Cannot write claim status.** | `domain-model` | M1 |
@@ -42,6 +42,8 @@ Supersedes the v3 phase list in `docs/legacy/v3-SPEC.md`. Canonical project spec
 | `fan-analysis` | Associates (witness/godparent/neighbour/travel companion), repetition scoring, ego networks, community detection, FAN-derived hypotheses | `identity-resolution` | M5 |
 | `migration-analysis` | Galicia→Argentina corridor first: routes, passenger manifests, departure/arrival/settlement inference, chain-migration clusters, migration timelines | `identity-resolution`, `fan-analysis` | M5 |
 | `mcp-server` | Read-only MCP tools exposing the graph to LM Studio/Bionic (`search_person`, `get_claim_provenance`, `explain_conclusion`, `list_evidence_gaps`) — preserves the agent-skill origin as a stable contract | `graphrag-retrieval`, `reports` | M6 |
+
+¹ Amended 2026-10-26 (Task 1.5): the importer writes through the guarded repositories — SPEC §4 puts every integrity rule there so no caller can bypass it, and an import that wrote rows directly would be a second, unguarded door into the same tables. The edge is real and necessary; recorded here rather than discovered later in review.
 
 **Cycles:** none. `evidence-engine` must never import from any AI or connector module; enforced by an import-linter rule, because that boundary is what makes conclusions reproducible.
 
