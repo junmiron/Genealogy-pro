@@ -52,7 +52,7 @@ def test_unknown_command_is_a_usage_error() -> None:
     assert exit_info.value.code == EXIT_USAGE_ERROR
 
 
-@pytest.mark.parametrize("argv", [["serve"], ["ai", "preflight"], ["gedcom", "inspect", "x.ged"]])
+@pytest.mark.parametrize("argv", [["serve"], ["ai", "preflight"], ["gedcom", "import", "x.ged"]])
 def test_commands_without_an_implementation_yet_say_so_clearly(
     argv: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
