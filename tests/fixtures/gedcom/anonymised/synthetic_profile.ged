@@ -1,0 +1,72 @@
+﻿0 HEAD
+1 CHAR UTF-8
+1 VERS GED5.5.1
+1 FORM LINEAGE-LINKED
+1 LANG Spanish
+1 SOUR MyHeritage (GEDCOM 5.5.1)
+2 _PROJECT_GUID 00000000-0000-4000-8000-000000000000
+1 FILE Exported from myheritage.es on 26 OCT 2026
+1 _RTLSAVE RTL
+0 @I1@ INDI
+1 _UID aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee
+1 RIN 1
+1 _UPD 2026-10-26T10:00:00Z
+1 NAME José /Fouron Bar/
+1 SEX M
+1 BIRT
+2 DATE ABT 1910
+2 PLAC Buenos Aires, Argentina
+1 DEAT
+2 DATE 5 JUN 1980
+1 FAMC @F1@
+1 FAMS @F2@
+1 SOUR @S1@
+2 TEXT Civil registry entry for the individual
+2 QUAY 3
+0 @I2@ INDI
+1 _UID bbbbbbbb-cccc-4ddd-8eee-ffffffffffff
+1 RIN 2
+1 NAME María /Pérez Seoane/
+1 SEX F
+1 _MARNM López
+1 BIRT
+2 DATE 12 MAR 1915
+2 PLAC A Coruña, Galicia, Spain
+1 FAMC @F1@
+0 @I3@ INDI
+1 RIN 3
+1 NAME Ana /García López/
+1 SEX F
+1 BIRT
+2 DATE 8 SEP 1940
+1 FAMS @F2@
+0 @F1@ FAM
+1 _UID cccccccc-dddd-4eee-8fff-aaaaaaaaaaaa
+1 RIN 4
+1 _UPD 2026-10-25T09:30:00Z
+1 HUSB @I1@
+1 WIFE @I2@
+1 CHIL @I3@
+1 MARR
+2 DATE 1 JUN 1935
+2 PLAC Buenos Aires, Argentina
+0 @F2@ FAM
+1 _UID dddddddd-eeee-4fff-8aaa-bbbbbbbbbbbb
+1 RIN 5
+1 HUSB @I1@
+1 WIFE @I3@
+0 @S1@ SOUR
+1 _UID eeeeeeee-ffff-4aaa-8bbb-cccccccccccc
+1 RIN 6
+1 DATA
+2 TEXT Civil registry of Buenos Aires, Argentina
+1 AUTHR Registro Nacional de las Personas
+1 PUBL 1951
+0 @O1@ OBJE
+1 _UID ffffffff-aaaa-4bbb-8ccc-dddddddddddd
+1 RIN 7
+1 FILE https://www.myheritage.com/photos/00000000.jpg
+2 FORM image/jpeg
+1 _PHOTO_RIN 1
+1 _PERSONALPHOTO Y
+0 NOTE Synthetic profile fixture -- no real persons are represented.

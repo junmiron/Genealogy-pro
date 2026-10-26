@@ -1,0 +1,2 @@
+# Byte-exact GEDCOM fixtures: the round-trip fidelity tests depend on the envelope bytes (BOM, CRLF).
+tests/fixtures/gedcom/anonymised/*.ged -text
