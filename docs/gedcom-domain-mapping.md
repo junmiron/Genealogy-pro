@@ -112,8 +112,10 @@ Re-import algorithm (one transaction):
 6. Person field changes on re-import (name/sex/birth-year/death-year) go through a new
    `PersonRepository.update()` — one provenance event per changed person, unchanged fields untouched.
 
-**No-op guarantee:** importing the same file twice writes zero new rows and performs zero updates;
-pinned by an integration test on the synthetic profile fixture.
+**No-op guarantee:** importing the same file twice writes zero new rows and performs zero updates
+for every record that carries a `_UID`; the one exception is step 2's unidentified record, which
+cannot be matched and is duplicated with a warning. Pinned by integration tests on the synthetic
+profile fixture, both as committed and with a `_UID` added to its unidentified record.
 
 ## 5. QUAY → tier / quality rules
 

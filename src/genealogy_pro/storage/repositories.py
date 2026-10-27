@@ -1568,14 +1568,21 @@ class PlaceCandidateRepository(_Writer):
     carries no audit entry of its own. The claims that named the place are the history.
     """
 
+    def find(self, raw: str) -> str | None:
+        """The candidate already recorded for this exact text, if any."""
+        row = self._conn.execute(
+            "SELECT id FROM place_candidate WHERE raw = ?", (raw.strip(),)
+        ).fetchone()
+        return None if row is None else str(row["id"])
+
     def ensure(self, raw: str, *, at: datetime | None = None) -> str:
         """Return the candidate for this exact text, creating it the first time it is seen."""
         text = raw.strip()
         if not text:
             raise RepositoryError("a place candidate needs the raw text it came from")
-        row = self._conn.execute("SELECT id FROM place_candidate WHERE raw = ?", (text,)).fetchone()
-        if row is not None:
-            return str(row["id"])
+        existing = self.find(text)
+        if existing is not None:
+            return existing
 
         candidate_id = new_id(IdPrefix.PLACE_CANDIDATE)
         _, stamp = _clock(at)
