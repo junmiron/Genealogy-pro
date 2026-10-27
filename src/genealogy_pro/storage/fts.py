@@ -1,7 +1,7 @@
-"""Full-text search over people, sources and evidence (SPEC §9 `storage-sqlite`, Task 0.9).
+"""Full-text search over people, their alternate names, sources and evidence (SPEC §9).
 
-The index is built by migration `0003` and maintained by triggers; this module only asks it
-questions. Three decisions shape every function here.
+The indexes are built by migrations `0003` and `0006` and maintained by triggers; this module only
+asks them questions. Three decisions shape every function here.
 
 **User text is never a query language.** FTS5's `MATCH` operand has its own syntax, so a researcher
 typing `Seoane OR`, `-foo`, `(unbalanced` or a stray `"` would otherwise get an SQLite syntax error
@@ -58,6 +58,24 @@ class PersonHit:
 
 
 @dataclass(frozen=True, slots=True)
+class NameVariantHit:
+    """A person found under a name their own row does not carry (SPEC §4).
+
+    A Galician woman is indexed under her paternal and her married surname in different records, so
+    a search for the married form has to reach the person whose `person` row holds the other one.
+    Kept as its own kind rather than merged into :class:`PersonHit` because the matched text is a
+    different fact: the person's row does not say "López", a variant row does.
+    """
+
+    person_id: str
+    variant_name: str
+    kind: str | None
+    retired: bool
+    rank: float
+    snippets: tuple[Snippet, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class SourceHit:
     source_id: str
     provider_id: str
@@ -86,12 +104,13 @@ class SearchResults:
     """Everything one query found, kept apart by kind so a UI can group without re-sorting."""
 
     people: tuple[PersonHit, ...] = ()
+    name_variants: tuple[NameVariantHit, ...] = ()
     sources: tuple[SourceHit, ...] = ()
     evidence: tuple[EvidenceHit, ...] = ()
 
     @property
     def total(self) -> int:
-        return len(self.people) + len(self.sources) + len(self.evidence)
+        return len(self.people) + len(self.name_variants) + len(self.sources) + len(self.evidence)
 
 
 # ------------------------------------------------------------------ query building
@@ -194,6 +213,62 @@ def search_people(
             retired=row["tombstoned_at"] is not None,
             rank=float(str(row["rank"])),
             snippets=_snippets(row, _PERSON_FIELDS),
+        )
+        for row in rows
+    )
+
+
+# ------------------------------------------------------------------ alternate names
+
+_NAME_VARIANT_SQL_TEMPLATE: Final[str] = """
+SELECT nv.person_id            AS person_id,
+       nv.variant_name         AS variant_name,
+       nv.kind                 AS kind,
+       nv.tombstoned_at        AS variant_tombstoned_at,
+       p.tombstoned_at         AS person_tombstoned_at,
+       bm25(name_variant_fts)  AS rank,
+       highlight(name_variant_fts, 0, :open, :close) AS hl_variant_name
+  FROM name_variant_fts
+  JOIN name_variant nv ON nv.rowid = name_variant_fts.rowid
+  JOIN person p ON p.id = nv.person_id
+ WHERE name_variant_fts MATCH :query
+ {live}""" + _SELECT_TAIL.format(tie_break="nv.person_id, nv.variant_name")
+
+_NAME_VARIANT_FIELDS: Final[tuple[str, ...]] = ("variant_name",)
+
+
+def search_name_variants(
+    conn: sqlite3.Connection,
+    query: str,
+    *,
+    limit: int = DEFAULT_LIMIT,
+    include_retired: bool = False,
+    match_all: bool = True,
+) -> tuple[NameVariantHit, ...]:
+    """People reachable under a recorded alternate name -- the married-surname search.
+
+    A hit is retired when either the variant or the person it belongs to is retired: a person who
+    was retired is not found by accident through a name row somebody forgot to retire with them.
+    """
+    rows = _fetch(
+        conn,
+        _NAME_VARIANT_SQL_TEMPLATE.format(
+            live=_live_clause(include_retired, "nv") + _live_clause(include_retired, "p")
+        ),
+        query,
+        limit=limit,
+        match_all=match_all,
+    )
+    return tuple(
+        NameVariantHit(
+            person_id=str(row["person_id"]),
+            variant_name=str(row["variant_name"]),
+            kind=None if row["kind"] is None else str(row["kind"]),
+            retired=(
+                row["variant_tombstoned_at"] is not None or row["person_tombstoned_at"] is not None
+            ),
+            rank=float(str(row["rank"])),
+            snippets=_snippets(row, _NAME_VARIANT_FIELDS),
         )
         for row in rows
     )
@@ -332,9 +407,12 @@ def search_all(
     include_retired: bool = False,
     match_all: bool = True,
 ) -> SearchResults:
-    """One query across all three indexed surfaces -- the application's global search box."""
+    """One query across all four indexed surfaces -- the application's global search box."""
     return SearchResults(
         people=search_people(
+            conn, query, limit=limit, include_retired=include_retired, match_all=match_all
+        ),
+        name_variants=search_name_variants(
             conn, query, limit=limit, include_retired=include_retired, match_all=match_all
         ),
         sources=search_sources(
@@ -348,8 +426,13 @@ def search_all(
 
 # ------------------------------------------------------------------ repair
 
-#: The three indexes, in the order their content tables appear in the schema.
-_INDEXED_TABLES: Final[tuple[str, ...]] = ("person_fts", "source_fts", "evidence_fts")
+#: The four indexes, in the order their content tables appear in the schema.
+_INDEXED_TABLES: Final[tuple[str, ...]] = (
+    "person_fts",
+    "name_variant_fts",
+    "source_fts",
+    "evidence_fts",
+)
 
 
 def rebuild_search_index(conn: sqlite3.Connection) -> tuple[str, ...]:

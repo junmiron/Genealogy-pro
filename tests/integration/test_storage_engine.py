@@ -78,10 +78,10 @@ RECORD_TABLES: frozenset[str] = frozenset(
     }
 )
 
-#: Derived search indexes from migration 0003: three FTS5 tables and the shadow tables SQLite builds
-#: behind each. Spelled out rather than pattern-matched, so a fourth indexed entity -- or an index
-#: that quietly failed to build -- fails here. They hold no research data of their own: `backup.py`
-#: leaves them out and rebuilds them from the records.
+#: Derived search indexes from migrations 0003 and 0006: four FTS5 tables and the shadow tables
+#: SQLite builds behind each. Spelled out rather than pattern-matched, so a fifth indexed entity --
+#: or an index that quietly failed to build -- fails here. They hold no research data of their own:
+#: `backup.py` leaves them out and rebuilds them from the records.
 SEARCH_INDEX_TABLES: frozenset[str] = frozenset(
     {
         "person_fts",
@@ -89,6 +89,11 @@ SEARCH_INDEX_TABLES: frozenset[str] = frozenset(
         "person_fts_data",
         "person_fts_docsize",
         "person_fts_idx",
+        "name_variant_fts",
+        "name_variant_fts_config",
+        "name_variant_fts_data",
+        "name_variant_fts_docsize",
+        "name_variant_fts_idx",
         "source_fts",
         "source_fts_config",
         "source_fts_data",
@@ -107,7 +112,7 @@ EXPECTED_TABLES: frozenset[str] = RECORD_TABLES | SEARCH_INDEX_TABLES
 
 #: Migrations applied by `init_database`. Bump it when adding one — a test that passed while a
 #: migration went unapplied would let an unfinished schema change look healthy.
-MIGRATION_COUNT = 5
+MIGRATION_COUNT = 6
 
 
 @pytest.fixture

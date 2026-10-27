@@ -429,7 +429,12 @@ def test_a_missing_trigger_makes_rows_unsearchable_and_rebuild_repairs_it(
 
     assert fts.search_people(db, "outeiro") == ()
 
-    assert fts.rebuild_search_index(db) == ("person_fts", "source_fts", "evidence_fts")
+    assert fts.rebuild_search_index(db) == (
+        "person_fts",
+        "name_variant_fts",
+        "source_fts",
+        "evidence_fts",
+    )
 
     (hit,) = fts.search_people(db, "outeiro")
     assert hit.person_id == person_id
@@ -463,3 +468,88 @@ def test_row_counts_cannot_tell_a_stale_index_from_a_healthy_one(
     # The counts described `person`, not what the index can find. Rebuilding changes the answer.
     fts.rebuild_search_index(db)
     assert len(fts.search_people(db, "outeiro")) == 1
+
+
+# ------------------------------------------------------------------ married and alternate names
+# SPEC §4 requires a name recorded as `_MARNM` to stay searchable in both forms. The person's own
+# row carries the paternal surname, so without this index a search for the married one returns
+# nothing -- and a Galician woman is indexed under each in different records.
+
+
+def add_variant(
+    conn: sqlite3.Connection,
+    person_id: str,
+    variant_name: str,
+    *,
+    kind: str | None = "married",
+    tombstoned_at: str | None = None,
+) -> str:
+    variant_id = new_id(IdPrefix.NAME_VARIANT)
+    conn.execute(
+        "INSERT INTO name_variant (id, person_id, variant_name, kind, created_at, tombstoned_at)"
+        " VALUES (?, ?, ?, ?, ?, ?)",
+        (variant_id, person_id, variant_name, kind, MOMENT.isoformat(), tombstoned_at),
+    )
+    conn.commit()
+    return variant_id
+
+
+def test_a_married_name_finds_the_person_whose_row_holds_the_paternal_one(
+    seeder: Seeder, db: sqlite3.Connection
+) -> None:
+    person_id = seeder.person("Pérez Seoane, María", given="María", surname="Pérez Seoane")
+    add_variant(db, person_id, "López")
+
+    assert fts.search_people(db, "lopez") == ()  # the person row does not say it
+    (hit,) = fts.search_name_variants(db, "lopez")
+    assert hit.person_id == person_id
+    assert hit.variant_name == "López"
+    assert hit.kind == "married"
+    assert hit.retired is False
+    assert [snippet.field for snippet in hit.snippets] == ["variant_name"]
+    assert fts.MATCH_OPEN in hit.snippets[0].text
+
+
+def test_both_name_forms_are_reachable_from_one_query(
+    seeder: Seeder, db: sqlite3.Connection
+) -> None:
+    person_id = seeder.person("Pérez Seoane, María", surname="Pérez Seoane")
+    add_variant(db, person_id, "López")
+
+    results = fts.search_all(db, "perez")
+    assert [hit.person_id for hit in results.people] == [person_id]
+    results = fts.search_all(db, "lopez")
+    assert [hit.person_id for hit in results.name_variants] == [person_id]
+    assert results.total == 1
+
+
+def test_a_retired_person_is_not_found_through_a_name_that_stayed_live(
+    seeder: Seeder, db: sqlite3.Connection
+) -> None:
+    """Liveness is the record's, not the index row's: the variant was never retired."""
+    person_id = seeder.person("Pérez Seoane, María")
+    add_variant(db, person_id, "López")
+    PersonRepository(db).tombstone(person_id, reason="merged into another person")
+
+    assert fts.search_name_variants(db, "lopez") == ()
+    (retired,) = fts.search_name_variants(db, "lopez", include_retired=True)
+    assert retired.retired is True
+
+
+def test_a_retired_variant_is_not_found(seeder: Seeder, db: sqlite3.Connection) -> None:
+    person_id = seeder.person("Pérez Seoane, María")
+    add_variant(db, person_id, "López", tombstoned_at=MOMENT.isoformat())
+
+    assert fts.search_name_variants(db, "lopez") == ()
+    assert len(fts.search_name_variants(db, "lopez", include_retired=True)) == 1
+
+
+@pytest.mark.parametrize("query", HOSTILE)
+def test_operator_syntax_is_data_on_the_name_variant_index(
+    seeder: Seeder, db: sqlite3.Connection, query: str
+) -> None:
+    """The same payloads as the person index: a second search surface is a second place to leak."""
+    person_id = seeder.person("Pérez Seoane, María")
+    add_variant(db, person_id, "López")
+
+    assert fts.search_name_variants(db, query) == ()

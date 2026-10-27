@@ -708,7 +708,10 @@ def test_a_conflict_written_before_severity_existed_upgrades_to_major(tmp_path: 
 
         report = migrate(conn, default_migrations())
 
-        assert [item.version for item in report.applied] == [5]
+        # Derived rather than spelled out: this test is about what migration 5 writes onto rows
+        # that predate it, not about which later migrations exist.
+        pending_from_severity = [m.version for m in default_migrations() if m.version >= 5]
+        assert [item.version for item in report.applied] == pending_from_severity
         check = ClaimRepository(conn).proof_check(claim_id)
         assert check.unresolved_major_conflicts == 1
         assert check.ok is False
