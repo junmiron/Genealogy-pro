@@ -14,6 +14,7 @@ from genealogy_pro.domain.entities import (
     Claim,
     Evidence,
     Hypothesis,
+    MediaObject,
     Person,
     ResearchQuestion,
     Source,
@@ -286,3 +287,53 @@ def test_a_hypothesis_has_to_say_something() -> None:
 def test_a_research_question_has_to_ask_something() -> None:
     with pytest.raises(ValueError, match="question"):
         ResearchQuestion(id="RQV-018f3e2a-7c4d-7e9f-a0b1-c2d3e4f5a6b7", question="")
+
+
+# --- media: a remote object has no hash yet ------------------------------------
+
+
+def test_a_media_object_may_point_at_a_url_with_no_local_bytes() -> None:
+    """A URL-only row is the normal shape for an imported photograph (ADR-014)."""
+    media = MediaObject(
+        id="MED-018f3e2a-7c4d-7e9f-a0b1-c2d3e4f5a6b7",
+        mime_type="image/jpeg",
+        url="https://example.org/photo.jpg",
+    )
+
+    assert media.path is None
+    assert media.sha256 is None
+
+
+def test_a_media_object_pointing_at_nothing_is_refused() -> None:
+    """The schema refuses it too; this keeps the same mistake from reaching the insert."""
+    with pytest.raises(ValueError, match="must point at a file or a URL"):
+        MediaObject(id="MED-018f3e2a-7c4d-7e9f-a0b1-c2d3e4f5a6b7", mime_type="image/jpeg")
+
+
+@pytest.mark.parametrize("sha256", ["", "abc", "a" * 63, "a" * 65])
+def test_a_present_media_hash_must_be_a_full_content_address(sha256: str) -> None:
+    """A truncated hash would sit in a column documented as a content address."""
+    with pytest.raises(ValueError, match="64 characters"):
+        MediaObject(
+            id="MED-018f3e2a-7c4d-7e9f-a0b1-c2d3e4f5a6b7",
+            mime_type="image/jpeg",
+            path="data/media/scan.jpg",
+            sha256=sha256,
+        )
+
+
+def test_a_media_object_keeps_both_its_file_and_its_url() -> None:
+    """Caching a download must not erase where the object came from."""
+    media = MediaObject(
+        id="MED-018f3e2a-7c4d-7e9f-a0b1-c2d3e4f5a6b7",
+        mime_type="image/jpeg",
+        path="data/media/photo.jpg",
+        url="https://example.org/photo.jpg",
+        sha256="b" * 64,
+    )
+
+    assert (media.path, media.url, media.sha256) == (
+        "data/media/photo.jpg",
+        "https://example.org/photo.jpg",
+        "b" * 64,
+    )

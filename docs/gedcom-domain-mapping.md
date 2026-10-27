@@ -31,7 +31,7 @@ identity merging of imported persons with pre-existing ones (M3).
 | `HEAD > CHAR` / `VERS` / `FORM` / `LANG` | Report metadata only. `LANG Spanish` is consistent with the name/place tokenising defaults already in `normalization/`. |
 | `HEAD > SOUR <text>` | **Producer identity, not a citation.** Becomes the `Provider.name` (as written). Treating it as a Source would mint a document that cites nothing — profile trap #1. |
 | `HEAD > FILE` | Export banner text. Preserved verbatim on the head's extra lines; **never** treated as media — `FILE` handling is scoped to OBJE records, not scanned globally (profile trap #2). |
-| HEAD vendor tags (`_PROJECT_GUID`, `_EXPORTED_FROM_SITE_ID`, `_TYPE`, `_MEDI`) | Provenance of the export itself: stored as `external_ref` rows pointing at the tree source (§2), so "where did this batch come from" is answerable from the database. |
+| HEAD vendor tags (`_PROJECT_GUID`, `_EXPORTED_FROM_SITE_ID`, `_TYPE`, `_MEDI`) | Provenance of the export itself: preserved verbatim on the head's lines, and the provider name plus the content hash identify the batch. Deliberately **not** written to `external_ref`: that table's key is `(provider_id, tag, value)`, a tree's project GUID repeats on every export of the same tree, and a second export would then have no slot for its own batch. |
 
 ## 2. The file itself is a source
 
@@ -64,16 +64,16 @@ empty-looking app.
 
 | GEDCOM | Domain | Notes |
 |---|---|---|
-| `INDI` | `Person` + `external_ref` rows (`_UID`, `RIN`, `_UPD`) | Names are identity fields, not claims: the person row is the searchable record; assertions about a person live in claims. |
+| `INDI` | `Person` + one `external_ref` row (`_UID`) | Names are identity fields, not claims: the person row is the searchable record; assertions about a person live in claims. |
 | `NAME` | `person.normalized_name` = raw text; `given_name` / `surname` from `parse_name()` | The observed form is GEDCOM_SLASH (`José /Fouron Bar/`). `given_name` joins the given tokens with spaces; `surname` keeps the **full compound as written** ("Pérez Seoane") — the two-surname model stays intact in the string, and token-level structure comes from `parse_name()` when matching needs it. |
 | `_MARNM` | `name_variant(person_id, variant_name=<value>, kind='married')` | Deduped by `(person_id, variant_name)`. Never dropped: a Galician woman is indexed under her paternal and married surnames in different records (profile design requirement 2). |
 | `SEX` | `person.sex` as written (`M`/`F`) | Other values are stored verbatim too — interpreting record vocabulary belongs to packs (§7), not to the importer. |
 | `BIRT` / `DEAT` / `RESI` (with `DATE` and/or `PLAC`) | `Claim(type, subject=person, status=HYPOTHESIS, event_date=<raw DATE>, value=<raw PLAC>)` + `place_candidate` upsert when a place is stated + evidence (§2 tree extract) | Raw strings stored verbatim; parsing happens on demand in `normalization/`. Multiple blocks of the same type become **separate competing claims** (dedup key includes date and place, §4). Event tags beyond these three are preserved verbatim and reported as "preserved, not yet mapped" — the target corpus has zero of them, so nothing is lost today. |
 | `FAM` | One `Claim(PARENT_CHILD)` **per child** + one `Claim(MARRIAGE)` per family | Parent-child: subject = child; role edges `{child, father←HUSB, mother←WIFE}` — stated positions straight from HUSB/WIFE (ADR-012), plain `parent` only when the record states parenthood without a position. Marriage: subject = HUSB if present else WIFE (deterministic rule); roles `husband`/`wife`; `event_date`/`value` from the `MARR` block when present, otherwise the claim carries no date/place and says so. |
-| `FAM > _UID` / `RIN` / `_UPD` | `external_ref` rows pointing at the **marriage claim** id | A family has no entity of its own (its structure *is* the claims); the marriage claim is the stable anchor that lets a re-import diff report "this family lost/gained a child" instead of silently duplicating edges. |
+| `FAM > _UID` / `RIN` / `_UPD` | one `external_ref` row (`_UID`) pointing at the **marriage claim** id | A family has no entity of its own (its structure *is* the claims); the marriage claim is the stable anchor that lets a re-import diff report "this family lost/gained a child" instead of silently duplicating edges. |
 | `SOUR @Sx@` record | `Source` row: title/citation from `DATA > TEXT` (plus `AUTHR`/`PUBL` when stated), else the label fallback `Source <id>`; `created_or_published` from a stated `PUBL` date, else NULL | Tier T4 by type (§2). A source record inside a tree import is part of the assembled collection; its own authority is established later through review or connector work, never inferred at import. |
 | `1 SOUR @ptr@` reference (INDI/FAM level) | Evidence on **every claim** of that record's person/family: `extracted_text` = the reference's `TEXT`/`DATA` subfield text as written (fallback: the pointer line verbatim); `CitationAssertion(quality=QUAY when present, note=same text)` | GEDCOM scopes a record-level citation to the whole individual or family; we follow the format's own scoping rather than inventing a narrower one — which event a linked record covers cannot be known without reading its text (Task 1.11 territory, and even then it goes through review). The over-attribution risk stays visible: the provenance inspector shows exactly which document supports each claim, so a baptism cited for a death claim is correctable in the review queue. QUAY is read when present, never inferred; absent → `quality` NULL ("nothing asserted"). |
-| `OBJE` | `MediaObject(url=<FILE value>, mime_type=derived)` + `external_ref(_UID)` | **`FILE` scoped to OBJE only** (§1). MIME derived from the URL suffix when recognizable (`.jpg`→`image/jpeg`, `.png`→`image/png`, `.pdf`→`application/pdf`), else `application/octet-stream` — a content-type guess, labelled as one. No bytes are fetched: fetching into the library is an explicit user action (Task 1.7). Vendor tags `_PHOTO_RIN`/`_PARENTRIN`/`_PERSONALPHOTO` etc. stay verbatim on the record's lines — no information lost; person↔media association is deferred (§0) because no link table exists yet. |
+| `OBJE` | `MediaObject(url=<FILE value>, mime_type=<FORM when stated, else suffix guess>)` + `external_ref(_UID)` | **`FILE` scoped to OBJE only** (§1). MIME comes from the producer's own `FILE > FORM` when it states a MIME type, else from the URL suffix (`.jpg`→`image/jpeg`, `.png`→`image/png`, `.pdf`→`application/pdf`), else `application/octet-stream` — the last two are content-type guesses, labelled as such. No bytes are fetched: fetching into the library is an explicit user action (Task 1.7). Vendor tags `_PHOTO_RIN`/`_PARENTRIN`/`_PERSONALPHOTO` etc. stay verbatim on the record's lines — no information lost; person↔media association is deferred (§0) because no link table exists yet. |
 | `NOTE` | Preserved verbatim, not mapped to an entity in v1 | Zero in the target corpus. Notes become evidence through the capture/transcription path (Tasks 1.7/1.10), where a human reviews them; importing note text as auto-evidence would be the forbidden behaviour. |
 | `CHAN` | Preserved verbatim if present | Absent in the target corpus. |
 
@@ -85,8 +85,14 @@ the same string:
 | Tag | Entity it anchors |
 |---|---|
 | `_UID` | person / source / media object / marriage claim (per record type) |
-| `RIN`, `_UPD` | the same entities, recorded beside `_UID` (`_UPD` is last-modified; conflict detection on re-import will use it later) |
 | `export_sha256` | the tree source (§2) |
+
+`RIN` and `_UPD` are deliberately not written. Both are producer-internal — a record number and a
+last-modified timestamp — and neither is unique across different exports from one provider, while
+`external_ref`'s primary key is `(provider_id, tag, value)`: two records sharing a timestamp, or two
+trees whose numbering overlaps, would collide on the second write. Both stay verbatim in the parsed
+model for the serializer and for a future conflict check that has somewhere to put them. Identity
+rests on `_UID`, which the producer keeps stable across exports of the same tree.
 
 Re-import algorithm (one transaction):
 
@@ -171,6 +177,10 @@ fallback: SQL-join search without FTS (slower, and accent-folding would need to 
 | `vendor_tag_preserved` | info | Census of `_TAG`s kept verbatim — the round-trip contract working as designed, reported so a researcher can see it rather than assume it. |
 | `unparsed_date` | warning | A DATE value `normalization/` cannot read; stored raw on the claim, flagged for review. |
 | `record_without_uid` | warning | No stable identity (§4); created fresh each import, named in the report. |
+| `record_without_name` | error | INDI with no NAME → preserved, not imported: a person needs a searchable name, and a placeholder would be fabricated. |
+| `family_without_spouse` | error | FAM whose HUSB/WIFE are absent or dangling → preserved, not imported: no subject for the marriage and no parent for the children. |
+| `media_without_file` | error | OBJE with no FILE → preserved, not imported: a media row must point at a file or a URL. |
+| `invalid_quay` | error | QUAY outside 0–3 → the citation is kept and its quality stays unasserted (§5). |
 
 **Import exit semantics:** 0 = wrote (or dry-run) with zero error-severity findings — warnings are
 allowed and printed; 4 = aborted, or any record was skipped because of an error finding. `--dry-run`

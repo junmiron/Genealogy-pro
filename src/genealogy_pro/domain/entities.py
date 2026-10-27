@@ -336,13 +336,36 @@ class Contradiction:
 
 @dataclass(frozen=True, slots=True)
 class MediaObject:
-    """A photograph, scan or PDF held in the local media library."""
+    """A photograph, scan or PDF, either held locally or still remote (SPEC.md §4).
+
+    A row points at a file, a URL, or both: the URL is provenance and survives local caching, so a
+    fetched object keeps the address it came from. ``sha256`` is the content address of local bytes
+    and stays NULL for an object nobody has fetched yet. A placeholder hash in that column would
+    claim to identify content that was never seen (ADR-014).
+    """
 
     id: str
-    path: str
     mime_type: str
-    sha256: str
+    path: str | None = None
+    url: str | None = None
+    sha256: str | None = None
     captured_at: datetime | None = None
+
+    def __post_init__(self) -> None:
+        _require_text(self.mime_type, "mime_type", "a media object needs a content type")
+        if self.path is None and self.url is None:
+            raise ValueError(
+                "a media object must point at a file or a URL: a row with neither describes nothing"
+            )
+        if self.path is not None:
+            _require_text(self.path, "path", "a blank path is not a file")
+        if self.url is not None:
+            _require_text(self.url, "url", "a blank URL is not a location")
+        if self.sha256 is not None and len(self.sha256) != 64:
+            raise ValueError(
+                f"sha256 must be 64 characters when local bytes exist, got {len(self.sha256)}; "
+                "NULL is how an unfetched object says it has no hash yet (ADR-014)"
+            )
 
 
 @dataclass(frozen=True, slots=True)
