@@ -5,12 +5,14 @@ that would erase provenance. It cannot refuse an impossible *conclusion*: a clai
 two images of one register page is a perfectly well-formed set of rows. That judgement needs the
 rules in SPEC §4 and the gate in §5 applied on every write, which is this module's whole job.
 
-Three properties hold for every method here:
+Three properties hold for every write to a research record:
 
 **Row change and audit entry commit together.** :meth:`_Writer._apply` opens one transaction (or
 joins the caller's), writes the rows, then appends the provenance entry. There is no path that
 changes a record without leaving history, and none that leaves history for a change that did not
-happen.
+happen. Place candidates and meta rows are the exception: a candidate is a work item keyed by the
+text that produced it and meta is import bookkeeping, so neither is a research record. They are
+written inside the caller's transaction, and the claims and entities around them carry the history.
 
 **Nothing is deleted; records are tombstoned.** Tombstoning is refused while it would strand live
 dependents -- retiring a source that still has evidence would leave orphan evidence behind the door
@@ -21,9 +23,9 @@ shows.
 rather than passes. A conclusion wrongly held at `HYPOTHESIS` costs one look at it; a conclusion
 wrongly marked proven gets cited for a decade.
 
-Only creation and retirement live here today. Editing is deliberately absent: what "update" may
-change, and what must instead become a new record plus a supersession note, depends on the review
-queue that arrives in M1, and guessing now would be dead code with a coverage bill attached.
+Creation, retirement, and in-place updates of what a re-import states differently live here today.
+Supersession for research conclusions is still deliberately absent: what a corrected conclusion must
+do instead of being overwritten depends on the review queue that arrives in M1.
 
 Depends only on `domain-model` (CAPABILITY-MAP): gate numbers come from `domain.enums`, never from
 here, so no threshold is defined twice.
@@ -41,12 +43,15 @@ from typing import Final, cast
 
 from genealogy_pro.domain.entities import (
     Claim,
+    ClaimRole,
     Contradiction,
     ContradictionResolution,
     ContradictionSide,
     Evidence,
+    MediaObject,
     Person,
     ProvenanceEvent,
+    Provider,
     Source,
     utcnow,
 )
@@ -59,10 +64,12 @@ from genealogy_pro.domain.enums import (
     ConflictSeverity,
     EvidenceType,
     ProvenanceAction,
+    ProviderKind,
     ResolutionOutcome,
     SourceTier,
     TriState,
 )
+from genealogy_pro.domain.ids import IdPrefix, new_id
 from genealogy_pro.domain.scoring import ComponentScores
 from genealogy_pro.storage import provenance_log
 from genealogy_pro.storage.codec import (
@@ -139,6 +146,19 @@ class CitationAssertion:
 
 #: The default when a caller asserts nothing: quality stays NULL so the source's tier applies.
 _NO_CITATION_ASSERTION: Final[CitationAssertion] = CitationAssertion()
+
+
+@dataclass(frozen=True, slots=True)
+class ClaimAttachments:
+    """Rows that belong to a claim besides the conclusion and its extracts.
+
+    Role edges make a parent-child conclusion traversable, and a citation assertion says what the
+    researcher thinks of one supporting extract. Both arrive with the claim or not at all, so they
+    travel as one argument rather than widening the create signature past its lint budget.
+    """
+
+    roles: tuple[ClaimRole, ...] = ()
+    citations: Mapping[str, CitationAssertion] = MappingProxyType({})
 
 
 @dataclass(frozen=True, slots=True)
@@ -474,6 +494,66 @@ class PersonRepository(_Writer):
             living=read_vocabulary(TriState, row["living"], "living", str(row["id"])),
         )
 
+    def update(
+        self, person: Person, *, reason: str = "", at: datetime | None = None
+    ) -> ProvenanceEvent | None:
+        """Apply only the fields that differ, or nothing at all.
+
+        A re-import rewrites what the file states differently and leaves every other column alone:
+        rebinding an unchanged value would look like an edit and would hide what actually moved.
+        ``None`` means the row already said this, so the no-op guarantee has a write to point at.
+
+        Raises:
+            RecordNotFoundError: no live person with this id, so there is nothing to bring up to
+                date.
+        """
+        row = self._live_row("person", person.id)
+        if row is None:
+            raise RecordNotFoundError(f"no live person {person.id} to update")
+
+        stored: dict[str, object] = {
+            "normalized_name": row["normalized_name"],
+            "given_name": row["given_name"],
+            "surname": row["surname"],
+            "sex": row["sex"],
+            "birth_year": row["birth_year"],
+            "death_year": row["death_year"],
+            "living": row["living"],
+        }
+        wanted: dict[str, object] = {
+            "normalized_name": person.normalized_name,
+            "given_name": person.given_name,
+            "surname": person.surname,
+            "sex": person.sex,
+            "birth_year": person.birth_year,
+            "death_year": person.death_year,
+            "living": person.living.value,
+        }
+        changed = {name: value for name, value in wanted.items() if stored[name] != value}
+        if not changed:
+            return None
+
+        _, stamp = _clock(at)
+        assignments = ", ".join(f"{name} = ?" for name in changed)
+        return self._apply(
+            provenance_log.Mutation(
+                entity_id=person.id,
+                action=ProvenanceAction.UPDATED,
+                actor_kind=self.actor,
+                before={name: stored[name] for name in changed},
+                after=changed,
+                reason=reason or "re-import changed " + ", ".join(changed),
+            ),
+            (
+                (
+                    f"UPDATE person SET {assignments}, updated_at = ?"
+                    " WHERE id = ? AND tombstoned_at IS NULL",
+                    (*changed.values(), stamp, person.id),
+                ),
+            ),
+            at=at,
+        )
+
     def tombstone(
         self, person_id: str, *, reason: str, at: datetime | None = None
     ) -> ProvenanceEvent:
@@ -516,6 +596,129 @@ class PersonRepository(_Writer):
                 ),
             ),
             at=at,
+        )
+
+
+# ------------------------------------------------------------------ name variant
+
+#: Alternate names live outside the person row, so this is where `_MARNM` lands (ADR-014). The FTS
+#: triggers from migration 0006 keep them searchable; this repository only decides whether the row
+#: already exists, which is what makes a re-import silent.
+
+
+class NameVariantRepository(_Writer):
+    """Alternate name forms: the married surname a person is also indexed under."""
+
+    def ensure(
+        self,
+        person_id: str,
+        variant_name: str,
+        kind: str | None = None,
+        *,
+        source_id: str | None = None,
+        at: datetime | None = None,
+    ) -> str | None:
+        """Record this name once; return its id, or ``None`` when the person already has it.
+
+        The pair is the identity, not the text alone: two people may share a married surname, and a
+        person may hold one form twice under different kinds only if the first row was retired.
+        """
+        name = variant_name.strip()
+        if not name:
+            raise RepositoryError(
+                "a name variant needs the text as written; a blank row says nothing"
+            )
+        self._require("person", person_id, why="a name variant belongs to a live person")
+
+        existing = self._conn.execute(
+            "SELECT 1 FROM name_variant"
+            " WHERE person_id = ? AND variant_name = ? AND tombstoned_at IS NULL",
+            (person_id, name),
+        ).fetchone()
+        if existing is not None:
+            return None
+
+        variant_id = new_id(IdPrefix.NAME_VARIANT)
+        _, stamp = _clock(at)
+        self._apply(
+            provenance_log.Mutation(
+                entity_id=variant_id,
+                action=ProvenanceAction.CREATED,
+                actor_kind=self.actor,
+                after={"person_id": person_id, "variant_name": name, "kind": kind},
+                reason=f"alternate name for {person_id}",
+            ),
+            (
+                (
+                    "INSERT INTO name_variant (id, person_id, variant_name, kind, source_id,"
+                    " created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                    (variant_id, person_id, name, kind, source_id, stamp),
+                ),
+            ),
+            at=at,
+        )
+        return variant_id
+
+
+# ------------------------------------------------------------------ provider
+
+
+class ProviderRepository(_Writer):
+    """Where records come from: a tree site, an archive, or the researcher's own capture."""
+
+    def find_by_name(self, name: str) -> Provider | None:
+        """The live provider with exactly this name, as the file wrote it.
+
+        No case folding and no fuzzy matching: two producers whose names differ by a dot are two
+        providers, and guessing which one a header meant is identity resolution, not import.
+        """
+        row = self._conn.execute(
+            "SELECT * FROM provider WHERE name = ? AND tombstoned_at IS NULL"
+            " ORDER BY created_at, id LIMIT 1",
+            (name,),
+        ).fetchone()
+        return None if row is None else self._entity(row)
+
+    def get(self, provider_id: str) -> Provider | None:
+        row = self._live_row("provider", provider_id)
+        return None if row is None else self._entity(row)
+
+    def create(
+        self, provider: Provider, *, reason: str = "", at: datetime | None = None
+    ) -> ProvenanceEvent:
+        _, stamp = _clock(at)
+        return self._apply(
+            provenance_log.Mutation(
+                entity_id=provider.id,
+                action=ProvenanceAction.CREATED,
+                actor_kind=self.actor,
+                after=provider,
+                reason=reason,
+            ),
+            (
+                (
+                    "INSERT INTO provider (id, name, kind, country, url, created_at)"
+                    " VALUES (?, ?, ?, ?, ?, ?)",
+                    (
+                        provider.id,
+                        provider.name,
+                        provider.kind.value,
+                        provider.country,
+                        provider.url,
+                        stamp,
+                    ),
+                ),
+            ),
+            at=at,
+        )
+
+    def _entity(self, row: sqlite3.Row) -> Provider:
+        return Provider(
+            id=str(row["id"]),
+            name=str(row["name"]),
+            kind=read_vocabulary(ProviderKind, row["kind"], "kind", str(row["id"])),
+            country=row["country"],
+            url=row["url"],
         )
 
 
@@ -580,6 +783,27 @@ class SourceRepository(_Writer):
             image_path=row["image_path"],
             language=row["language"],
         )
+
+    def find_identical(self, source: Source) -> Source | None:
+        """The live row that already says exactly this, for a source with no producer id.
+
+        An inline citation has no pointer to match on, so its own text is the identity: the same
+        provider, title, citation, tier and publication date name the same document. A changed
+        title is a different row, which is the honest outcome -- nothing says it is the same one.
+        """
+        row = self._conn.execute(
+            "SELECT id FROM source WHERE provider_id = ? AND title = ? AND citation = ?"
+            " AND tier = ? AND created_or_published IS ? AND tombstoned_at IS NULL"
+            " ORDER BY created_at, id LIMIT 1",
+            (
+                source.provider_id,
+                source.title,
+                source.citation,
+                int(source.tier),
+                source.created_or_published,
+            ),
+        ).fetchone()
+        return None if row is None else self.get(str(row["id"]))
 
     def tombstone(
         self, source_id: str, *, reason: str, at: datetime | None = None
@@ -737,6 +961,19 @@ class EvidenceRepository(_Writer):
             transcript_segment_ids=json_tuple(str(row["segment_ids_json"])),
         )
 
+    def find_by_text(self, source_id: str, extracted_text: str) -> str | None:
+        """The live extract of this source quoting this text, which is the import's evidence key.
+
+        Scoped to the source on purpose: the same sentence in two documents is two pieces of
+        evidence, and collapsing them would turn one witness into two.
+        """
+        row = self._conn.execute(
+            "SELECT id FROM evidence WHERE source_id = ? AND extracted_text = ?"
+            " AND tombstoned_at IS NULL ORDER BY created_at, id LIMIT 1",
+            (source_id, extracted_text),
+        ).fetchone()
+        return None if row is None else str(row["id"])
+
     def tombstone(
         self, evidence_id: str, *, reason: str, at: datetime | None = None
     ) -> ProvenanceEvent:
@@ -800,6 +1037,7 @@ class ClaimRepository(_Writer):
         claim: Claim,
         supporting_evidence_ids: Sequence[str],
         *,
+        attachments: ClaimAttachments | None = None,
         reason: str = "",
         at: datetime | None = None,
     ) -> ProvenanceEvent:
@@ -807,6 +1045,10 @@ class ClaimRepository(_Writer):
 
         Admitting a bare claim would make "not linked yet" a state every later gate had to tolerate,
         which is how unsourced lineages start: type the conclusion first, find the document never.
+
+        The attachments are the edges the conclusion is read through and what the researcher
+        asserts about one supporting extract. They land in the same transaction as the claim, so a
+        rejected edge cannot leave half a family behind.
         """
         if not supporting_evidence_ids:
             raise UnsupportedClaimError(
@@ -815,6 +1057,15 @@ class ClaimRepository(_Writer):
         unique_ids = list(dict.fromkeys(supporting_evidence_ids))  # keep order, drop repeats
         for evidence_id in unique_ids:
             self._require_live_evidence(evidence_id, claim_id=claim.id)
+
+        attached = attachments or ClaimAttachments()
+        self._check_roles(claim.id, attached.roles)
+        stray = sorted(set(attached.citations) - set(unique_ids))
+        if stray:
+            raise RepositoryError(
+                f"claim {claim.id} asserts a citation quality for {', '.join(stray)}, which it "
+                "does not cite; the assertion would be stored nowhere"
+            )
 
         _, stamp = _clock(at)
         insert_claim = (
@@ -831,14 +1082,23 @@ class ClaimRepository(_Writer):
                 stamp,
             ),
         )
-        insert_supports = [
+        insert_roles = [
             (
-                "INSERT INTO claim_support (claim_id, evidence_id, quality, analysis_note,"
-                " created_at) VALUES (?, ?, NULL, '', ?)",
-                (claim.id, evidence_id, stamp),
+                "INSERT INTO claim_role (claim_id, person_id, role) VALUES (?, ?, ?)",
+                (role.claim_id, role.person_id, role.role),
             )
-            for evidence_id in unique_ids
+            for role in attached.roles
         ]
+        insert_supports = []
+        for evidence_id in unique_ids:
+            assertion = attached.citations.get(evidence_id, _NO_CITATION_ASSERTION)
+            insert_supports.append(
+                (
+                    "INSERT INTO claim_support (claim_id, evidence_id, quality, analysis_note,"
+                    " created_at) VALUES (?, ?, ?, ?, ?)",
+                    (claim.id, evidence_id, assertion.quality, assertion.note, stamp),
+                )
+            )
 
         return self._apply(
             provenance_log.Mutation(
@@ -848,9 +1108,28 @@ class ClaimRepository(_Writer):
                 after=claim,
                 reason=reason or f"supported by {len(unique_ids)} extract(s)",
             ),
-            (insert_claim, *insert_supports),
+            (insert_claim, *insert_roles, *insert_supports),
             at=at,
         )
+
+    def _check_roles(self, claim_id: str, roles: Sequence[ClaimRole]) -> None:
+        """Refuse a role set that would be ambiguous or point at nothing, before any write."""
+        seen: set[tuple[str, str, str]] = set()
+        for role in roles:
+            if role.claim_id != claim_id:
+                raise RepositoryError(
+                    f"role edge names claim {role.claim_id}, but it is being created as "
+                    f"{claim_id}; an edge on the wrong conclusion would be invisible to every "
+                    "traversal"
+                )
+            key = (role.claim_id, role.person_id, role.role)
+            if key in seen:
+                raise RepositoryError(
+                    f"claim {claim_id} lists {role.person_id} as {role.role!r} twice; one person "
+                    "holds one position on a conclusion"
+                )
+            seen.add(key)
+            self._require("person", role.person_id, why="a role edge must name a live person")
 
     def get(self, claim_id: str) -> Claim | None:
         row = self._live_row("claim", claim_id)
@@ -865,6 +1144,57 @@ class ClaimRepository(_Writer):
             event_date=row["event_date"],
             place_id=row["place_id"],
         )
+
+    def find_matching(self, claim: Claim, roles: Sequence[ClaimRole] = ()) -> str | None:
+        """The live conclusion that states the same thing, per mapping doc section 4.
+
+        Event claims are keyed by subject, type, date and place. A parent-child claim is keyed by
+        its child and role set, and a marriage by its spouses, because those claims carry no date or
+        place of their own when the family record states none. Status is not part of the key: a
+        conclusion somebody already reviewed is still the same conclusion on re-import.
+        """
+        if claim.claim_type in {ClaimType.PARENT_CHILD, ClaimType.MARRIAGE}:
+            return self._find_with_roles(
+                claim, roles, subject=claim.claim_type is ClaimType.PARENT_CHILD
+            )
+        row = self._conn.execute(
+            "SELECT id FROM claim WHERE claim_type = ? AND subject_person_id = ?"
+            " AND event_date IS ? AND value IS ? AND tombstoned_at IS NULL"
+            " ORDER BY created_at, id LIMIT 1",
+            (claim.claim_type.value, claim.subject_person_id, claim.event_date, claim.value),
+        ).fetchone()
+        return None if row is None else str(row["id"])
+
+    def has_support(self, claim_id: str, evidence_id: str) -> bool:
+        """Whether this extract currently supports the claim, ignoring links already withdrawn."""
+        row = self._conn.execute(
+            "SELECT 1 FROM claim_support"
+            " WHERE claim_id = ? AND evidence_id = ? AND removed_at IS NULL",
+            (claim_id, evidence_id),
+        ).fetchone()
+        return row is not None
+
+    def _find_with_roles(
+        self, claim: Claim, roles: Sequence[ClaimRole], *, subject: bool
+    ) -> str | None:
+        sql = "SELECT id FROM claim WHERE claim_type = ? AND tombstoned_at IS NULL"
+        params: list[object] = [claim.claim_type.value]
+        if subject:
+            sql += " AND subject_person_id = ?"
+            params.append(claim.subject_person_id)
+        wanted = {(role.person_id, role.role) for role in roles}
+        for row in self._conn.execute(sql + " ORDER BY created_at, id", params):
+            if self._role_pairs(str(row["id"])) == wanted:
+                return str(row["id"])
+        return None
+
+    def _role_pairs(self, claim_id: str) -> set[tuple[str, str]]:
+        return {
+            (str(row["person_id"]), str(row["role"]))
+            for row in self._conn.execute(
+                "SELECT person_id, role FROM claim_role WHERE claim_id = ?", (claim_id,)
+            )
+        }
 
     def add_support(
         self,
@@ -1161,6 +1491,180 @@ class ClaimRepository(_Writer):
                 f"claim {claim_id} cannot cite evidence {evidence_id}: it does not exist or was "
                 "retired, and a conclusion may rest on neither"
             )
+
+
+# ------------------------------------------------------------------ media
+
+
+class MediaRepository(_Writer):
+    """Photographs, scans and PDFs. A remote row holds a URL and no hash until someone fetches it.
+
+    ``sha256`` stays NULL for such a row (ADR-014): the column is a content address, and writing a
+    placeholder into it would claim to identify bytes nobody has seen.
+    """
+
+    def create(
+        self, media: MediaObject, *, reason: str = "", at: datetime | None = None
+    ) -> ProvenanceEvent:
+        _, stamp = _clock(at)
+        captured = None if media.captured_at is None else to_db_datetime(media.captured_at)
+        return self._apply(
+            provenance_log.Mutation(
+                entity_id=media.id,
+                action=ProvenanceAction.CREATED,
+                actor_kind=self.actor,
+                after=media,
+                reason=reason,
+            ),
+            (
+                (
+                    "INSERT INTO media_object (id, path, url, mime_type, sha256, captured_at,"
+                    " created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        media.id,
+                        media.path,
+                        media.url,
+                        media.mime_type,
+                        media.sha256,
+                        captured,
+                        stamp,
+                    ),
+                ),
+            ),
+            at=at,
+        )
+
+    def get(self, media_id: str) -> MediaObject | None:
+        row = self._live_row("media_object", media_id)
+        if row is None:
+            return None
+        captured = row["captured_at"]
+        return MediaObject(
+            id=str(row["id"]),
+            mime_type=str(row["mime_type"]),
+            path=row["path"],
+            url=row["url"],
+            sha256=row["sha256"],
+            captured_at=None if captured is None else from_db_datetime(str(captured)),
+        )
+
+    def find_by_url(self, url: str) -> str | None:
+        """The live object already pointing at this address, for a record with no producer id."""
+        row = self._conn.execute(
+            "SELECT id FROM media_object WHERE url = ? AND tombstoned_at IS NULL"
+            " ORDER BY created_at, id LIMIT 1",
+            (url,),
+        ).fetchone()
+        return None if row is None else str(row["id"])
+
+
+# ------------------------------------------------------------------ place candidate
+
+
+class PlaceCandidateRepository(_Writer):
+    """Raw place strings waiting for resolution (M3), keyed by the text as written.
+
+    A candidate is a work item, not a conclusion: it is written in the caller's transaction and
+    carries no audit entry of its own. The claims that named the place are the history.
+    """
+
+    def ensure(self, raw: str, *, at: datetime | None = None) -> str:
+        """Return the candidate for this exact text, creating it the first time it is seen."""
+        text = raw.strip()
+        if not text:
+            raise RepositoryError("a place candidate needs the raw text it came from")
+        row = self._conn.execute("SELECT id FROM place_candidate WHERE raw = ?", (text,)).fetchone()
+        if row is not None:
+            return str(row["id"])
+
+        candidate_id = new_id(IdPrefix.PLACE_CANDIDATE)
+        _, stamp = _clock(at)
+        self._conn.execute(
+            "INSERT INTO place_candidate (id, raw, created_at) VALUES (?, ?, ?)",
+            (candidate_id, text, stamp),
+        )
+        return candidate_id
+
+
+# ------------------------------------------------------------------ external ref
+
+
+class ExternalRefRepository(_Writer):
+    """Producer-side identity keys, the only thing a re-import may match on (mapping doc section 4).
+
+    Scoped per provider because two producers may mint the same string, and a key is linked once:
+    repointing it at another entity would make the identity ambiguous, so that is refused.
+    """
+
+    def find(self, provider_id: str, tag: str, value: str) -> str | None:
+        row = self._conn.execute(
+            "SELECT entity_id FROM external_ref WHERE provider_id = ? AND tag = ? AND value = ?",
+            (provider_id, tag, value),
+        ).fetchone()
+        return None if row is None else str(row["entity_id"])
+
+    def link(
+        self,
+        provider_id: str,
+        tag: str,
+        value: str,
+        entity_id: str,
+        *,
+        at: datetime | None = None,
+    ) -> ProvenanceEvent | None:
+        """Point one key at one entity; re-linking the same pair writes nothing."""
+        self._require("provider", provider_id, why="an identity key is scoped to its producer")
+        existing = self.find(provider_id, tag, value)
+        if existing == entity_id:
+            return None
+        if existing is not None:
+            raise RepositoryError(
+                f"{provider_id} already maps {tag} {value!r} to {existing}; refusing to repoint it "
+                f"at {entity_id}, because one producer id cannot name two records"
+            )
+
+        return self._apply(
+            provenance_log.Mutation(
+                entity_id=entity_id,
+                action=ProvenanceAction.UPDATED,
+                actor_kind=self.actor,
+                after={"external_ref": {"provider_id": provider_id, "tag": tag, "value": value}},
+                reason=f"identity key {tag}",
+            ),
+            (
+                (
+                    "INSERT INTO external_ref (provider_id, tag, value, entity_id)"
+                    " VALUES (?, ?, ?, ?)",
+                    (provider_id, tag, value, entity_id),
+                ),
+            ),
+            at=at,
+        )
+
+
+# ------------------------------------------------------------------ meta
+
+
+class MetaRepository(_Writer):
+    """Small bookkeeping values the dashboard reads, such as the last import summary.
+
+    Not a research record: no audit entry, and overwriting a key is the intended behaviour.
+    """
+
+    def get(self, key: str) -> str | None:
+        row = self._conn.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
+        return None if row is None else str(row["value"])
+
+    def set(self, key: str, value: str, *, at: datetime | None = None) -> None:
+        if not key.strip():
+            raise RepositoryError("a meta row needs a key; an unnamed value cannot be read back")
+        _, stamp = _clock(at)
+        self._conn.execute(
+            "INSERT INTO meta (key, value, updated_at) VALUES (?, ?, ?)"
+            " ON CONFLICT (key) DO UPDATE SET"
+            " value = excluded.value, updated_at = excluded.updated_at",
+            (key, value, stamp),
+        )
 
 
 # ------------------------------------------------------------------ contradiction
