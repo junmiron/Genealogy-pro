@@ -225,6 +225,20 @@ def test_reimport_duplicates_only_the_record_without_a_uid(db: sqlite3.Connectio
     assert any(f.code is FindingCode.RECORD_WITHOUT_UID for f in second.findings)
 
 
+def test_two_blocks_stating_the_same_claim_count_one_row(db: sqlite3.Connection) -> None:
+    """A content-key match inside one file reuses the row it just created, and says so once."""
+    data = person_file(
+        UID,
+        "1 BIRT\r\n2 DATE 8 SEP 1940\r\n1 BIRT\r\n2 DATE 8 SEP 1940\r\n",
+    )
+
+    result = run(db, data)
+
+    assert result.counts["claim"].created == 1
+    assert result.counts["claim"].reused == 0
+    assert count(db, "claim") == 1
+
+
 def test_dry_run_reports_what_it_would_write_and_writes_nothing(db: sqlite3.Connection) -> None:
     """A dry run is the real import rolled back, so its counts are not an estimate."""
     result = run(db, dry_run=True)

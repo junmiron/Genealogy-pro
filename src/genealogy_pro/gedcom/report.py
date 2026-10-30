@@ -6,10 +6,11 @@ errors first, so two runs over the same bytes produce identical output and diffs
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Final
 
 from genealogy_pro.gedcom.parse.model import ParsedGedcom, ParsedRecord
-from genealogy_pro.gedcom.repair import FindingSeverity, format_finding
+from genealogy_pro.gedcom.repair import Finding, FindingSeverity, format_finding
 
 _SEVERITY_ORDER: Final[tuple[FindingSeverity, ...]] = (
     FindingSeverity.ERROR,
@@ -25,13 +26,9 @@ def render_repair_report(parsed: ParsedGedcom) -> str:
     before warnings before info), and a verdict line that states whether an import could proceed.
     """
     lines = [_envelope_line(parsed), _census_line(parsed.records)]
-
-    for severity in _SEVERITY_ORDER:
-        group = [f for f in parsed.findings if f.severity is severity]
-        if not group:
-            continue
-        lines.append(f"{len(group)} {severity.value} finding(s):")
-        lines.extend(f"  {format_finding(finding)}" for finding in group)
+    findings = render_findings(parsed.findings)
+    if findings:
+        lines.append(findings)
 
     errors = sum(1 for f in parsed.findings if f.severity is FindingSeverity.ERROR)
     if errors:
@@ -39,6 +36,21 @@ def render_repair_report(parsed: ParsedGedcom) -> str:
     else:
         lines.append("verdict: no errors; safe to import (warnings are advisory)")
 
+    return "\n".join(lines)
+
+
+def render_findings(findings: Sequence[Finding]) -> str:
+    """Render findings grouped by severity, errors first, one readable line each.
+
+    Empty when there is nothing to report, so a caller can print the block only when it exists.
+    """
+    lines: list[str] = []
+    for severity in _SEVERITY_ORDER:
+        group = [f for f in findings if f.severity is severity]
+        if not group:
+            continue
+        lines.append(f"{len(group)} {severity.value} finding(s):")
+        lines.extend(f"  {format_finding(finding)}" for finding in group)
     return "\n".join(lines)
 
 

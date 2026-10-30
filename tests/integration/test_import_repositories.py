@@ -14,7 +14,7 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Iterator
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -127,7 +127,14 @@ def test_person_update_touches_only_the_columns_that_changed(db: sqlite3.Connect
         birth_year=1884,
     )
 
-    event = PersonRepository(db).update(changed, reason="re-import")
+    created_at = datetime.fromisoformat(
+        db.execute("SELECT created_at FROM person WHERE id = ?", (person.id,)).fetchone()[
+            "created_at"
+        ]
+    )
+    event = PersonRepository(db).update(
+        changed, reason="re-import", at=created_at + timedelta(seconds=1)
+    )
 
     assert event is not None
     assert event.action.value == "updated"

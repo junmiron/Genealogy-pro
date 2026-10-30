@@ -10,7 +10,8 @@ from __future__ import annotations
 from pathlib import Path
 
 from genealogy_pro.gedcom.parse.records import parse
-from genealogy_pro.gedcom.report import render_repair_report
+from genealogy_pro.gedcom.repair import Finding, FindingCode, FindingSeverity
+from genealogy_pro.gedcom.report import render_findings, render_repair_report
 from genealogy_pro.gedcom.tokenizer import TokenizedFile, tokenize
 
 FIXTURE = (
@@ -68,3 +69,24 @@ def test_empty_file_report_names_the_problem() -> None:
     assert "record census: (none)" in report
     assert "EMPTY_FILE" in report
     assert report.endswith("verdict: 1 error(s); import would abort or skip records")
+
+
+def test_render_findings_groups_by_severity_errors_first() -> None:
+    findings = (
+        Finding(FindingCode.VENDOR_TAG_PRESERVED, FindingSeverity.INFO, "kept _MARNM"),
+        Finding(FindingCode.RECORD_WITHOUT_UID, FindingSeverity.WARNING, "no _UID", line_no=7),
+        Finding(FindingCode.DANGLING_POINTER, FindingSeverity.ERROR, "no @F9@"),
+    )
+
+    assert render_findings(findings).splitlines() == [
+        "1 error finding(s):",
+        "  ERROR DANGLING_POINTER: no @F9@",
+        "1 warning finding(s):",
+        "  WARNING RECORD_WITHOUT_UID (line 7): no _UID",
+        "1 info finding(s):",
+        "  INFO VENDOR_TAG_PRESERVED: kept _MARNM",
+    ]
+
+
+def test_render_findings_is_empty_when_there_is_nothing_to_report() -> None:
+    assert render_findings(()) == ""

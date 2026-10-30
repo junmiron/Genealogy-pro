@@ -2,21 +2,25 @@
 
 Inspect is read-only by contract (mapping doc §8): it parses the file and prints what an import
 would see -- repair report plus coverage-gap preview -- without touching any database. Import
-lands in a later slice of Task 1.5.
+writes those drafts in one transaction, or runs the same import and rolls it back for `--dry-run`.
 """
 
 from __future__ import annotations
 
 import argparse
+import sqlite3
 import sys
 from pathlib import Path
 
 from genealogy_pro.app.exit_codes import EXIT_FAILURE, EXIT_OK
 from genealogy_pro.gedcom.gaps import coverage_gaps, render_gap_preview
+from genealogy_pro.gedcom.importer import ImportRequest, import_gedcom, render_import_summary
 from genealogy_pro.gedcom.parse.records import parse
 from genealogy_pro.gedcom.repair import FindingSeverity
-from genealogy_pro.gedcom.report import render_repair_report
+from genealogy_pro.gedcom.report import render_findings, render_repair_report
 from genealogy_pro.gedcom.tokenizer import tokenize
+from genealogy_pro.storage.engine import EngineError, connect
+from genealogy_pro.storage.repositories import RepositoryError
 
 
 def handle_gedcom_inspect(args: argparse.Namespace) -> int:
@@ -39,3 +43,51 @@ def handle_gedcom_inspect(args: argparse.Namespace) -> int:
 
     errors = sum(1 for f in parsed.findings if f.severity is FindingSeverity.ERROR)
     return EXIT_OK if errors == 0 else EXIT_FAILURE
+
+
+def handle_gedcom_import(args: argparse.Namespace) -> int:
+    """Import a GEDCOM file, or report what a dry run would write without writing it.
+
+    Exit 0 when the run (real or dry) wrote with zero error-severity findings; exit 4 when the
+    file or database cannot be read, or the import aborted or skipped a record for an error
+    finding -- warnings are printed, not fatal (mapping doc §8).
+    """
+    path = Path(str(args.file))
+    try:
+        data = path.read_bytes()
+    except OSError as exc:
+        print(f"gpro gedcom import: cannot read {path}: {exc}", file=sys.stderr)
+        return EXIT_FAILURE
+
+    db_path = Path(str(args.db))
+    if not db_path.exists():
+        message = f"gpro gedcom import: no database at {db_path}; run `gpro db init` first"
+        print(message, file=sys.stderr)
+        return EXIT_FAILURE
+
+    try:
+        conn = connect(db_path)
+    except (EngineError, sqlite3.Error) as exc:
+        print(f"gpro gedcom import: cannot open {db_path}: {exc}", file=sys.stderr)
+        return EXIT_FAILURE
+
+    try:
+        result = import_gedcom(
+            conn,
+            ImportRequest(data=data, file_name=path.name, dry_run=bool(args.dry_run)),
+        )
+    except (EngineError, sqlite3.Error, RepositoryError) as exc:
+        print(f"gpro gedcom import: {exc}", file=sys.stderr)
+        return EXIT_FAILURE
+    finally:
+        conn.close()
+
+    print(render_import_summary(result))
+    findings = render_findings(result.findings)
+    if findings:
+        print()
+        print(findings)
+    print()
+    print(render_gap_preview(result.gaps))
+
+    return EXIT_OK if not result.aborted and result.errors == 0 else EXIT_FAILURE

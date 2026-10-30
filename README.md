@@ -9,10 +9,10 @@ runtime — the app is fully functional without it).
 
 ## Status
 
-Specification approved · **M0 foundation complete, checkpoint in review** — Tasks 0.1–0.9 delivered
+Specification approved · **M0 foundation complete, M1 in progress** — Tasks 0.1–0.9 and 1.5 delivered
 (CLI, domain model, dates, names, places, storage engine + migrations, provenance log + guarded
-repositories, graph traversal port, FTS5 search, lossless backup/restore). Progress ledger:
-[tasks/todo.md](tasks/todo.md).
+repositories, graph traversal port, FTS5 search, lossless backup/restore, GEDCOM 5.5.1 inspect and
+import with a repair report and coverage-gap preview). Progress ledger: [tasks/todo.md](tasks/todo.md).
 
 | Document | Purpose |
 |---|---|
@@ -39,6 +39,8 @@ uv run pytest -q                         # unit + integration tests
 uv run gpro db init                      # create + migrate data/genealogy.db        — implemented
 uv run gpro db backup --out backups/     # verified JSONL archive, one .tar.gz       — implemented
 uv run gpro db restore --in BACKUP --db NEW.db   # empty target only                — implemented
+uv run gpro gedcom inspect tree.ged      # repair report + gap preview, no database — implemented
+uv run gpro gedcom import tree.ged       # write the tree (--dry-run to preview)     — implemented
 ```
 
 `--db` defaults to `data/genealogy.db`. A backup is a `.tar.gz` holding `manifest.json` plus one JSONL
@@ -46,9 +48,16 @@ file per table, each with its own sha256; two backups of unchanged data are byte
 verifies the whole archive before it opens a database, then loads in one transaction behind a foreign-key
 and audit-chain check — so the only outcomes are "restored" and "untouched".
 
-Not built yet, and reported as such: `gpro gedcom inspect|import` (Task 1.5/1.6), `gpro ai preflight`
-(Task 1.9) and `gpro serve` with the web workspace (Task 1.12). Unbuilt commands exit `3` and name the
-task that will build them, so a stub can never look like working software.
+GEDCOM import writes one transaction: provider, tree source, persons, event and family claims, evidence,
+media objects and the place queue. Re-importing the same export is a no-op for every record carrying a
+`_UID`; a record without one is duplicated with a `RECORD_WITHOUT_UID` warning rather than guessed at.
+`--dry-run` runs the real import and rolls it back, so its counts are what would be written. Exit `0`
+means no error findings; exit `4` means the file or database was unusable, or the import aborted or
+skipped a record.
+
+Not built yet, and reported as such: `gpro ai preflight` (Task 1.9) and `gpro serve` with the web
+workspace (Task 1.12). Unbuilt commands exit `3` and name the task that will build them, so a stub can
+never look like working software.
 
 ## Focus
 

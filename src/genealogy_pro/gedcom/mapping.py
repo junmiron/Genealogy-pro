@@ -268,18 +268,22 @@ def _uid_ref(record: ParsedRecord) -> tuple[ExternalRefDraft, ...]:
     return (ExternalRefDraft("_UID", uid),) if uid else ()
 
 
-def _require_uid(record: ParsedRecord, findings: list[Finding], kind: str) -> None:
-    """Name the records that re-import cannot match, instead of duplicating them silently."""
+def _require_uid(
+    record: ParsedRecord, findings: list[Finding], kind: str, fallback: str | None = None
+) -> None:
+    """Name the records re-import cannot anchor to a producer id, and how it can still match."""
     if _uid_ref(record):
         return
+    consequence = (
+        f"re-import cannot match this {kind} and will create another"
+        if fallback is None
+        else f"re-import can only match this {kind} by {fallback}"
+    )
     findings.append(
         Finding(
             code=FindingCode.RECORD_WITHOUT_UID,
             severity=FindingSeverity.WARNING,
-            message=(
-                f"{record.tag} {record.id} states no _UID, so re-import cannot match this {kind} "
-                "and will create another"
-            ),
+            message=f"{record.tag} {record.id} states no _UID, so {consequence}",
             line_no=record.lines[0].line_no,
         )
     )
@@ -387,7 +391,7 @@ def _source_drafts(
     drafts: list[SourceDraft] = []
     for record in records:
         if record.tag == "SOUR" and record.id is not None:
-            _require_uid(record, findings, "source")
+            _require_uid(record, findings, "source", "its own text")
             drafts.append(_source_record_draft(record, context, id_factory))
     drafts.extend(_inline_source_drafts(records, context, id_factory))
     return tuple(drafts)
@@ -692,49 +696,101 @@ def _place_candidates(claims: Sequence[ClaimDraft]) -> tuple[str, ...]:
 # --------------------------------------------------------------------------- media
 
 
+@dataclass(frozen=True, slots=True)
+class _MediaBlock:
+    """One OBJE block: a level-0 record, or an inline block under a person/family/source."""
+
+    lines: tuple[GedcomLine, ...]
+    owner_id: str
+    external_refs: tuple[ExternalRefDraft, ...]
+    record: ParsedRecord | None
+
+
 def _media_drafts(
     records: Sequence[ParsedRecord], id_factory: IdFactory, findings: list[Finding]
 ) -> tuple[MediaDraft, ...]:
-    """OBJE records as URL-carrying media objects; ``FILE`` is read here and nowhere else (§1)."""
+    """Every OBJE block as a URL-carrying media object; ``FILE`` is read here and nowhere else (§1).
+
+    Both shapes the format allows are read: a level-0 ``OBJE`` record and an inline ``OBJE`` block
+    under a person, family or source. An inline block that only points at a level-0 record is a
+    reference to that object, not a second one. Identity is the record's ``_UID`` when it has one,
+    otherwise the URL: an inline block is not a record and needs no ``_UID`` to re-import cleanly.
+    """
     drafts: list[MediaDraft] = []
-    for record in records:
-        if record.tag != "OBJE" or record.id is None:
-            continue
-        location = (record.first_value("FILE") or "").strip()
-        if not location:
+    seen_urls: set[str] = set()
+    for block in _media_blocks(records):
+        location = _object_location(block.lines)
+        if location is None:
             findings.append(
                 Finding(
                     code=FindingCode.MEDIA_WITHOUT_FILE,
                     severity=FindingSeverity.ERROR,
                     message=(
-                        f"media object {record.id} states no FILE, so it points at nothing and is "
-                        "not imported; the record is preserved"
+                        f"media object {block.owner_id} states no FILE, so it points at "
+                        "nothing and is not imported; the record is preserved"
                     ),
-                    line_no=record.lines[0].line_no,
+                    line_no=block.lines[0].line_no,
                 )
             )
             continue
-        _require_uid(record, findings, "media object")
+        if location in seen_urls:
+            continue
+        seen_urls.add(location)
+        if block.record is not None:
+            _require_uid(block.record, findings, "media object", "its URL")
         drafts.append(
             MediaDraft(
-                record_id=record.id,
+                record_id=block.owner_id,
                 media=MediaObject(
                     id=id_factory(IdPrefix.MEDIA),
-                    mime_type=_mime_type(location, _object_form(record)),
+                    mime_type=_mime_type(location, _object_form(block.lines)),
                     url=location,
                 ),
-                external_refs=_uid_ref(record),
+                external_refs=block.external_refs,
             )
         )
     return tuple(drafts)
 
 
-def _object_form(record: ParsedRecord) -> str | None:
+def _media_blocks(records: Sequence[ParsedRecord]) -> tuple[_MediaBlock, ...]:
+    """The OBJE blocks of one file, in file order, with references resolved to the record itself."""
+    blocks: list[_MediaBlock] = []
+    for record in records:
+        if record.tag == "OBJE":
+            if record.id is None:
+                blocks.append(_MediaBlock(record.lines, "OBJE", (), None))
+            else:
+                blocks.append(_MediaBlock(record.lines, record.id, _uid_ref(record), record))
+            continue
+        owner_id = record.id or record.tag
+        for block in record.blocks("OBJE"):
+            if _is_pointer((block[0].value or "").strip()):
+                continue
+            blocks.append(_MediaBlock(block, owner_id, (), None))
+    return tuple(blocks)
+
+
+def _object_location(lines: Sequence[GedcomLine]) -> str | None:
+    """The ``FILE`` value one level below the OBJE line, or ``None`` when the block states none."""
+    base = lines[0].level
+    for line in lines[1:]:
+        if line.level == base + 1 and line.tag == "FILE":
+            value = (line.value or "").strip()
+            return value or None
+    return None
+
+
+def _object_form(lines: Sequence[GedcomLine]) -> str | None:
     """``FILE > FORM`` when the producer states one: better than any suffix guess."""
-    for block in record.blocks("FILE"):
-        form = _level2_value(block, "FORM")
-        if form:
-            return form
+    base = lines[0].level
+    for index, line in enumerate(lines[1:], start=1):
+        if line.level != base + 1 or line.tag != "FILE":
+            continue
+        for child in lines[index + 1 :]:
+            if child.level <= base + 1:
+                break
+            if child.level == base + 2 and child.tag == "FORM" and child.value:
+                return child.value.strip()
     return None
 
 

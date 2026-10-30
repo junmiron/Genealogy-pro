@@ -28,7 +28,7 @@ from genealogy_pro.app.exit_codes import (
     EXIT_OK,
     EXIT_USAGE_ERROR,
 )
-from genealogy_pro.app.gedcom_commands import handle_gedcom_inspect
+from genealogy_pro.app.gedcom_commands import handle_gedcom_import, handle_gedcom_inspect
 
 #: Exit codes live in `exit_codes` (handlers need them without importing this module back); they are
 #: re-exported here because the CLI is what a caller or test reaches for when asking how it failed.
@@ -63,13 +63,13 @@ HANDLERS: dict[CommandPath, Handler] = {
     ("db", "backup"): handle_db_backup,
     ("db", "restore"): handle_db_restore,
     ("gedcom", "inspect"): handle_gedcom_inspect,
+    ("gedcom", "import"): handle_gedcom_import,
 }
 
 #: Not built yet -> the task in tasks/todo.md that will build it. Declared explicitly so a stub can
 #: never be mistaken for working software: running one prints to stderr and exits non-zero.
 STUBS: Final[dict[CommandPath, str]] = {
     ("ai", "preflight"): "Task 1.9 (LM Studio bridge + preflight)",
-    ("gedcom", "import"): "Task 1.5 (GEDCOM importer)",
     ("serve",): "Task 1.12 (app shell vertical slice)",
 }
 
@@ -125,6 +125,7 @@ def build_parser() -> argparse.ArgumentParser:
             "  gpro db backup --out backups/     lossless JSONL snapshot\n"
             "  gpro ai preflight                 probe LM Studio and report capabilities\n"
             "  gpro gedcom inspect tree.ged      parse report without touching the database\n"
+            "  gpro gedcom import tree.ged       write the tree, or --dry-run to preview\n"
             "  gpro serve                        open the research workspace on localhost\n"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,

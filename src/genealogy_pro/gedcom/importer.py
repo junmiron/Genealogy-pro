@@ -377,7 +377,7 @@ def _write_claims(
         support_ids, citations = _supports(ctx, evidence, draft, source_ids)
         existing = repo.find_matching(claim, roles)
         if existing is not None:
-            ctx.counters.add("claim", reused=1)
+            ctx.counters.touch("claim", existing, created=False)
             _attach_missing_supports(ctx, repo, existing, support_ids, citations)
             continue
 
@@ -389,7 +389,7 @@ def _write_claims(
             at=ctx.moment,
         )
         _link_refs(ctx, draft.external_refs, claim.id)
-        ctx.counters.add("claim", created=1)
+        ctx.counters.touch("claim", claim.id, created=True)
 
 
 def _supports(

@@ -250,6 +250,22 @@ def test_only_a_record_without_a_uid_is_flagged_in_the_fixture(ids: IdFactory) -
     assert "I3" in finding.message
 
 
+def test_a_source_without_a_uid_says_it_is_matched_by_its_text(ids: IdFactory) -> None:
+    mapped = _mapped("0 @S1@ SOUR\n1 DATA\n2 TEXT Parish register", ids)
+
+    (finding,) = mapped.findings
+    assert finding.code is FindingCode.RECORD_WITHOUT_UID
+    assert "by its own text" in finding.message
+
+
+def test_a_media_record_without_a_uid_says_it_is_matched_by_its_url(ids: IdFactory) -> None:
+    mapped = _mapped("0 @O1@ OBJE\n1 FILE https://example.org/a.jpg", ids)
+
+    (finding,) = mapped.findings
+    assert finding.code is FindingCode.RECORD_WITHOUT_UID
+    assert "by its URL" in finding.message
+
+
 # ------------------------------------------------------------------ the traps, one at a time
 
 
@@ -409,6 +425,83 @@ def test_a_media_record_without_a_file_is_reported_and_skipped(ids: IdFactory) -
 
     assert mapped.media == ()
     assert _codes(mapped) == [FindingCode.MEDIA_WITHOUT_FILE]
+
+
+def test_an_inline_obje_under_a_person_becomes_a_media_object(ids: IdFactory) -> None:
+    """MyHeritage writes photos inline; the block is a media object even without a record id."""
+    text = (
+        "0 @I1@ INDI\n"
+        "1 _UID p\n"
+        "1 NAME A /B/\n"
+        "1 OBJE\n"
+        "2 FORM image/jpeg\n"
+        "2 FILE https://example.org/photo.jpg\n"
+        "2 _PHOTO_RIN 7"
+    )
+    mapped = _mapped(text, ids)
+
+    (draft,) = mapped.media
+    assert draft.record_id == "I1"
+    assert draft.media.url == "https://example.org/photo.jpg"
+    assert draft.media.mime_type == "image/jpeg"
+    assert draft.external_refs == ()  # the URL is the identity; an inline block has no _UID
+    assert _codes(mapped) == []
+
+
+def test_an_inline_obje_pointer_does_not_duplicate_the_record(ids: IdFactory) -> None:
+    text = (
+        "0 @O1@ OBJE\n1 _UID a\n1 FILE https://example.org/photo.jpg\n"
+        "0 @I1@ INDI\n1 _UID p\n1 NAME A /B/\n1 OBJE @O1@\n"
+    )
+    mapped = _mapped(text, ids)
+
+    (draft,) = mapped.media
+    assert draft.record_id == "O1"
+    assert draft.external_refs[0].value == "a"
+
+
+def test_the_same_inline_url_is_one_media_object(ids: IdFactory) -> None:
+    text = (
+        "0 @I1@ INDI\n1 _UID p\n1 NAME A /B/\n"
+        "1 OBJE\n2 FILE https://example.org/photo.jpg\n"
+        "0 @I2@ INDI\n1 _UID q\n1 NAME C /D/\n"
+        "1 OBJE\n2 FILE https://example.org/photo.jpg\n"
+    )
+    mapped = _mapped(text, ids)
+
+    assert len(mapped.media) == 1
+
+
+def test_an_inline_obje_without_a_file_is_reported_with_its_owner(ids: IdFactory) -> None:
+    text = "0 @I1@ INDI\n1 _UID p\n1 NAME A /B/\n1 OBJE\n2 _PHOTO_RIN 1"
+    mapped = _mapped(text, ids)
+
+    assert mapped.media == ()
+    (finding,) = mapped.findings
+    assert finding.code is FindingCode.MEDIA_WITHOUT_FILE
+    assert "I1" in finding.message
+
+
+def test_a_level_zero_obje_without_a_record_id_is_still_mapped(ids: IdFactory) -> None:
+    """A malformed `0 OBJE` has no record id, but its URL is still a usable identity."""
+    mapped = _mapped("0 OBJE\n1 FILE https://example.org/a.jpg", ids)
+
+    (draft,) = mapped.media
+    assert draft.record_id == "OBJE"
+    assert draft.media.url == "https://example.org/a.jpg"
+    assert draft.external_refs == ()
+    assert _codes(mapped) == []
+
+
+def test_a_form_after_another_file_child_still_wins(ids: IdFactory) -> None:
+    text = (
+        "0 @O1@ OBJE\n1 _UID a\n1 FILE https://example.org/photo.jpg\n"
+        "2 TITL A photo\n2 FORM image/webp"
+    )
+    mapped = _mapped(text, ids)
+
+    (draft,) = mapped.media
+    assert draft.media.mime_type == "image/webp"
 
 
 def test_a_duplicate_record_id_keeps_the_first_copy(ids: IdFactory) -> None:
