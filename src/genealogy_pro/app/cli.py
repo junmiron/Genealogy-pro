@@ -21,7 +21,10 @@ from collections.abc import Callable, Sequence
 from typing import Final
 
 from genealogy_pro import __version__
-from genealogy_pro.app.capture_commands import handle_capture_media
+from genealogy_pro.app.capture_commands import (
+    handle_capture_evidence,
+    handle_capture_media,
+)
 from genealogy_pro.app.db_commands import handle_db_backup, handle_db_init, handle_db_restore
 from genealogy_pro.app.exit_codes import (
     EXIT_FAILURE,
@@ -30,7 +33,9 @@ from genealogy_pro.app.exit_codes import (
     EXIT_USAGE_ERROR,
 )
 from genealogy_pro.app.gedcom_commands import handle_gedcom_import, handle_gedcom_inspect
+from genealogy_pro.capture.evidence import DEFAULT_EVIDENCE_TYPE, DEFAULT_TIER
 from genealogy_pro.capture.media import DEFAULT_LIBRARY
+from genealogy_pro.domain.enums import EvidenceType
 
 #: Exit codes live in `exit_codes` (handlers need them without importing this module back); they are
 #: re-exported here because the CLI is what a caller or test reaches for when asking how it failed.
@@ -54,6 +59,7 @@ COMMAND_PATHS: Final[frozenset[CommandPath]] = frozenset(
         ("db", "restore"),
         ("ai", "preflight"),
         ("capture", "media"),
+        ("capture", "evidence"),
         ("gedcom", "inspect"),
         ("gedcom", "import"),
         ("serve",),
@@ -66,6 +72,7 @@ HANDLERS: dict[CommandPath, Handler] = {
     ("db", "backup"): handle_db_backup,
     ("db", "restore"): handle_db_restore,
     ("capture", "media"): handle_capture_media,
+    ("capture", "evidence"): handle_capture_evidence,
     ("gedcom", "inspect"): handle_gedcom_inspect,
     ("gedcom", "import"): handle_gedcom_import,
 }
@@ -113,6 +120,81 @@ def command_path(args: argparse.Namespace) -> CommandPath | None:
     if isinstance(action, str):
         return (group, action)
     return (group,)
+
+
+def _add_capture(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """The `capture` group: manual intake, both commands writing research rows honestly."""
+    capture = subparsers.add_parser("capture", help="manual intake: scans and hand-entered facts")
+    capture_actions = capture.add_subparsers(dest="action", metavar="<action>", required=True)
+
+    capture_media = capture_actions.add_parser(
+        "media", help="store a scan or photo in the media library by content address"
+    )
+    capture_media.add_argument("file", help="path to the file to capture")
+    capture_media.add_argument("--person", help="live person id to link the file to (PER-…)")
+    capture_media.add_argument("--claim", help="live conclusion id to link the file to (CLM-…)")
+    capture_media.add_argument(
+        "--role", default="depicts", help="how the file relates to its owner (default: %(default)s)"
+    )
+    capture_media.add_argument(
+        "--url",
+        help="address the saved bytes came from (provenance only; capture never fetches)",
+    )
+    capture_media.add_argument(
+        "--mime", help="content type, when the file name does not say it (image/jpeg)"
+    )
+    capture_media.add_argument(
+        "--library",
+        default=DEFAULT_LIBRARY,
+        help="media library directory (default: %(default)s)",
+    )
+    capture_media.add_argument(
+        "--db", default=DEFAULT_DB_PATH, help="database file (default: %(default)s)"
+    )
+
+    capture_evidence = capture_actions.add_parser(
+        "evidence", help="type a fact from a record: citation, extract, conclusion"
+    )
+    capture_evidence.add_argument("--person", required=True, help="subject person id (PER-…)")
+    capture_evidence.add_argument(
+        "--type",
+        required=True,
+        choices=sorted(t.value for t in DEFAULT_EVIDENCE_TYPE),
+        help="kind of conclusion this fact supports",
+    )
+    capture_evidence.add_argument(
+        "--extract", required=True, help="what the record says, quoted as written"
+    )
+    capture_evidence.add_argument(
+        "--citation", required=True, help="how to find the document again (mandatory)"
+    )
+    capture_evidence.add_argument("--title", required=True, help="what the document is")
+    capture_evidence.add_argument(
+        "--value", help="the asserted value, if distinct from the extract"
+    )
+    capture_evidence.add_argument("--date", help='event date, as written ("3 Jan 1884")')
+    capture_evidence.add_argument(
+        "--url", help="saved record address; it is written into the citation, not hidden beside it"
+    )
+    capture_evidence.add_argument(
+        "--tier",
+        type=int,
+        choices=[1, 2, 3, 4, 5],
+        default=int(DEFAULT_TIER),
+        help="source tier 1=primary … 5=oral history (default: %(default)s)",
+    )
+    capture_evidence.add_argument(
+        "--evidence-type",
+        choices=sorted(t.value for t in EvidenceType),
+        help="what the extract asserts (default follows --type)",
+    )
+    capture_evidence.add_argument(
+        "--created", help='when the document itself was made, as written ("1884")'
+    )
+    capture_evidence.add_argument("--language", help="language of the record (gl, es, …)")
+    capture_evidence.add_argument(
+        "--db", default=DEFAULT_DB_PATH, help="database file (default: %(default)s)"
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -196,34 +278,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--db", default=DEFAULT_DB_PATH, help="database file (default: %(default)s)"
     )
 
-    # --- capture ---------------------------------------------------------------
-    capture = subparsers.add_parser("capture", help="manual intake: scans and hand-entered facts")
-    capture_actions = capture.add_subparsers(dest="action", metavar="<action>", required=True)
-
-    capture_media = capture_actions.add_parser(
-        "media", help="store a scan or photo in the media library by content address"
-    )
-    capture_media.add_argument("file", help="path to the file to capture")
-    capture_media.add_argument("--person", help="live person id to link the file to (PER-…)")
-    capture_media.add_argument("--claim", help="live conclusion id to link the file to (CLM-…)")
-    capture_media.add_argument(
-        "--role", default="depicts", help="how the file relates to its owner (default: %(default)s)"
-    )
-    capture_media.add_argument(
-        "--url",
-        help="address the saved bytes came from (provenance only; capture never fetches)",
-    )
-    capture_media.add_argument(
-        "--mime", help="content type, when the file name does not say it (image/jpeg)"
-    )
-    capture_media.add_argument(
-        "--library",
-        default=DEFAULT_LIBRARY,
-        help="media library directory (default: %(default)s)",
-    )
-    capture_media.add_argument(
-        "--db", default=DEFAULT_DB_PATH, help="database file (default: %(default)s)"
-    )
+    _add_capture(subparsers)
 
     # --- serve -----------------------------------------------------------------
     serve = subparsers.add_parser("serve", help="run the API and web workspace on localhost")
