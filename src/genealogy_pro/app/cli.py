@@ -21,6 +21,7 @@ from collections.abc import Callable, Sequence
 from typing import Final
 
 from genealogy_pro import __version__
+from genealogy_pro.app.capture_commands import handle_capture_media
 from genealogy_pro.app.db_commands import handle_db_backup, handle_db_init, handle_db_restore
 from genealogy_pro.app.exit_codes import (
     EXIT_FAILURE,
@@ -29,6 +30,7 @@ from genealogy_pro.app.exit_codes import (
     EXIT_USAGE_ERROR,
 )
 from genealogy_pro.app.gedcom_commands import handle_gedcom_import, handle_gedcom_inspect
+from genealogy_pro.capture.media import DEFAULT_LIBRARY
 
 #: Exit codes live in `exit_codes` (handlers need them without importing this module back); they are
 #: re-exported here because the CLI is what a caller or test reaches for when asking how it failed.
@@ -51,6 +53,7 @@ COMMAND_PATHS: Final[frozenset[CommandPath]] = frozenset(
         ("db", "backup"),
         ("db", "restore"),
         ("ai", "preflight"),
+        ("capture", "media"),
         ("gedcom", "inspect"),
         ("gedcom", "import"),
         ("serve",),
@@ -62,6 +65,7 @@ HANDLERS: dict[CommandPath, Handler] = {
     ("db", "init"): handle_db_init,
     ("db", "backup"): handle_db_backup,
     ("db", "restore"): handle_db_restore,
+    ("capture", "media"): handle_capture_media,
     ("gedcom", "inspect"): handle_gedcom_inspect,
     ("gedcom", "import"): handle_gedcom_import,
 }
@@ -189,6 +193,35 @@ def build_parser() -> argparse.ArgumentParser:
         "--dry-run", action="store_true", help="report what would be written, write nothing"
     )
     gedcom_import.add_argument(
+        "--db", default=DEFAULT_DB_PATH, help="database file (default: %(default)s)"
+    )
+
+    # --- capture ---------------------------------------------------------------
+    capture = subparsers.add_parser("capture", help="manual intake: scans and hand-entered facts")
+    capture_actions = capture.add_subparsers(dest="action", metavar="<action>", required=True)
+
+    capture_media = capture_actions.add_parser(
+        "media", help="store a scan or photo in the media library by content address"
+    )
+    capture_media.add_argument("file", help="path to the file to capture")
+    capture_media.add_argument("--person", help="live person id to link the file to (PER-…)")
+    capture_media.add_argument("--claim", help="live conclusion id to link the file to (CLM-…)")
+    capture_media.add_argument(
+        "--role", default="depicts", help="how the file relates to its owner (default: %(default)s)"
+    )
+    capture_media.add_argument(
+        "--url",
+        help="address the saved bytes came from (provenance only; capture never fetches)",
+    )
+    capture_media.add_argument(
+        "--mime", help="content type, when the file name does not say it (image/jpeg)"
+    )
+    capture_media.add_argument(
+        "--library",
+        default=DEFAULT_LIBRARY,
+        help="media library directory (default: %(default)s)",
+    )
+    capture_media.add_argument(
         "--db", default=DEFAULT_DB_PATH, help="database file (default: %(default)s)"
     )
 

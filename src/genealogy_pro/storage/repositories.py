@@ -35,7 +35,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import Enum
 from types import MappingProxyType
@@ -1560,6 +1560,67 @@ class MediaRepository(_Writer):
             (url,),
         ).fetchone()
         return None if row is None else str(row["id"])
+
+    def find_by_sha256(self, sha256: str) -> str | None:
+        """The live object already holding these bytes, however a copy was named."""
+        row = self._conn.execute(
+            "SELECT id FROM media_object WHERE sha256 = ? AND tombstoned_at IS NULL"
+            " ORDER BY created_at, id LIMIT 1",
+            (sha256,),
+        ).fetchone()
+        return None if row is None else str(row["id"])
+
+    def attach_local(
+        self,
+        media_id: str,
+        *,
+        path: str,
+        sha256: str,
+        reason: str = "bytes captured into the local library",
+        at: datetime | None = None,
+    ) -> ProvenanceEvent:
+        """Give a URL-only row the bytes ADR-014 promised at capture time — the row stays one row.
+
+        A row that already carries a hash keeps it: a content address is never rewritten in place,
+        because every earlier statement about those bytes relied on the hash it was told.
+        """
+        before = self.get(media_id)
+        if before is None:
+            raise RecordNotFoundError(f"no live media {media_id} to attach bytes to")
+        if len(sha256) != 64:
+            raise RepositoryError(
+                "sha256 must be 64 hexadecimal characters; a truncated digest is not an address"
+            )
+        if before.sha256 is not None:
+            raise RepositoryError(
+                f"media {media_id} already holds a content address; merging two objects is a "
+                "separate decision, not a side effect of capturing a file"
+            )
+        holder = self.find_by_sha256(sha256)
+        if holder is not None and holder != media_id:
+            raise RepositoryError(
+                f"another media row ({holder}) already holds those exact bytes; "
+                "one image is one object in this library"
+            )
+        after = replace(before, path=path, sha256=sha256)
+        return self._apply(
+            provenance_log.Mutation(
+                entity_id=media_id,
+                action=ProvenanceAction.UPDATED,
+                actor_kind=self.actor,
+                before=before,
+                after=after,
+                reason=reason,
+            ),
+            (
+                (
+                    "UPDATE media_object SET path = ?, sha256 = ?"
+                    " WHERE id = ? AND tombstoned_at IS NULL",
+                    (path, sha256, media_id),
+                ),
+            ),
+            at=at,
+        )
 
 
 # ------------------------------------------------------------------ media association

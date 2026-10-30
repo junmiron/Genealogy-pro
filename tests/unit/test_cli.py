@@ -25,7 +25,7 @@ def test_help_lists_the_planned_command_groups(capsys: pytest.CaptureFixture[str
 
     assert exit_info.value.code == 0
     out = capsys.readouterr().out
-    for group in ("db", "ai", "gedcom", "serve"):
+    for group in ("db", "ai", "capture", "gedcom", "serve"):
         assert group in out, f"`{group}` missing from `gpro --help`"
 
 
