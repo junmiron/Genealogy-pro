@@ -43,6 +43,7 @@ class IdPrefix(StrEnum):
     CONTRADICTION = "CON"
     PROVIDER = "PRD"
     MEDIA = "MED"
+    MEDIA_LINK = "MLK"
     TRANSCRIPT = "TRS"
     PROVENANCE_EVENT = "PVE"
     RESEARCH_QUESTION = "RQS"

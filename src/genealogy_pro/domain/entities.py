@@ -369,6 +369,33 @@ class MediaObject:
 
 
 @dataclass(frozen=True, slots=True)
+class MediaLink:
+    """Which person or conclusion a media object belongs to (Task 1.7, ADR-015).
+
+    One owner, never two, and never none: a photograph legitimately belongs to two people at
+    once, so that is two links — not one ambiguous row. The owner is a ``Person`` or a ``Claim``
+    (a marriage photograph attaches to the marriage conclusion), which is everything a record
+    in this corpus can point at; a new owner kind must arrive as a schema decision, not as a
+    string in an untyped column that no foreign key can check.
+    """
+
+    id: str
+    media_id: str
+    role: str
+    person_id: str | None = None
+    claim_id: str | None = None
+
+    def __post_init__(self) -> None:
+        _require_text(self.media_id, "media_id", "a link must name the media it connects")
+        _require_text(self.role, "role", "a link must say how the media relates to its owner")
+        if (self.person_id is None) == (self.claim_id is None):
+            raise ValueError(
+                "a media link has exactly one owner: person_id or claim_id, never both and "
+                "never neither — one ambiguous row cannot say whose photograph it is"
+            )
+
+
+@dataclass(frozen=True, slots=True)
 class TranscriptSegment:
     """A span of transcription with its own confidence, never one blended number per page."""
 

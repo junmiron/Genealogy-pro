@@ -66,6 +66,8 @@ RECORD_TABLES: frozenset[str] = frozenset(
         # both alternatives of a disagreement, kept as data so they can be re-scored (SPEC §4)
         "contradiction_side",
         "media_object",
+        # a media object knows whose it is: exactly one person or claim per link (ADR-015)
+        "media_link",
         "transcript_segment",
         "research_question",
         "research_task",
@@ -112,7 +114,7 @@ EXPECTED_TABLES: frozenset[str] = RECORD_TABLES | SEARCH_INDEX_TABLES
 
 #: Migrations applied by `init_database`. Bump it when adding one — a test that passed while a
 #: migration went unapplied would let an unfinished schema change look healthy.
-MIGRATION_COUNT = 6
+MIGRATION_COUNT = 7
 
 
 @pytest.fixture

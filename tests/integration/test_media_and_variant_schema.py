@@ -172,7 +172,11 @@ def test_an_existing_database_upgrades_with_its_media_and_segments_intact(
 
         report = migrate(conn, default_migrations())
 
-        assert [item.version for item in report.applied] == [6]
+        # Derive what was pending, per the Task 1.2 convention: a later migration must not fail
+        # this test for unrelated reasons. What matters here is that the 0006 rebuild rides along.
+        assert [item.version for item in report.applied] == [
+            m.version for m in default_migrations() if m.version >= 6
+        ]
         assert tuple(conn.execute("SELECT id, path, sha256 FROM media_object").fetchone()) == (
             "local",
             "a.jpg",

@@ -48,6 +48,7 @@ from genealogy_pro.domain.entities import (
     ContradictionResolution,
     ContradictionSide,
     Evidence,
+    MediaLink,
     MediaObject,
     Person,
     ProvenanceEvent,
@@ -570,13 +571,16 @@ class PersonRepository(_Writer):
                   WHERE c.subject_person_id = :id AND c.tombstoned_at IS NULL)
               + (SELECT COUNT(*) FROM claim_role cr JOIN claim c ON c.id = cr.claim_id
                   WHERE cr.person_id = :id AND c.tombstoned_at IS NULL)
+              + (SELECT COUNT(*) FROM media_link ml
+                  WHERE ml.person_id = :id AND ml.tombstoned_at IS NULL)
             ) AS n
             """,
             {"id": person_id},
         )
         if dependents:
             raise BlockedTombstoneError(
-                f"person {person_id} still carries {dependents} live claim(s); retire or reassign "
+                f"person {person_id} still carries {dependents} live claim(s) or media link(s); "
+                "retire or reassign "
                 "them first, so no conclusion is left pointing at a retired person"
             )
 
@@ -1556,6 +1560,146 @@ class MediaRepository(_Writer):
             (url,),
         ).fetchone()
         return None if row is None else str(row["id"])
+
+
+# ------------------------------------------------------------------ media association
+#
+# The GEDCOM said *whose* photograph each inline OBJE block was; only this table can keep that
+# saying (ADR-015). Exactly one owner per link, one audit entry per write, and retirement is a
+# tombstone like every other research record.
+
+
+class MediaLinkRepository(_Writer):
+    """Which person or conclusion a media object belongs to."""
+
+    def ensure(
+        self,
+        media_id: str,
+        *,
+        person_id: str | None = None,
+        claim_id: str | None = None,
+        role: str,
+        at: datetime | None = None,
+    ) -> str | None:
+        """Link the pair once; return the row id, or ``None`` when the live link already exists.
+
+        Construction validates the shape (exactly one live owner, a role that says *how*) before
+        any database touch, so a malformed request never reaches SQL and a repeated one writes
+        nothing — which is what lets the importer re-link on every pass without duplicating.
+        """
+        link = MediaLink(
+            id=new_id(IdPrefix.MEDIA_LINK),
+            media_id=media_id,
+            person_id=person_id,
+            claim_id=claim_id,
+            role=role,
+        )
+        self._require("media_object", link.media_id, why="a link needs a live media object")
+        if link.person_id is not None:
+            self._require("person", link.person_id, why="a link's owner must be a live person")
+            owner_column, owner_id = "person_id", link.person_id
+        else:
+            assert link.claim_id is not None  # MediaLink guarantees exactly one owner
+            self._require("claim", link.claim_id, why="a link's owner must be a live conclusion")
+            owner_column, owner_id = "claim_id", link.claim_id
+
+        existing = self._conn.execute(
+            "SELECT id FROM media_link"
+            " WHERE media_id = :media AND tombstoned_at IS NULL AND lower(role) = lower(:role)"
+            " AND person_id IS :person AND claim_id IS :claim",
+            {
+                "media": link.media_id,
+                "role": link.role,
+                "person": link.person_id,
+                "claim": link.claim_id,
+            },
+        ).fetchone()
+        if existing is not None:
+            return None
+
+        _, stamp = _clock(at)
+        self._apply(
+            provenance_log.Mutation(
+                entity_id=link.id,
+                action=ProvenanceAction.CREATED,
+                actor_kind=self.actor,
+                after=link,
+                reason=f"media {link.media_id} associated with {owner_column} {owner_id}",
+            ),
+            (
+                (
+                    "INSERT INTO media_link (id, media_id, person_id, claim_id, role, created_at)"
+                    " VALUES (?, ?, ?, ?, ?, ?)",
+                    (
+                        link.id,
+                        link.media_id,
+                        link.person_id,
+                        link.claim_id,
+                        link.role,
+                        stamp,
+                    ),
+                ),
+            ),
+            at=at,
+        )
+        return link.id
+
+    def get(self, link_id: str) -> MediaLink | None:
+        row = self._live_row("media_link", link_id)
+        return None if row is None else self._entity(row)
+
+    def for_person(self, person_id: str) -> tuple[MediaLink, ...]:
+        """The live associations naming this person, in link order."""
+        return self._rows("person_id", person_id)
+
+    def for_claim(self, claim_id: str) -> tuple[MediaLink, ...]:
+        """The live associations naming this conclusion (a marriage photograph, a burial card)."""
+        return self._rows("claim_id", claim_id)
+
+    def _rows(self, owner_column: str, owner_id: str) -> tuple[MediaLink, ...]:
+        # owner_column is one of two literal names chosen above, never caller text.
+        rows = self._conn.execute(
+            f"SELECT * FROM media_link WHERE {owner_column} = ? AND tombstoned_at IS NULL"
+            " ORDER BY created_at, id",
+            (owner_id,),
+        ).fetchall()
+        return tuple(self._entity(row) for row in rows)
+
+    def _entity(self, row: sqlite3.Row) -> MediaLink:
+        return MediaLink(
+            id=str(row["id"]),
+            media_id=str(row["media_id"]),
+            role=str(row["role"]),
+            person_id=row["person_id"],
+            claim_id=row["claim_id"],
+        )
+
+    def tombstone(
+        self, link_id: str, *, reason: str, at: datetime | None = None
+    ) -> ProvenanceEvent:
+        """Detach: the row stays, the association stops standing."""
+        before = self.get(link_id)
+        if before is None:
+            raise RecordNotFoundError(f"no live media link {link_id} to retire")
+
+        _, stamp = _clock(at)
+        return self._apply(
+            provenance_log.Mutation(
+                entity_id=link_id,
+                action=ProvenanceAction.TOMBSTONED,
+                actor_kind=self.actor,
+                before=before,
+                reason=reason,
+            ),
+            (
+                (
+                    "UPDATE media_link SET tombstoned_at = ?"
+                    " WHERE id = ? AND tombstoned_at IS NULL",
+                    (stamp, link_id),
+                ),
+            ),
+            at=at,
+        )
 
 
 # ------------------------------------------------------------------ place candidate

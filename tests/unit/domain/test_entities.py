@@ -14,6 +14,7 @@ from genealogy_pro.domain.entities import (
     Claim,
     Evidence,
     Hypothesis,
+    MediaLink,
     MediaObject,
     Person,
     ResearchQuestion,
@@ -337,3 +338,45 @@ def test_a_media_object_keeps_both_its_file_and_its_url() -> None:
         "https://example.org/photo.jpg",
         "b" * 64,
     )
+
+
+# --- media links: a photo belongs to exactly one subject (Task 1.7, ADR-015) -----
+
+
+def test_a_media_link_names_exactly_one_owner() -> None:
+    link = MediaLink(
+        id="MLK-018f3e2a-7c4d-7e9f-a0b1-c2d3e4f5a6b7",
+        media_id="MED-018f3e2a-7c4d-7e9f-a0b1-c2d3e4f5a6b7",
+        person_id="PER-018f3e2a-7c4d-7e9f-a0b1-c2d3e4f5a6b7",
+        role="depicts",
+    )
+    assert link.claim_id is None
+
+
+@pytest.mark.parametrize(
+    ("person_id", "claim_id"),
+    [(None, None), ("PER-x", "CLM-x")],
+    ids=["no-owner", "two-owners"],
+)
+def test_a_media_link_without_exactly_one_owner_is_refused(
+    person_id: str | None, claim_id: str | None
+) -> None:
+    with pytest.raises(ValueError, match="exactly one owner"):
+        MediaLink(
+            id="MLK-018f3e2a-7c4d-7e9f-a0b1-c2d3e4f5a6b7",
+            media_id="MED-018f3e2a-7c4d-7e9f-a0b1-c2d3e4f5a6b7",
+            person_id=person_id,
+            claim_id=claim_id,
+            role="depicts",
+        )
+
+
+def test_a_media_link_must_say_how_the_media_relates() -> None:
+    """A link with no role records an association whose meaning nobody can reconstruct."""
+    with pytest.raises(ValueError, match="role"):
+        MediaLink(
+            id="MLK-018f3e2a-7c4d-7e9f-a0b1-c2d3e4f5a6b7",
+            media_id="MED-018f3e2a-7c4d-7e9f-a0b1-c2d3e4f5a6b7",
+            person_id="PER-018f3e2a-7c4d-7e9f-a0b1-c2d3e4f5a6b7",
+            role="  ",
+        )
