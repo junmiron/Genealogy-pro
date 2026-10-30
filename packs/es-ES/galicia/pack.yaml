@@ -1,0 +1,84 @@
+# Galicia: the record side of the corridor. This file is the SPEC §7 example plus the
+# assertions that file left for the pack itself — the month spellings records actually use,
+# the tier words clerks abbreviate in the margin, and the hypocorism groups that decide
+# whether "Pepe" and "José" are one man or two.
+id: es-ES.galicia
+languages: [gl, es, la]
+record_types:
+  - { id: parish_baptism, tier: 1, expected_fields: [child_name, birth_date, baptism_date,
+      father, mother, paternal_grandparents, maternal_grandparents, place, witnesses, notes],
+      authority: "Diocesan / parroquia" }
+  - { id: civil_birth,    tier: 1, from_year: 1871, authority: "Registro Civil" }   # Spain's civil registration cutover
+  - { id: parish_marriage,tier: 1, expected_fields: [spouses, parents, witnesses, dispensation, place] }
+  - { id: parish_burial,  tier: 1, expected_fields: [deceased, death_date, burial_date,
+      sacraments, testament, place] }
+naming:
+  surname_order: [paternal, maternal]     # Galician/Spanish two-surname convention
+  patronymics: true
+  castilianisation_risk: true             # Argentine records recast Gl/Es names
+name_variant_rules: [x_j_g_swap, u_o_confusion, ll_y_swap, b_v_swap, iberian_phonetics]
+paleography_hints: [latin_interrogations, abbreviations_fr_de_que, dual_dating_pre_1582]
+place_authority: { primary: wikidata, jurisdiction_chain_required: true }
+corridors: [es-ES.galicia -> ar.buenos_aires, es-ES.galicia -> ar.montevideo]
+providers_free: []        # populated in M3 after per-site ToS/API verification
+
+# Galician month spellings as the registers write them. The engine already folds accents,
+# so one spelling per form is enough; a token two languages claim for different months
+# fails the load rather than silently re-dating records.
+months:
+  1: [xaneiro]
+  2: [febreiro]
+  3: [marzo]
+  4: [abril]
+  5: [maio]
+  6: [xuño]
+  7: [xullo]
+  8: [agosto]
+  9: [setembro]
+  10: [outubro]
+  11: [novembro]
+  12: [decembro]
+
+# Tier words this geography writes in the margin, on top of the engine's neutral vocabulary.
+place_levels:
+  keywords:
+    freguesía: parish
+    parroquia: parish
+    concello: municipality
+    arciprestazgo: deanery
+  abbreviations:
+    prov: province
+    conc: municipality
+    feg: parish
+
+# Names that stand for each other here. Language data, not orthography: the engine ships
+# none, and no group is complete — it says only that these names, written thus, name the
+# same person when a clerk alternated between them. Galician full forms travel with their
+# Castilian equivalents because the same grandmother is "María" in the parish book and
+# "Mariquita" in the family's mouth.
+hypocorisms:
+  - [xosé, josé, pepe, pepito]
+  - [josefa, pepa]
+  - [francisco, paco, curro, fran]
+  - [manuel, manolo, manoín]
+  - [antonio, toño, antonín]
+  - [ramón, moncho, monchu]
+  - [carlos, carlitos]
+  - [fernando, nando]
+  - [alfonso, poncho]
+  - [xoán, juan]
+  - [xurxo, jorge]
+  - [xulián, julián]
+  - [xesús, jesús]
+  - [maría, mariquita]
+  - [carmen, carmela, maricarmen]
+  - [mercedes, menchu]
+  - [pilar, pili]
+  - [dolores, lolita]
+  - [consuelo, concha]
+  - [isabel, isabelita]
+  - [rosa, rosita]
+
+# Authority ids are Wikidata's to hand out (M3); a pack that guesses a qid joins two places
+# forever. The catalog therefore ships empty — place words without invented identities.
+catalog: []

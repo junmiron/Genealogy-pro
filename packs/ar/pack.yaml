@@ -1,0 +1,37 @@
+# Buenos Aires and the Río de la Plata: the receiving side. The emigrant's name arrives
+# written by the origin and is rewritten by the destination — the recast risk this pack
+# declares is why "Caballero" comes back as "Cabayero" and why the corridor engine must
+# compare with the trade list, never assume identity either way.
+id: ar
+languages: [es]
+record_types:
+  - { id: parish_baptism,   tier: 1, expected_fields: [child_name, baptism_date, parents,
+      place, witnesses] }
+  - { id: parish_marriage,  tier: 1, expected_fields: [spouses, parents, witnesses, place] }
+  - { id: civil_marriage,   tier: 1, authority: "Registro del Estado Civil y Capacidad de las Personas" }
+  - { id: civil_death,      tier: 1, authority: "Registro del Estado Civil y Capacidad de las Personas" }
+  - { id: immigration_record, tier: 1, expected_fields: [name, age, origin, ship, arrival_date,
+      destination], authority: "Dirección Nacional de Migraciones" }
+  - { id: naturalisation,   tier: 1, expected_fields: [name, origin, arrival, judge, witnesses],
+      authority: "Justia Nacional" }
+  - { id: cemetery_register, tier: 1, expected_fields: [deceased, death_date, burial_place,
+      nationality, society], authority: "cementerio / sociedad de fomento" }
+naming:
+  surname_order: [paternal, maternal]
+  patronymics: false
+  castilianisation_risk: true             # the destination rewrites what the origin wrote
+name_variant_rules: [x_j_g_swap, u_o_confusion, ll_y_swap, b_v_swap, iberian_phonetics]
+paleography_hints: [italian_name_recast, polish_name_recast, castilian_spelling_shift]
+place_authority: { primary: wikidata, jurisdiction_chain_required: true }
+corridors: [ar -> es-ES.galicia]
+providers_free: []
+hypocorisms:
+  - [juan, juancito, juanjo]
+  - [carlos, carlitos, charly]
+  - [francisco, paco]
+  - [guillermo, willie]
+  - [alfonso, alfito, poncho]
+  - [maría, marita]
+  - [josefa, pepa]
+  - [ezequiel, quique]
+catalog: []

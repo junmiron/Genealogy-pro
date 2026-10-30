@@ -164,7 +164,12 @@ def documents(draw: st.DrawFn) -> bytes:
         level = draw(st.integers(min_value=0, max_value=4))
         pointer = draw(st.sampled_from(["", "@I1@ ", "@X9@ "]))
         tag = draw(st.text(alphabet="ABCXYZ_019", min_size=1, max_size=6))
-        value = draw(st.text(alphabet=st.characters(exclude_characters="\r\n"), max_size=10))
+        value = draw(
+            st.text(
+                alphabet=st.characters(exclude_characters="\r\n", exclude_categories=("Cs",)),
+                max_size=10,
+            )
+        )
         rows.append(f"{level} {pointer}{tag}" + (f" {value}" if value else ""))
 
     body = ending.join(rows)
