@@ -1,0 +1,259 @@
+"""Turning a transcript into candidate facts — without letting the model add facts.
+
+SPEC §6 rule 2, in one sentence: generated text may only reference identifiers the input
+package supplied. The validator here is the product, not the prompt: the prompt *asks*
+for faithfulness, the validator *enforces* it, and it rejects the whole extraction rather
+than filtering invented fields — a silently-truncated hallucination would arrive at the
+review queue wearing the costume of sound data.
+"""
+
+from __future__ import annotations
+
+import json
+import unicodedata
+from dataclasses import dataclass
+from typing import Any, Final
+
+from .lmstudio import AiError, AiProtocolError, LmStudioClient, TokenBudget
+
+_MIN_SUBSTANTIVE_LENGTH: Final[int] = 3
+"""One- and two-character values are never evidence: 'de' exists everywhere and cites nothing."""
+
+_PROMPT: Final[str] = (
+    "You extract genealogical entities from a transcript for a citation-checked pipeline.\n"
+    "Rules: never invent names, places, dates or relationships — every value you output "
+    "must appear verbatim (modulo case and accents) in the source given; never complete a "
+    "name from your own knowledge of the period. Each entity carries a 'quote': the exact "
+    "stretch of source it rests on.\n"
+    'Answer with JSON only: {"fields": {"persons": [{"name": ..., "quote": ...}], '
+    '"places": [{"name": ..., "quote": ...}], "dates": [{"value": ..., "quote": ...}], '
+    '"relationships": [{"type": "parent", "from": ..., "to": ..., "quote": ...}], '
+    '"witnesses": [{"name": ..., "quote": ...}], "occupations": [{"name": ..., "quote": ...}]}}. '
+    "An entity class you find nothing of gets an empty list; an empty answer is a valid answer.\n"
+)
+
+
+class FabricatedCitationError(AiError):
+    """The extraction referenced something its package does not contain. SPEC §6 rule 2."""
+
+
+def _normalise(text: str) -> str:
+    """Casefold, strip combining marks, collapse runs of whitespace — absence still fails."""
+    spaced = " ".join(text.split()).casefold()
+    decomposed = unicodedata.normalize("NFD", spaced)
+    return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+
+
+@dataclass(frozen=True, slots=True)
+class CitationPackage:
+    """Everything the extraction is allowed to know about the source."""
+
+    text: str
+    identifiers: frozenset[str] = frozenset()
+
+    @classmethod
+    def from_text(cls, text: str, *, identifiers: tuple[str, ...] = ()) -> CitationPackage:
+        return cls(text=text, identifiers=frozenset(identifiers))
+
+    def contains(self, value: str) -> bool:
+        wanted = _normalise(value)
+        return wanted in _normalise(self.text) or wanted in {
+            _normalise(i) for i in self.identifiers
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ExtractionField:
+    """One candidate value plus the quote it claims to rest on."""
+
+    field: str
+    value: str
+    quote: str
+
+
+@dataclass(frozen=True, slots=True)
+class ExtractedPerson:
+    name: str
+    quote: str
+
+
+@dataclass(frozen=True, slots=True)
+class ExtractedPlace:
+    name: str
+    quote: str
+
+
+@dataclass(frozen=True, slots=True)
+class ExtractedDate:
+    value: str
+    quote: str
+
+
+@dataclass(frozen=True, slots=True)
+class ExtractedRelationship:
+    kind: str
+    parent: str
+    child: str
+    quote: str
+
+
+@dataclass(frozen=True, slots=True)
+class ExtractedRecord:
+    persons: tuple[ExtractedPerson, ...]
+    places: tuple[ExtractedPlace, ...]
+    dates: tuple[ExtractedDate, ...]
+    relationships: tuple[ExtractedRelationship, ...]
+    witnesses: tuple[ExtractedPerson, ...]
+    occupations: tuple[ExtractedPerson, ...]
+
+
+def validate_field(
+    entry: ExtractionField, *, package: CitationPackage, source_text: str
+) -> ExtractionField:
+    """Return the field if it is clean; raise naming the exact offending token.
+
+    Three checks, in order of severity: shape (an empty value is not a near-miss), then
+    the value against the package (a token the package never supplied is a fabricated
+    citation), then the quote against the transcript (a real name wearing a forged
+    sentence is still a forgery).
+    """
+    if not entry.value.strip():
+        raise AiProtocolError(f"{entry.field}: a value of {entry.value!r} is not a value")
+    if len(_normalise(entry.value)) < _MIN_SUBSTANTIVE_LENGTH:
+        raise FabricatedCitationError(
+            f"{entry.field}: {entry.value!r} is too short to cite anything — trivial tokens "
+            "are refused even when they appear in the source"
+        )
+    if not package.contains(entry.value):
+        raise FabricatedCitationError(
+            f"{entry.field}: {entry.value!r} is absent from the citation package — "
+            "the model invented it (SPEC 6 rule 2)"
+        )
+    if not entry.quote.strip() or _normalise(entry.quote) not in _normalise(source_text):
+        raise FabricatedCitationError(
+            f"{entry.field}: the quote for {entry.value!r} does not appear in the transcript — "
+            "a real value resting on a forged quote is still a forgery"
+        )
+    return entry
+
+
+def _entry_value(raw: dict[str, Any], key: str, field_name: str) -> str:
+    value = raw.get(key)
+    if not isinstance(value, str):
+        raise AiProtocolError(f"{field_name}: '{key}' must be a string, got {type(value).__name__}")
+    return value
+
+
+def _quote_of(raw: dict[str, Any], field_name: str) -> str:
+    quote = raw.get("quote")
+    if not isinstance(quote, str):
+        raise AiProtocolError(f"{field_name}: every entry needs a string 'quote'")
+    return quote
+
+
+def _simple_list(
+    fields: dict[str, Any],
+    name: str,
+    *,
+    package: CitationPackage,
+    source_text: str,
+    kind: type,
+) -> tuple[Any, ...]:
+    raw_list = fields.get(name, [])
+    if not isinstance(raw_list, list):
+        raise AiProtocolError(f"{name}: expected a list, got {type(raw_list).__name__}")
+    results: list[Any] = []
+    for raw in raw_list:
+        if not isinstance(raw, dict):
+            raise AiProtocolError(f"{name}: entries must be objects")
+        value = _entry_value(raw, "name", name)
+        quote = _quote_of(raw, name)
+        validate_field(
+            ExtractionField(name, value, quote), package=package, source_text=source_text
+        )
+        results.append(kind(name=value, quote=quote))
+    return tuple(results)
+
+
+def extract_record(
+    client: LmStudioClient,
+    *,
+    model: str,
+    transcript: str,
+    package: CitationPackage,
+    budget: TokenBudget,
+) -> ExtractedRecord:
+    """Temperature-0 extraction (SPEC §6 rule 5), validator, and only then a record."""
+    messages = [
+        {"role": "user", "content": f"{_PROMPT}\nSOURCE:\n{transcript}\n{package.text}"},
+    ]
+    answer = client.chat(messages, model=model, budget=budget, temperature=0.0)
+    try:
+        parsed = json.loads(
+            answer.content.strip().removeprefix("```json").removesuffix("```").strip()
+        )
+    except ValueError as error:
+        raise AiProtocolError(f"extraction answer was not JSON: {error}") from error
+    if not isinstance(parsed, dict) or not isinstance(parsed.get("fields"), dict):
+        raise AiProtocolError("extraction JSON carried no 'fields' object")
+    fields: dict[str, Any] = parsed["fields"]
+    for key in fields:
+        if key not in {"persons", "places", "dates", "relationships", "witnesses", "occupations"}:
+            raise AiProtocolError(f"extraction returned unknown field group {key!r}")
+
+    persons = _simple_list(
+        fields, "persons", package=package, source_text=transcript, kind=ExtractedPerson
+    )
+    places = _simple_list(
+        fields, "places", package=package, source_text=transcript, kind=ExtractedPlace
+    )
+    witnesses = _simple_list(
+        fields, "witnesses", package=package, source_text=transcript, kind=ExtractedPerson
+    )
+    occupations = _simple_list(
+        fields, "occupations", package=package, source_text=transcript, kind=ExtractedPerson
+    )
+
+    raw_dates = fields.get("dates", [])
+    if not isinstance(raw_dates, list):
+        raise AiProtocolError("dates: expected a list")
+    dates: list[ExtractedDate] = []
+    for raw in raw_dates:
+        if not isinstance(raw, dict):
+            raise AiProtocolError("dates: entries must be objects")
+        value = _entry_value(raw, "value", "dates")
+        quote = _quote_of(raw, "dates")
+        validate_field(
+            ExtractionField("dates", value, quote), package=package, source_text=transcript
+        )
+        dates.append(ExtractedDate(value=value, quote=quote))
+
+    raw_rels = fields.get("relationships", [])
+    if not isinstance(raw_rels, list):
+        raise AiProtocolError("relationships: expected a list")
+    relationships: list[ExtractedRelationship] = []
+    for raw in raw_rels:
+        if not isinstance(raw, dict):
+            raise AiProtocolError("relationships: entries must be objects")
+        kind = _entry_value(raw, "type", "relationships")
+        parent = _entry_value(raw, "from", "relationships")
+        child = _entry_value(raw, "to", "relationships")
+        quote = _quote_of(raw, "relationships")
+        validate_field(
+            ExtractionField("relationships", parent, quote), package=package, source_text=transcript
+        )
+        validate_field(
+            ExtractionField("relationships", child, quote), package=package, source_text=transcript
+        )
+        relationships.append(
+            ExtractedRelationship(kind=kind, parent=parent, child=child, quote=quote)
+        )
+
+    return ExtractedRecord(
+        persons=persons,
+        places=places,
+        dates=tuple(dates),
+        relationships=tuple(relationships),
+        witnesses=witnesses,
+        occupations=occupations,
+    )
