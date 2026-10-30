@@ -18,8 +18,9 @@ the repair-findings catalogue · the coverage-gap report definition · the round
 
 Defers (each with its task): person↔media association (Task 1.7) · NOTE/CHAN semantics beyond
 verbatim preservation (Tasks 1.7/1.10) · event tags other than BIRT/DEAT/RESI/MARR as claims
-(Task 1.8 record-type catalogues) · GEDCOM 7.0 subset export (Task 1.6) · place resolution and
-identity merging of imported persons with pre-existing ones (M3).
+(Task 1.8 record-type catalogues) · GEDCOM 7.0 export from the model (Task 1.16, with the rest of the
+export surface) · place resolution and identity merging of imported persons with pre-existing ones
+(M3).
 
 ## 1. Envelope
 
@@ -73,7 +74,7 @@ empty-looking app.
 | `FAM > _UID` / `RIN` / `_UPD` | one `external_ref` row (`_UID`) pointing at the **marriage claim** id | A family has no entity of its own (its structure *is* the claims); the marriage claim is the stable anchor that lets a re-import diff report "this family lost/gained a child" instead of silently duplicating edges. |
 | `SOUR @Sx@` record | `Source` row: title/citation from `DATA > TEXT` (plus `AUTHR`/`PUBL` when stated), else the label fallback `Source <id>`; `created_or_published` from a stated `PUBL` date, else NULL | Tier T4 by type (§2). A source record inside a tree import is part of the assembled collection; its own authority is established later through review or connector work, never inferred at import. |
 | `1 SOUR @ptr@` reference (INDI/FAM level) | Evidence on **every claim** of that record's person/family: `extracted_text` = the reference's `TEXT`/`DATA` subfield text as written (fallback: the pointer line verbatim); `CitationAssertion(quality=QUAY when present, note=same text)` | GEDCOM scopes a record-level citation to the whole individual or family; we follow the format's own scoping rather than inventing a narrower one — which event a linked record covers cannot be known without reading its text (Task 1.11 territory, and even then it goes through review). The over-attribution risk stays visible: the provenance inspector shows exactly which document supports each claim, so a baptism cited for a death claim is correctable in the review queue. QUAY is read when present, never inferred; absent → `quality` NULL ("nothing asserted"). |
-| `OBJE` | `MediaObject(url=<FILE value>, mime_type=<FORM when stated, else suffix guess>)` + `external_ref(_UID)` | **`FILE` scoped to OBJE only** (§1). MIME comes from the producer's own `FILE > FORM` when it states a MIME type, else from the URL suffix (`.jpg`→`image/jpeg`, `.png`→`image/png`, `.pdf`→`application/pdf`), else `application/octet-stream` — the last two are content-type guesses, labelled as such. No bytes are fetched: fetching into the library is an explicit user action (Task 1.7). Vendor tags `_PHOTO_RIN`/`_PARENTRIN`/`_PERSONALPHOTO` etc. stay verbatim on the record's lines — no information lost; person↔media association is deferred (§0) because no link table exists yet. |
+| `OBJE` (level-0 record or inline under INDI/FAM/SOUR) | `MediaObject(url=<FILE value>, mime_type=<FORM when stated, else suffix guess>)` + `external_ref(_UID)` for a level-0 record; an inline block has no record id and is identified by its URL | **`FILE` scoped to OBJE only** (§1). Both shapes the format allows are read; MyHeritage writes its 30 photos inline, so ignoring inline blocks would silently drop them. An inline `1 OBJE @O1@` pointer names the level-0 object and is not a second one; the same URL seen twice is one media row. MIME comes from the producer's own `FILE > FORM` when it states a MIME type, else from the URL suffix (`.jpg`→`image/jpeg`, `.png`→`image/png`, `.pdf`→`application/pdf`), else `application/octet-stream` — the last two are content-type guesses, labelled as such. No bytes are fetched: fetching into the library is an explicit user action (Task 1.7). Vendor tags `_PHOTO_RIN`/`_PARENTRIN`/`_PERSONALPHOTO` etc. stay verbatim on the record's lines — no information lost; person↔media association is deferred (§0) because no link table exists yet. |
 | `NOTE` | Preserved verbatim, not mapped to an entity in v1 | Zero in the target corpus. Notes become evidence through the capture/transcription path (Tasks 1.7/1.10), where a human reviews them; importing note text as auto-evidence would be the forbidden behaviour. |
 | `CHAN` | Preserved verbatim if present | Absent in the target corpus. |
 
@@ -93,6 +94,11 @@ last-modified timestamp — and neither is unique across different exports from 
 trees whose numbering overlaps, would collide on the second write. Both stay verbatim in the parsed
 model for the serializer and for a future conflict check that has somewhere to put them. Identity
 rests on `_UID`, which the producer keeps stable across exports of the same tree.
+
+An inline `OBJE` block is not a record and states no `_UID`; its identity is its URL. A level-0
+`OBJE` without `_UID` falls back to the same URL key. Sources without `_UID` fall back to
+`SourceRepository.find_identical` (their own title/citation), which is why the report says they are
+matched "by their own text" rather than claiming they will duplicate.
 
 Re-import algorithm (one transaction):
 
@@ -178,7 +184,7 @@ fallback: SQL-join search without FTS (slower, and accent-folding would need to 
 | `unknown_top_level_tag` | warning | Level-0 tag outside HEAD/INDI/FAM/SOUR/OBJE/NOTE; preserved verbatim, not imported as an entity. |
 | `vendor_tag_preserved` | info | Census of `_TAG`s kept verbatim — the round-trip contract working as designed, reported so a researcher can see it rather than assume it. |
 | `unparsed_date` | warning | A DATE value `normalization/` cannot read; stored raw on the claim, flagged for review. |
-| `record_without_uid` | warning | No stable identity (§4); created fresh each import, named in the report. |
+| `record_without_uid` | warning | No stable identity (§4): a person is created fresh each import; a source or media object is matched by its documented fallback key (its own text / its URL). Named in the report either way. |
 | `record_without_name` | error | INDI with no NAME → preserved, not imported: a person needs a searchable name, and a placeholder would be fabricated. |
 | `family_without_spouse` | error | FAM whose HUSB/WIFE are absent or dangling → preserved, not imported: no subject for the marriage and no parent for the children. |
 | `media_without_file` | error | OBJE with no FILE → preserved, not imported: a media row must point at a file or a URL. |
@@ -209,9 +215,15 @@ Computed over imported persons after the write (`inspect` previews it from the p
   alike (`GedcomLine`: level, tag, value, line number). Structured fields are extracted *on top of*
   the lines, never instead of them; that is what makes "lossless preservation of unknown vendor tags"
   a property rather than a hope.
-- The serializer re-emits from the line lists: HEAD first, then records in original order, CRLF + BOM
-  by default — so a MyHeritage file re-exported byte-matches its input (property test on the
-  synthetic profile fixture).
+- The serializer re-emits from the line lists, in source order (HEAD first in any valid file), so a
+  MyHeritage file re-exported byte-matches its input (property test on the synthetic profile fixture).
+- **The envelope follows the source**: BOM when the input had one, the same line ending, blank lines
+  in place, and the same final terminator. `serialize(parsed, bom=..., newline=...)` overrides that
+  when a file is written for a consumer expecting one shape; a mixed-ending source is classified by
+  the tokenizer and written with a single ending, since one per file is all GEDCOM allows.
+- Two losses the serializer cannot undo, both already visible in the repair report: a malformed line
+  has no model entry (MALFORMED_LINE names it), and a mixed-ending source comes out with one ending
+  (the envelope line reports the mix).
 - **Model identity** (M1 acceptance 1): import → export → import yields an identical model
   (records, fields, refs) — pinned as a property test in Task 1.6 against a faked-content file that
   reproduces the observed shape.
@@ -224,5 +236,8 @@ Computed over imported persons after the write (`inspect` previews it from the p
 - CHAN — absent in the target corpus; preserved if present.
 - Event tags beyond BIRT/DEAT/RESI/MARR as claims — arrive with region packs' record-type catalogues
   (Task 1.8); preserved verbatim and reported until then.
-- GEDCOM 7.0 subset export — Task 1.6.
+- GEDCOM 7.0 export from the model — Task 1.16. A 5.5.1 line list relabelled as 7.0 would not be
+  valid 7.0 (the header, date format and CONC rules all differ), and translating line lists loses
+  exactly the fidelity the 5.5.1 re-emit exists to keep. A real 7.0 writer reads the domain model,
+  which is the same place the export surface and its lossy-export warnings live.
 - Place resolution; identity merging of imported persons with pre-existing ones — M3.

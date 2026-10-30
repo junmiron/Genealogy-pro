@@ -42,7 +42,14 @@ def parse(tokenized: TokenizedFile) -> ParsedGedcom:
                     message="file contains no GEDCOM lines",
                 )
             )
-        return ParsedGedcom(findings=tuple(findings), bom_present=tokenized.bom_present)
+        return ParsedGedcom(
+            findings=tuple(findings),
+            bom_present=tokenized.bom_present,
+            line_endings=tokenized.line_endings,
+            blank_line_count=tokenized.blank_line_count,
+            blank_lines=tokenized.blank_lines,
+            final_newline=tokenized.final_newline,
+        )
 
     orphan_lines, records = _group_into_records(tokenized.lines, findings)
     defined_pointers = {record.pointer for record in records if record.pointer is not None}
@@ -57,6 +64,8 @@ def parse(tokenized: TokenizedFile) -> ParsedGedcom:
         bom_present=tokenized.bom_present,
         line_endings=tokenized.line_endings,
         blank_line_count=tokenized.blank_line_count,
+        blank_lines=tokenized.blank_lines,
+        final_newline=tokenized.final_newline,
     )
 
 

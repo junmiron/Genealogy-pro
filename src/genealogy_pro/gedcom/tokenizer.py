@@ -73,6 +73,8 @@ class TokenizedFile:
     bom_present: bool = False
     line_endings: str = ""  # "crlf" | "lf" | "cr" | "mixed"; "" when no terminator is present
     blank_line_count: int = 0
+    blank_lines: tuple[int, ...] = ()  # line numbers of the blank lines, for the serializer
+    final_newline: bool = False  # whether the source ended with a terminator
 
 
 def tokenize(data: bytes) -> TokenizedFile:
@@ -119,12 +121,12 @@ def tokenize(data: bytes) -> TokenizedFile:
 
     lines: list[GedcomLine] = []
     findings: list[Finding] = []
-    blank_line_count = 0
+    blank_lines: list[int] = []
     prev_level: int | None = None
 
     for line_no, raw in enumerate(segments, start=1):
         if not raw.strip():
-            blank_line_count += 1
+            blank_lines.append(line_no)
             continue
         match = _LINE_RE.match(raw)
         if match is None:
@@ -164,5 +166,7 @@ def tokenize(data: bytes) -> TokenizedFile:
         findings=tuple(findings),
         bom_present=bom_present,
         line_endings=line_endings,
-        blank_line_count=blank_line_count,
+        blank_line_count=len(blank_lines),
+        blank_lines=tuple(blank_lines),
+        final_newline=text.endswith(("\n", "\r")),
     )

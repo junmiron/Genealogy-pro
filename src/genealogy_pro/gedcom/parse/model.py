@@ -92,6 +92,8 @@ class ParsedGedcom:
     bom_present: bool = False
     line_endings: str = ""
     blank_line_count: int = 0
+    blank_lines: tuple[int, ...] = ()
+    final_newline: bool = False
 
     @property
     def head(self) -> ParsedRecord | None:
