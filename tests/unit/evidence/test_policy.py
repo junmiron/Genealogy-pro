@@ -202,6 +202,45 @@ def test_a_policy_that_cannot_be_recorded_is_refused(policy_version: int) -> Non
         ConfidencePolicy(policy_version=policy_version)
 
 
+# --- the tree band floor: what a display is allowed to draw --------------------
+
+
+def test_the_tree_floor_is_the_band_specs_tree_rule_names() -> None:
+    """SPEC §3 draws an edge when a claim reaches `PROVEN` or `HIGHLY_LIKELY` (ADR-017).
+
+    The floor is stated by pointing at the band table rather than writing `HIGHLY_LIKELY` in
+    three display modules, so a CLI, an API and a browser cannot each decide their own tree.
+    """
+    assert DEFAULT_POLICY.tree_band_floor is ConfidenceBand.HIGHLY_LIKELY
+    assert DEFAULT_POLICY.tree_band_floor.lower_bound == 85
+
+
+@pytest.mark.parametrize("floor", list(ConfidenceBand))
+def test_every_band_can_be_the_floor_and_none_of_them_moves_the_score(
+    floor: ConfidenceBand,
+) -> None:
+    """A pack that wants stricter trees changes one field, and only that field.
+
+    The floor governs what a tree *shows*; it never touches how a score is computed, so the policy
+    version -- the thing a stored explanation cites -- stays put. Raising it to `PROVEN` proves
+    nothing about the arithmetic: a score of 88 is still 88 and still `HIGHLY_LIKELY`.
+    """
+    stricter = ConfidencePolicy(tree_band_floor=floor)
+
+    assert stricter.tree_band_floor is floor
+    assert stricter.policy_version == DEFAULT_POLICY.policy_version
+    assert stricter.band_for(88) is DEFAULT_POLICY.band_for(88)
+    # Only a floor identical to the default is still the default ruleset.
+    assert stricter.is_default is (floor is ConfidenceBand.HIGHLY_LIKELY)
+    assert DEFAULT_POLICY.tree_band_floor is ConfidenceBand.HIGHLY_LIKELY
+
+
+def test_a_floor_that_is_not_a_band_is_refused_rather_than_treated_as_a_number() -> None:
+    """A raw score is not a band: the floor is compared against bands, so 85 means nothing here."""
+    with pytest.raises(PolicyError, match="tree_band_floor"):
+        ConfidencePolicy(tree_band_floor=85)  # type: ignore[arg-type]
+
+
 # --- pack weight overrides ------------------------------------------------------
 
 

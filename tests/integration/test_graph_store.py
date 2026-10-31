@@ -351,6 +351,143 @@ def test_a_person_with_no_claims_has_an_empty_lineage(
 # ------------------------------------------------------------------ competing hypotheses (SPEC §4)
 
 
+# ------------------------------------------------------------------ the sideways walk
+
+
+def test_the_sideways_walk_reaches_a_sibling_no_directed_walk_finds(
+    seeder: Seeder, store: SqliteGraphStore
+) -> None:
+    """Siblings, uncles and nephews live between two directed walks.
+
+    Xosé and Ramón are brothers. Climbing from Aurora reaches Ramón and then the grandparents, but
+    never the uncle; descending from Aurora reaches nobody. Only a walk that turns around at the
+    shared parent finds him, and a tree that lost every collateral relative would be a family tree
+    with the family taken out of it.
+    """
+    grandfather = seeder.person("Outeiro, Xoán")
+    grandmother = seeder.person("Seoane, Maria")
+    ramon = seeder.person("Outeiro, Ramón")
+    uncle = seeder.person("Outeiro, Xosé")
+    rosa = seeder.person("Fandiño, Rosa")
+    aurora = seeder.person("Outeiro, Aurora")
+    seeder.lineage_claim(ramon, (grandfather, grandmother))
+    seeder.lineage_claim(uncle, (grandfather, grandmother))
+    seeder.lineage_claim(aurora, (ramon, rosa))
+
+    edges = store.relatives(aurora, statuses=ALL_STATUSES, max_depth=3)
+    up = store.ancestors(aurora, statuses=ALL_STATUSES, max_depth=3)
+    down = store.descendants(aurora, statuses=ALL_STATUSES, max_depth=3)
+
+    assert (3, uncle, grandfather) in edge_pairs(edges)
+    assert uncle not in {edge.parent_id for edge in up}
+    assert uncle not in {edge.child_id for edge in down}
+    assert not any(edge.child_id == uncle for edge in edges if edge.depth < 3)
+
+
+def test_the_sideways_walk_stops_where_the_caller_asked(
+    seeder: Seeder, store: SqliteGraphStore
+) -> None:
+    family = build_family(seeder)
+
+    one_hop = store.relatives(family.aurora, statuses=ALL_STATUSES, max_depth=1)
+    two_hops = store.relatives(family.aurora, statuses=ALL_STATUSES, max_depth=2)
+
+    assert edge_pairs(one_hop) == {
+        (1, family.aurora, family.ramon),
+        (1, family.aurora, family.rosa),
+        (1, family.belen, family.aurora),
+    }
+    assert all(edge.depth <= 2 for edge in two_hops)
+    assert (2, family.ramon, family.xoa) in edge_pairs(two_hops)
+    assert (2, family.ramon, family.maria) in edge_pairs(two_hops)
+
+
+def test_the_sideways_walk_never_invents_a_link_between_two_parents(
+    seeder: Seeder, store: SqliteGraphStore
+) -> None:
+    """One record names a child, a mother and a father. Stepping from the mother must not make the
+    father her child: the join only crosses between a child end and a parent end."""
+    child = seeder.person("Outeiro, Aurora")
+    mother = seeder.person("Seoane, Maria")
+    father = seeder.person("Outeiro, Jacinto")
+    claim_id = seeder.lineage_claim(
+        child, (mother, father), parent_roles=(LineageRole.MOTHER, LineageRole.FATHER)
+    )
+
+    edges = store.relatives(mother, statuses=ALL_STATUSES, max_depth=2)
+    pairs = {(edge.child_id, edge.parent_id) for edge in edges}
+
+    assert pairs == {(child, mother), (child, father)}
+    assert {edge.claim_id for edge in edges} == {claim_id}
+
+
+def test_the_sideways_walk_reports_a_stated_position_on_its_own_side(
+    seeder: Seeder, store: SqliteGraphStore
+) -> None:
+    """Reaching a child from a parent still carries what the record called that parent."""
+    child = seeder.person("Outeiro, Aurora")
+    mother = seeder.person("Seoane, Maria")
+    seeder.lineage_claim(child, (mother,), parent_roles=(LineageRole.MOTHER,))
+
+    edges = store.relatives(mother, statuses=ALL_STATUSES, max_depth=1)
+
+    assert len(edges) == 1
+    assert edges[0].child_id == child
+    assert edges[0].parent_id == mother
+    assert edges[0].role is LineageRole.MOTHER
+
+
+def test_the_sideways_walk_honours_the_status_filter(
+    seeder: Seeder, store: SqliteGraphStore
+) -> None:
+    seeder.lineage_claim(seeder.person("Outeiro, Xoán"), (seeder.person("Outeiro, Xosé"),))
+    uncle = seeder.person("Outeiro, Xosé")
+    grandfather = seeder.person("Outeiro, Xoán")
+    seeder.lineage_claim(grandfather, (uncle,), status=ClaimStatus.REJECTED)
+
+    asked = store.relatives(grandfather, statuses=(ClaimStatus.REJECTED,), max_depth=1)
+    not_asked = store.relatives(grandfather, statuses=(ClaimStatus.HYPOTHESIS,), max_depth=1)
+
+    assert edge_pairs(asked) == {(1, grandfather, uncle)}
+    assert edge_pairs(not_asked) == set()
+
+
+def test_the_sideways_walk_terminates_on_cyclic_claim_data(
+    seeder: Seeder, store: SqliteGraphStore
+) -> None:
+    """A descends from B and B descends from A: the walk stops rather than hanging."""
+    first = seeder.person("First, Person")
+    second = seeder.person("Second, Person")
+    seeder.lineage_claim(first, (second,))
+    seeder.lineage_claim(second, (first,))
+
+    edges = store.relatives(first, statuses=ALL_STATUSES, max_depth=5)
+
+    assert len(edges) == 2
+    assert {edge.depth for edge in edges} == {1}
+
+
+def test_the_sideways_walk_is_reproducible(seeder: Seeder, store: SqliteGraphStore) -> None:
+    family = build_family(seeder)
+
+    assert store.relatives(family.aurora, statuses=ALL_STATUSES, max_depth=4) == store.relatives(
+        family.aurora, statuses=ALL_STATUSES, max_depth=4
+    )
+
+
+def test_the_sideways_walk_refuses_the_same_bad_requests_as_the_directed_ones(
+    seeder: Seeder, store: SqliteGraphStore
+) -> None:
+    person = seeder.person("Outeiro, Xoán")
+
+    with pytest.raises(ValueError, match="statuses"):
+        store.relatives(person, statuses=(), max_depth=3)
+    with pytest.raises(ValueError, match="max_depth"):
+        store.relatives(person, statuses=ALL_STATUSES, max_depth=0)
+    with pytest.raises(ValueError, match=str(MAX_TRAVERSAL_DEPTH)):
+        store.relatives(person, statuses=ALL_STATUSES, max_depth=MAX_TRAVERSAL_DEPTH + 1)
+
+
 def test_competing_parents_both_survive_traversal(seeder: Seeder, store: SqliteGraphStore) -> None:
     """Two claims name two different mothers for Ramón; traversal must not pick a winner."""
     family = build_family(seeder)

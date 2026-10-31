@@ -78,6 +78,19 @@ class ClaimStatus(StrEnum):
     REJECTED = "REJECTED"
 
 
+class ProposalStatus(StrEnum):
+    """Where a machine suggestion sits in the review queue (SPEC §6 rule 1).
+
+    `PENDING` is the only state a model can reach on its own. Leaving it requires a human, so
+    the words here describe a decision rather than a confidence level: an accepted proposal has
+    been endorsed, not proven — proof is the gate's job (SPEC §5), and it runs afterwards.
+    """
+
+    PENDING = "pending"
+    ACCEPTED = "accepted"
+    REJECTED = "rejected"
+
+
 class ScoreComponent(StrEnum):
     """The five parts a confidence score is built from (SPEC §5), in weight order.
 

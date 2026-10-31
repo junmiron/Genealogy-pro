@@ -280,6 +280,104 @@ def _lineage_sql(direction: _Direction, status_count: int) -> str:
     )
 
 
+#: A walk that turns around: from one person, up to parents and down to children, in one query.
+#:
+#: A sibling is not an ancestor and not a descendant of the root -- it is reached by climbing to the
+#: shared parent and coming back down. Two separate walks would answer one person page with two
+#: round trips (SPEC §13 says one), so each hop orients itself inside the SQL: whichever end of the
+#: claim the record calls the child is the child, whichever end it calls a parent is the parent.
+#: `role` reports the stated position of that parent end, exactly as the directed walks do, so
+#: projection still reads a stated `mother` rather than re-guessing one (ADR-012).
+_RELATIVES_SQL_TEMPLATE: Final[str] = """
+WITH RECURSIVE walk(
+    from_id, to_id, claim_id, status, score, depth, visited,
+    child_id, parent_id, role
+) AS (
+    SELECT cr_origin.person_id,
+           cr_target.person_id,
+           c.id,
+           c.status,
+           c.score,
+           1,
+           '|' || cr_origin.person_id || '|' || cr_target.person_id || '|',
+           CASE WHEN cr_origin.role = :child_role
+                THEN cr_origin.person_id ELSE cr_target.person_id END,
+           CASE WHEN cr_origin.role = :child_role
+                THEN cr_target.person_id ELSE cr_origin.person_id END,
+           CASE WHEN cr_origin.role = :child_role
+                THEN cr_target.role ELSE cr_origin.role END
+      FROM claim_role cr_origin
+      JOIN claim c
+        ON c.id = cr_origin.claim_id AND c.tombstoned_at IS NULL
+      JOIN claim_role cr_target
+        ON cr_target.claim_id = c.id
+       AND cr_target.person_id <> cr_origin.person_id
+       AND ((cr_origin.role = :child_role AND cr_target.role IN ({parent_roles}))
+            OR (cr_origin.role IN ({parent_roles}) AND cr_target.role = :child_role))
+     WHERE cr_origin.person_id = :person
+       AND {status_filter}
+    UNION ALL
+    SELECT walk.to_id,
+           cr_target.person_id,
+           c.id,
+           c.status,
+           c.score,
+           walk.depth + 1,
+           walk.visited || cr_target.person_id || '|',
+           CASE WHEN cr_origin.role = :child_role
+                THEN cr_origin.person_id ELSE cr_target.person_id END,
+           CASE WHEN cr_origin.role = :child_role
+                THEN cr_target.person_id ELSE cr_origin.person_id END,
+           CASE WHEN cr_origin.role = :child_role
+                THEN cr_target.role ELSE cr_origin.role END
+      FROM walk
+      JOIN claim_role cr_origin
+        ON cr_origin.person_id = walk.to_id
+      JOIN claim c
+        ON c.id = cr_origin.claim_id AND c.tombstoned_at IS NULL
+      JOIN claim_role cr_target
+        ON cr_target.claim_id = c.id
+       AND cr_target.person_id <> cr_origin.person_id
+       AND ((cr_origin.role = :child_role AND cr_target.role IN ({parent_roles}))
+            OR (cr_origin.role IN ({parent_roles}) AND cr_target.role = :child_role))
+     WHERE walk.depth < :max_depth
+       AND instr(walk.visited, '|' || cr_target.person_id || '|') = 0
+       AND {status_filter}
+)
+SELECT claim_id, child_id, parent_id, status, score, depth, role
+  FROM walk
+ ORDER BY depth, claim_id, parent_id
+"""
+
+
+def _relatives_sql(status_count: int) -> str:
+    """Bind the status list into the sideways walk, keeping unknown vocabulary words visible."""
+    requested = ", ".join(f":status{index}" for index in range(status_count))
+    known = ", ".join(f":known{index}" for index in range(len(_KNOWN_STATUSES)))
+    parents = ", ".join(f":parent{index}" for index in range(len(_PARENT_ROLES)))
+    return _RELATIVES_SQL_TEMPLATE.format(
+        parent_roles=parents,
+        status_filter=f"(c.status IN ({requested}) OR c.status NOT IN ({known}))",
+    )
+
+
+def _relatives_params(
+    person_id: str, statuses: Sequence[ClaimStatus], max_depth: int
+) -> dict[str, object]:
+    params: dict[str, object] = {
+        "person": person_id,
+        "max_depth": max_depth,
+        "child_role": str(LineageRole.CHILD),
+    }
+    for index, role in enumerate(_PARENT_ROLES):
+        params[f"parent{index}"] = str(role)
+    for index, status in enumerate(statuses):
+        params[f"status{index}"] = str(status)
+    for index, known in enumerate(_KNOWN_STATUSES):
+        params[f"known{index}"] = known
+    return params
+
+
 class SqliteGraphStore(GraphStore):
     """Read-only traversal and explainability over the SQLite system of record."""
 
@@ -308,6 +406,27 @@ class SqliteGraphStore(GraphStore):
     ) -> tuple[LineageEdge, ...]:
         _validate(statuses, max_depth)
         return self._walk(person_id, statuses, _DOWNWARD, max_depth)
+
+    def relatives(
+        self, person_id: str, *, statuses: tuple[ClaimStatus, ...], max_depth: int
+    ) -> tuple[LineageEdge, ...]:
+        _validate(statuses, max_depth)
+        rows = self._conn.execute(
+            _relatives_sql(len(statuses)),
+            _relatives_params(person_id, statuses, max_depth),
+        ).fetchall()
+        return tuple(
+            LineageEdge(
+                child_id=str(row["child_id"]),
+                parent_id=str(row["parent_id"]),
+                claim_id=str(row["claim_id"]),
+                role=read_vocabulary(LineageRole, row["role"], "role", str(row["claim_id"])),
+                status=read_vocabulary(ClaimStatus, row["status"], "status", str(row["claim_id"])),
+                score=None if row["score"] is None else int(str(row["score"])),
+                depth=int(str(row["depth"])),
+            )
+            for row in rows
+        )
 
     def parents_of(
         self, person_id: str, *, statuses: tuple[ClaimStatus, ...]

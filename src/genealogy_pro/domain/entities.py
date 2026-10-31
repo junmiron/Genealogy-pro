@@ -21,6 +21,7 @@ from genealogy_pro.domain.enums import (
     ConflictSeverity,
     EventType,
     EvidenceType,
+    ProposalStatus,
     ProvenanceAction,
     ProviderKind,
     ResolutionOutcome,
@@ -61,6 +62,17 @@ class Person:
 
     def __post_init__(self) -> None:
         _require_text(self.normalized_name, "normalized_name", "a person needs a searchable name")
+
+    @property
+    def display_name(self) -> str:
+        """The name as a researcher would write it, not the indexed search key.
+
+        `normalized_name` is what comparison and FTS use; showing it to a person reads like a
+        catalogue entry. When either part of the name is unknown, fall back rather than invent one.
+        """
+        if self.given_name and self.surname:
+            return f"{self.given_name} {self.surname}"
+        return self.given_name or self.surname or self.normalized_name
 
 
 @dataclass(frozen=True, slots=True)
@@ -203,6 +215,66 @@ class Hypothesis:
 
     def __post_init__(self) -> None:
         _require_text(self.statement, "statement", "a hypothesis has to say something")
+
+
+@dataclass(frozen=True, slots=True)
+class ProposedEvidence:
+    """Something a model suggested, waiting for a person to decide (SPEC §6 rule 1).
+
+    This is the only thing a machine is allowed to put in the database, and it is not evidence:
+    it has no place in the scoring chain until a human accepts it, at which point an *evidence*
+    row is created citing the source the model was shown. Keeping the two apart is what makes
+    "the AI never wrote a conclusion" checkable rather than a claim of good intentions.
+
+    `extracted_text` is the span the model pointed at, and the acceptance inherits it verbatim
+    unless the reviewer edited the value — in which case the original words still stay here, so
+    a later reader can see what the model actually claimed.
+    """
+
+    id: str
+    source_id: str
+    subject_person_id: str
+    claim_type: str
+    extracted_text: str
+    model_id: str
+    prompt_hash: str
+    status: ProposalStatus = ProposalStatus.PENDING
+    value: str | None = None
+    event_date: str | None = None
+    media_id: str | None = None
+    transcript_segment_ids: tuple[str, ...] = ()
+    #: Which page of the record the model was shown, when a page was identified. A reviewer
+    #: judging a transcription needs to know where to look.
+    page_number: int | None = None
+    #: Confidence of the transcription the quote came from, or None when the text was never
+    #: transcribed. A model's own self-reported certainty is not stored: it is not comparable
+    # across models and it is not a probability anyone can audit.
+    confidence: int | None = None
+    decision_note: str | None = None
+    result_claim_id: str | None = None
+    created_at: datetime = field(default_factory=utcnow)
+    decided_at: datetime | None = None
+
+    def __post_init__(self) -> None:
+        _require_text(
+            self.extracted_text, "extracted_text", "a proposal with no text is not reviewable"
+        )
+        _require_text(self.model_id, "model_id", "a proposal has to name the model that made it")
+        if self.confidence is not None and not 0 <= int(self.confidence) <= 100:
+            raise ValueError(
+                f"confidence must be 0..100, got {self.confidence!r}; a band outside that range "
+                "cannot be shown to a reviewer as a percentage"
+            )
+        if self.status != ProposalStatus.PENDING and self.decided_at is None:
+            raise ValueError(
+                f"a {self.status} proposal needs a decision timestamp; a decision with no time "
+                "cannot be placed in the audit trail"
+            )
+        if self.status == ProposalStatus.ACCEPTED and self.result_claim_id is None:
+            raise ValueError(
+                "an accepted proposal must name the claim it created; acceptance without an "
+                "outcome is how an untraceable conclusion is born"
+            )
 
 
 @dataclass(frozen=True, slots=True)

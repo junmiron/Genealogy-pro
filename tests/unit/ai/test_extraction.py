@@ -9,12 +9,15 @@ present a truncated hallucination as sound data.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from typing import Any
 
 import pytest
 
 from genealogy_pro.ai.extraction import (
+    _PROMPT,  # the prompt itself, not a copy of it
+    EXTRACTION_PROMPT_HASH,
     AiProtocolError,
     CitationPackage,
     ExtractedRecord,
@@ -208,3 +211,13 @@ def test_validate_field_rejects_a_whitespace_only_value_before_touching_the_pack
             package=CitationPackage.from_text("x"),
             source_text="x",
         )
+
+
+def test_the_prompt_hash_is_derived_from_the_prompt_that_actually_ran() -> None:
+    """SPEC §12's reproducibility trail is only real if the hash tracks the prompt.
+
+    A literal in `review/intake.py` would keep claiming the old prompt after the prompt changed,
+    which is the failure mode the field exists to prevent.
+    """
+    assert hashlib.sha256(_PROMPT.encode("utf-8")).hexdigest() == EXTRACTION_PROMPT_HASH
+    assert len(EXTRACTION_PROMPT_HASH) == 64

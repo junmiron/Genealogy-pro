@@ -1,0 +1,56 @@
+"""`gpro serve`: the FastAPI app shell (Task 1.12; SPEC §9 `app-shell-ui`).
+
+The app is built from a database path rather than a global: a test that wants a throwaway
+database calls :func:`create_app` with a tmp path, and nothing here reaches for
+`data/genealogy.db` behind the caller's back. Database access lives in `deps`, error shapes in
+`errors`, and the decision logic stays in `review.queue` — this module only assembles them.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
+
+from genealogy_pro import __version__
+from genealogy_pro.app.errors import register_error_handlers
+from genealogy_pro.app.routes.review import build_review_router
+from genealogy_pro.app.routes.tree import build_tree_router
+from genealogy_pro.storage.migrator import init_database
+
+
+def create_app(db_path: Path, *, web_dir: Path | None = None) -> FastAPI:
+    """Build the API over one database file.
+
+    Migrating inside the factory is deliberate: `gpro serve` on a fresh clone must not answer from
+    a schema that predates the review queue. It is the same idempotent path `gpro db init` takes.
+
+    `web_dir` mounts the built SPA last, so `/api/...` matches before the catch-all static route.
+    When it is absent the API answers alone — SPEC §1 requires the tool to be usable without the
+    browser layer, and a researcher with `curl` is not a reason to fail to start.
+    """
+    path = Path(db_path)
+    init_database(path)
+
+    app = FastAPI(
+        title="Genealogy Pro",
+        version=__version__,
+        description="Local-first genealogy research; every conclusion cites its source (SPEC §4).",
+    )
+    register_error_handlers(app)
+    app.state.db_path = path
+
+    @app.get("/api/health", summary="Is the server up and the database readable?")
+    def health() -> dict[str, object]:
+        return {"status": "ok", "version": __version__, "database": str(path)}
+
+    app.include_router(build_review_router())
+    app.include_router(build_tree_router())
+
+    if web_dir is not None:
+        static = Path(web_dir)
+        if static.is_dir():
+            app.mount("/", StaticFiles(directory=static, html=True), name="workspace")
+
+    return app

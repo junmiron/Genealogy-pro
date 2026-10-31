@@ -17,6 +17,7 @@ from genealogy_pro.domain.entities import (
     MediaLink,
     MediaObject,
     Person,
+    ProposedEvidence,
     ResearchQuestion,
     Source,
 )
@@ -27,11 +28,13 @@ from genealogy_pro.domain.enums import (
     ConfidenceBand,
     EventType,
     EvidenceType,
+    ProposalStatus,
     ProviderKind,
     ScoreComponent,
     SourceTier,
     TriState,
 )
+from genealogy_pro.domain.ids import IdPrefix, new_id
 
 NOW = datetime(2026, 10, 23, 12, 0, 0, tzinfo=UTC)
 
@@ -380,3 +383,117 @@ def test_a_media_link_must_say_how_the_media_relates() -> None:
             person_id="PER-018f3e2a-7c4d-7e9f-a0b1-c2d3e4f5a6b7",
             role="  ",
         )
+
+
+# ---------------------------------------------------------------- entity invariants
+
+
+def test_a_proposal_without_text_is_not_reviewable() -> None:
+    """An empty extract cannot be judged: the reviewer would be deciding on nothing."""
+    with pytest.raises(ValueError, match="no text"):
+        ProposedEvidence(
+            id=new_id(IdPrefix.PROPOSAL),
+            source_id=new_id(IdPrefix.SOURCE),
+            subject_person_id=new_id(IdPrefix.PERSON),
+            claim_type=ClaimType.BIRTH.value,
+            extracted_text="",
+            model_id="qwen2.5-7b-instruct",
+            prompt_hash="a" * 64,
+        )
+
+
+def test_a_proposal_must_name_the_model_that_made_it() -> None:
+    """SPEC §6 rule 5: a suggestion whose model is unknown cannot be reproduced or re-run."""
+    with pytest.raises(ValueError, match="name the model"):
+        ProposedEvidence(
+            id=new_id(IdPrefix.PROPOSAL),
+            source_id=new_id(IdPrefix.SOURCE),
+            subject_person_id=new_id(IdPrefix.PERSON),
+            claim_type=ClaimType.BIRTH.value,
+            extracted_text="nació el 3 de enero de 1884",
+            model_id="",
+            prompt_hash="a" * 64,
+        )
+
+
+def test_confidence_outside_zero_to_hundred_is_refused() -> None:
+    """A band outside 0..100 would be shown to a reviewer as a meaningless percentage."""
+    for bad in (-1, 101, 1000):
+        with pytest.raises(ValueError, match=r"0\.\.100"):
+            ProposedEvidence(
+                id=new_id(IdPrefix.PROPOSAL),
+                source_id=new_id(IdPrefix.SOURCE),
+                subject_person_id=new_id(IdPrefix.PERSON),
+                claim_type=ClaimType.BIRTH.value,
+                extracted_text="nació el 3 de enero de 1884",
+                model_id="qwen2.5-7b-instruct",
+                prompt_hash="a" * 64,
+                confidence=bad,
+            )
+    # The ends of the range are legal, and None means "the model gave no number".
+    for good in (0, 100, None):
+        proposal = ProposedEvidence(
+            id=new_id(IdPrefix.PROPOSAL),
+            source_id=new_id(IdPrefix.SOURCE),
+            subject_person_id=new_id(IdPrefix.PERSON),
+            claim_type=ClaimType.BIRTH.value,
+            extracted_text="nació el 3 de enero de 1884",
+            model_id="qwen2.5-7b-instruct",
+            prompt_hash="a" * 64,
+            confidence=good,
+        )
+        assert proposal.confidence == good
+
+
+def test_a_decided_proposal_without_a_timestamp_is_refused() -> None:
+    """A decision with no time cannot be placed in the audit trail (SPEC §4)."""
+    for status in (ProposalStatus.ACCEPTED, ProposalStatus.REJECTED):
+        with pytest.raises(ValueError, match="decision timestamp"):
+            ProposedEvidence(
+                id=new_id(IdPrefix.PROPOSAL),
+                source_id=new_id(IdPrefix.SOURCE),
+                subject_person_id=new_id(IdPrefix.PERSON),
+                claim_type=ClaimType.BIRTH.value,
+                extracted_text="nació el 3 de enero de 1884",
+                model_id="qwen2.5-7b-instruct",
+                prompt_hash="a" * 64,
+                status=status,
+                decided_at=None,
+            )
+
+
+def test_an_accepted_proposal_must_point_at_the_claim_it_created() -> None:
+    """Acceptance without an outcome is exactly how an untraceable conclusion is born."""
+    with pytest.raises(ValueError, match="claim it created"):
+        ProposedEvidence(
+            id=new_id(IdPrefix.PROPOSAL),
+            source_id=new_id(IdPrefix.SOURCE),
+            subject_person_id=new_id(IdPrefix.PERSON),
+            claim_type=ClaimType.BIRTH.value,
+            extracted_text="nació el 3 de enero de 1884",
+            model_id="qwen2.5-7b-instruct",
+            prompt_hash="a" * 64,
+            status=ProposalStatus.ACCEPTED,
+            decided_at=datetime(2026, 10, 31, tzinfo=UTC),
+            result_claim_id=None,
+        )
+
+
+def test_display_name_falls_back_when_a_name_is_partial() -> None:
+    """SPEC §11's rule about uncovered guards, applied to the property the queue and the API use.
+
+    A record with only a surname is common in parish registers; the label must not become "None"
+    or an empty string in the review queue.
+    """
+    only_surname = Person(id=new_id(IdPrefix.PERSON), normalized_name="nuñez", surname="Núñez")
+    only_given = Person(id=new_id(IdPrefix.PERSON), normalized_name="aurora", given_name="Aurora")
+    full = Person(
+        id=new_id(IdPrefix.PERSON),
+        normalized_name="nunez, aurora",
+        given_name="Aurora",
+        surname="Núñez",
+    )
+
+    assert only_surname.display_name == "Núñez"
+    assert only_given.display_name == "Aurora"
+    assert full.display_name == "Aurora Núñez"

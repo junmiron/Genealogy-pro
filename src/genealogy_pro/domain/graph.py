@@ -137,6 +137,16 @@ class GraphStore(Protocol):
     ) -> tuple[LineageEdge, ...]:
         """Every descendant link within `max_depth` generations."""
 
+    def relatives(
+        self, person_id: str, *, statuses: tuple[ClaimStatus, ...], max_depth: int
+    ) -> tuple[LineageEdge, ...]:
+        """Every link within `max_depth` hops, in both directions from `person_id`.
+
+        A sibling is neither an ancestor nor a descendant of the root: it is reached by climbing to
+        a shared parent and coming back down. Collateral relatives (SPEC §4) therefore need a walk
+        that turns around, and it has to be one query -- two walks is two round trips for one view.
+        """
+
     def parents_of(
         self, person_id: str, *, statuses: tuple[ClaimStatus, ...]
     ) -> tuple[LineageEdge, ...]:

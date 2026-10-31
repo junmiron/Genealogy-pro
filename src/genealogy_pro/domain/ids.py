@@ -41,6 +41,7 @@ class IdPrefix(StrEnum):
     ASSOCIATE = "ASC"
     HYPOTHESIS = "HYP"
     CONTRADICTION = "CON"
+    PROPOSAL = "PRS"
     PROVIDER = "PRD"
     MEDIA = "MED"
     MEDIA_LINK = "MLK"

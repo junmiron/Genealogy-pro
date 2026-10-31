@@ -9,10 +9,14 @@ runtime — the app is fully functional without it).
 
 ## Status
 
-Specification approved · **M0 foundation complete, M1 in progress** — Tasks 0.1–0.9 and 1.5 delivered
+**M0 foundation complete, M1 in progress** — Tasks 0.1–0.10 and 1.1–1.13 delivered
 (CLI, domain model, dates, names, places, storage engine + migrations, provenance log + guarded
 repositories, graph traversal port, FTS5 search, lossless backup/restore, GEDCOM 5.5.1 inspect and
-import with a repair report and coverage-gap preview). Progress ledger: [tasks/todo.md](tasks/todo.md).
+import with a repair report and coverage-gap preview, evidence policy + scoring + validation +
+contradictions + tree projection, manual capture, regional name packs, the LM Studio bridge, and the
+review queue end to end — CLI, FastAPI and the React screen — and the tree view, person page and
+chronology, likewise over all three surfaces). Progress ledger:
+[tasks/todo.md](tasks/todo.md).
 
 | Document | Purpose |
 |---|---|
@@ -34,13 +38,20 @@ import with a repair report and coverage-gap preview). Progress ledger: [tasks/t
 ## Quick start
 
 ```bash
-uv sync                                  # deps (Python pinned to 3.12 via uv; no runtime deps yet)
+uv sync                                  # deps (Python pinned to 3.12 via uv)
 uv run pytest -q                         # unit + integration tests
 uv run gpro db init                      # create + migrate data/genealogy.db        — implemented
 uv run gpro db backup --out backups/     # verified JSONL archive, one .tar.gz       — implemented
 uv run gpro db restore --in BACKUP --db NEW.db   # empty target only                — implemented
 uv run gpro gedcom inspect tree.ged      # repair report + gap preview, no database — implemented
 uv run gpro gedcom import tree.ged       # write the tree (--dry-run to preview)     — implemented
+uv run gpro review queue                 # what a machine suggested, waiting for you  — implemented
+uv run gpro review accept <id> --note "..." [--value ...] [--date ...]               — implemented
+uv run gpro review reject <id> --note "..."                                          — implemented
+uv run gpro tree <person>                # lineage around one person, band + witnesses — implemented
+uv run gpro person <person>              # identity, tree, chronology in one read      — implemented
+uv run gpro ai preflight                 # probe LM Studio; degrades visibly if off   — implemented
+uv run gpro serve                        # API on 127.0.0.1:8765 + built SPA          — implemented
 ```
 
 `--db` defaults to `data/genealogy.db`. A backup is a `.tar.gz` holding `manifest.json` plus one JSONL
@@ -55,9 +66,17 @@ media objects and the place queue. Re-importing the same export is a no-op for e
 means no error findings; exit `4` means the file or database was unusable, or the import aborted or
 skipped a record.
 
-Not built yet, and reported as such: `gpro ai preflight` (Task 1.9) and `gpro serve` with the web
-workspace (Task 1.12). Unbuilt commands exit `3` and name the task that will build them, so a stub can
-never look like working software.
+Not built yet, and reported as such: `gedcom export` (Task 1.16) and the provenance and contradiction
+screens (Tasks 1.14–1.15). Unbuilt commands exit `3` and name the task that will build them, so a stub
+can never look like working software.
+
+The review queue is the one place a machine may write. `gpro review queue` lists what is pending;
+`gpro review accept` and `gpro review reject` record a human decision and nothing else — an accepted
+suggestion becomes evidence plus a `HYPOTHESIS` claim, which the proof gate still has to pass.
+`gpro serve` runs the same doors over HTTP — review, tree and person — and serves the built SPA from
+`web/dist` (build it with `cd web && npm run build`). The browser renders what the server decided: no
+line is drawn, filtered or band-labelled in the client. `gpro tree` and `gpro person` read the same
+`load_tree`/`load_person_page` the API calls, so the CLI works with no UI at all (SPEC §1).
 
 ## Focus
 

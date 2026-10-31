@@ -9,6 +9,7 @@ review queue wearing the costume of sound data.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import unicodedata
 from dataclasses import dataclass
@@ -31,6 +32,11 @@ _PROMPT: Final[str] = (
     '"witnesses": [{"name": ..., "quote": ...}], "occupations": [{"name": ..., "quote": ...}]}}. '
     "An entity class you find nothing of gets an empty list; an empty answer is a valid answer.\n"
 )
+
+#: Which prompt produced a suggestion, hashed so a proposal can be traced back to it (SPEC §12's
+#: reproducibility trail). Derived from the prompt string itself: hardcoding a literal here would
+#: let the prompt change while old proposals still claimed the hash that produced them.
+EXTRACTION_PROMPT_HASH: Final[str] = hashlib.sha256(_PROMPT.encode("utf-8")).hexdigest()
 
 
 class FabricatedCitationError(AiError):

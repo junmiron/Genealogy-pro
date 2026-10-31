@@ -141,10 +141,22 @@ class ConfidencePolicy:
     independence_per_extra_record_type: float = 0.50
     independence_per_extra_provider: float = 0.30
 
+    #: SPEC §4's tree rule in machine-readable form: a parent link draws a line in the displayed
+    #: tree when the strongest live claim on that pair reaches this band. It is a *display* floor,
+    #: not a scoring rule -- it decides what a tree shows, never what a stored score means, which is
+    #: why it does not move `policy_version`. A pack that wants stricter trees changes this one
+    #: field and every reader (CLI, API, UI, report) follows; no display module writes a band down
+    #: (ADR-017).
+    tree_band_floor: ConfidenceBand = ConfidenceBand.HIGHLY_LIKELY
+
     def __post_init__(self) -> None:
         if self.policy_version < 1:
             raise PolicyError(
                 f"policy_version must be >= 1 so a score can cite it, got {self.policy_version}"
+            )
+        if not isinstance(self.tree_band_floor, ConfidenceBand):
+            raise PolicyError(
+                f"tree_band_floor must be a confidence band, got {self.tree_band_floor!r}"
             )
         # Copy before anything else: the caller may still hold this mapping and change it later, and
         # `Mapping` only promises not to mutate it through *this* reference.

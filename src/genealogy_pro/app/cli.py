@@ -33,9 +33,17 @@ from genealogy_pro.app.exit_codes import (
     EXIT_USAGE_ERROR,
 )
 from genealogy_pro.app.gedcom_commands import handle_gedcom_import, handle_gedcom_inspect
+from genealogy_pro.app.review_commands import (
+    handle_review_accept,
+    handle_review_queue,
+    handle_review_reject,
+)
+from genealogy_pro.app.serve_commands import DEFAULT_WEB_DIR, handle_serve
+from genealogy_pro.app.tree_commands import handle_person, handle_tree
 from genealogy_pro.capture.evidence import DEFAULT_EVIDENCE_TYPE, DEFAULT_TIER
 from genealogy_pro.capture.media import DEFAULT_LIBRARY
 from genealogy_pro.domain.enums import EvidenceType
+from genealogy_pro.evidence.tree_view import DEFAULT_TREE_GENERATIONS, MAX_TREE_GENERATIONS
 
 #: Exit codes live in `exit_codes` (handlers need them without importing this module back); they are
 #: re-exported here because the CLI is what a caller or test reaches for when asking how it failed.
@@ -62,6 +70,11 @@ COMMAND_PATHS: Final[frozenset[CommandPath]] = frozenset(
         ("capture", "evidence"),
         ("gedcom", "inspect"),
         ("gedcom", "import"),
+        ("review", "queue"),
+        ("review", "accept"),
+        ("review", "reject"),
+        ("tree",),
+        ("person",),
         ("serve",),
     }
 )
@@ -75,13 +88,18 @@ HANDLERS: dict[CommandPath, Handler] = {
     ("capture", "evidence"): handle_capture_evidence,
     ("gedcom", "inspect"): handle_gedcom_inspect,
     ("gedcom", "import"): handle_gedcom_import,
+    ("review", "queue"): handle_review_queue,
+    ("review", "accept"): handle_review_accept,
+    ("review", "reject"): handle_review_reject,
+    ("tree",): handle_tree,
+    ("person",): handle_person,
+    ("serve",): handle_serve,
 }
 
 #: Not built yet -> the task in tasks/todo.md that will build it. Declared explicitly so a stub can
 #: never be mistaken for working software: running one prints to stderr and exits non-zero.
 STUBS: Final[dict[CommandPath, str]] = {
     ("ai", "preflight"): "Task 1.9 (LM Studio bridge + preflight)",
-    ("serve",): "Task 1.12 (app shell vertical slice)",
 }
 
 
@@ -197,6 +215,51 @@ def _add_capture(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]
     )
 
 
+def _generations(value: str) -> int:
+    """A generation count the traversal can actually answer.
+
+    Refused at the parser rather than deep in the store, so the failure reads as a usage error
+    (exit 2) instead of a traceback from a database call (SPEC §13's depth ceiling).
+    """
+    try:
+        count = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(
+            f"--generations must be a whole number, got {value!r}"
+        ) from exc
+    if not 1 <= count <= MAX_TREE_GENERATIONS:
+        raise argparse.ArgumentTypeError(
+            f"--generations must be between 1 and {MAX_TREE_GENERATIONS}, got {count}"
+        )
+    return count
+
+
+def _add_read_commands(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """The `tree` and `person` groups: read-only views of the scored tree (Task 1.13)."""
+    for name, help_text in (
+        ("tree", "the tree around one person: bands, witness counts, and the gaps"),
+        ("person", "one person: identity, the tree around them, and their chronology"),
+    ):
+        command = subparsers.add_parser(name, help=help_text)
+        command.add_argument("person", help="live person id (PER-…)")
+        command.add_argument(
+            "--generations",
+            type=_generations,
+            default=DEFAULT_TREE_GENERATIONS,
+            help=(
+                f"generations up and down to walk, 1-{MAX_TREE_GENERATIONS} (default: %(default)s)"
+            ),
+        )
+        command.add_argument(
+            "--include-unproven",
+            action="store_true",
+            help="draw links the evidence does not support as dashed edges",
+        )
+        command.add_argument(
+            "--db", default=DEFAULT_DB_PATH, help="database file (default: %(default)s)"
+        )
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Construct the argument parser. Exposed for tests and shell completion tooling."""
     parser = argparse.ArgumentParser(
@@ -280,8 +343,53 @@ def build_parser() -> argparse.ArgumentParser:
 
     _add_capture(subparsers)
 
+    # --- review ----------------------------------------------------------------
+    review = subparsers.add_parser(
+        "review", help="the queue: decide what a machine suggested, pending or decided"
+    )
+    review_actions = review.add_subparsers(dest="action", metavar="<action>", required=True)
+
+    review_queue = review_actions.add_parser(
+        "queue", help="list pending suggestions with the source and confidence behind each"
+    )
+    review_queue.add_argument(
+        "--person", help="restrict to suggestions about one live person (PER-…)"
+    )
+    review_queue.add_argument(
+        "--db", default=DEFAULT_DB_PATH, help="database file (default: %(default)s)"
+    )
+
+    review_accept = review_actions.add_parser(
+        "accept",
+        help="accept a suggestion: it becomes evidence and a draft hypothesis claim",
+    )
+    review_accept.add_argument("id", help="proposal id (PRS-…)")
+    review_accept.add_argument(
+        "--note", required=True, help="why this is accepted, in your own words"
+    )
+    review_accept.add_argument(
+        "--value", help="the value you endorse, when it differs from what the model extracted"
+    )
+    review_accept.add_argument("--date", help='the date you endorse, as written ("12 May 1847")')
+    review_accept.add_argument(
+        "--db", default=DEFAULT_DB_PATH, help="database file (default: %(default)s)"
+    )
+
+    review_reject = review_actions.add_parser(
+        "reject", help="reject a suggestion: nothing is written but the decision and its reason"
+    )
+    review_reject.add_argument("id", help="proposal id (PRS-…)")
+    review_reject.add_argument("--note", required=True, help="why this is wrong")
+    review_reject.add_argument(
+        "--db", default=DEFAULT_DB_PATH, help="database file (default: %(default)s)"
+    )
+
+    # --- tree / person -----------------------------------------------------------
+    _add_read_commands(subparsers)
+
     # --- serve -----------------------------------------------------------------
     serve = subparsers.add_parser("serve", help="run the API and web workspace on localhost")
+    serve.add_argument("--db", default=DEFAULT_DB_PATH, help="database file (default: %(default)s)")
     serve.add_argument(
         "--host",
         default="127.0.0.1",
@@ -289,6 +397,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     serve.add_argument("--port", type=int, default=8765, help="bind port (default: %(default)s)")
     serve.add_argument("--reload", action="store_true", help="autoreload the API on source changes")
+    serve.add_argument(
+        "--web-dir",
+        default=str(DEFAULT_WEB_DIR),
+        help="built SPA to serve (default: %(default)s); the API runs without it",
+    )
 
     return parser
 

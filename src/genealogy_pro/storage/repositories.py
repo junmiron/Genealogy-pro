@@ -34,7 +34,7 @@ here, so no threshold is defined twice.
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import Enum
@@ -51,6 +51,7 @@ from genealogy_pro.domain.entities import (
     MediaLink,
     MediaObject,
     Person,
+    ProposedEvidence,
     ProvenanceEvent,
     Provider,
     Source,
@@ -64,6 +65,7 @@ from genealogy_pro.domain.enums import (
     ConfidenceBand,
     ConflictSeverity,
     EvidenceType,
+    ProposalStatus,
     ProvenanceAction,
     ProviderKind,
     ResolutionOutcome,
@@ -1032,6 +1034,42 @@ _COMPONENT_UPSERT_SQL: Final[str] = (
     " policy_version = excluded.policy_version"
 )
 
+#: A conclusion together with the verdict arithmetic stored beside it. `Claim` carries no score on
+#: purpose -- a score is derived, versioned and re-derivable -- so a read path that has to say
+#: "highly likely" needs the stored score, its band and the policy that produced it in one row.
+_ABOUT_CLAIMS_SQL: Final[str] = """
+SELECT id, claim_type, subject_person_id, status, value, event_date, place_id,
+       score, band, policy_version
+  FROM claim
+ WHERE subject_person_id = :person AND tombstoned_at IS NULL
+ ORDER BY created_at, id
+"""
+
+#: Live extracts behind a set of conclusions, in one statement. The caller binds the ids, and
+#: chunks them, because SQLite caps how many parameters one statement may carry while a 500-node
+#: tree can name far more conclusions than a single `IN` list.
+_LIVE_SUPPORTS_SQL: Final[str] = """
+SELECT cs.claim_id, cs.evidence_id
+  FROM claim_support cs
+  JOIN evidence e ON e.id = cs.evidence_id AND e.tombstoned_at IS NULL
+ WHERE cs.claim_id IN ({names}) AND cs.removed_at IS NULL
+ ORDER BY cs.created_at, cs.id
+"""
+
+#: Below SQLite's own parameter ceiling (999 on the stock build): a limit the database imposes,
+#: not a tuning knob to optimise.
+_SUPPORT_CHUNK: Final[int] = 500
+
+
+@dataclass(frozen=True, slots=True)
+class ClaimReading:
+    """One conclusion as a reader needs it: identity, verdict, score, and its policy stamp."""
+
+    claim: Claim
+    score: int | None
+    band: ConfidenceBand | None
+    policy_version: int | None
+
 
 class ClaimRepository(_Writer):
     """Conclusions: born from evidence, scored by policy, proven only when SPEC §5 allows it."""
@@ -1177,6 +1215,60 @@ class ClaimRepository(_Writer):
             (claim_id, evidence_id),
         ).fetchone()
         return row is not None
+
+    def claims_about(self, person_id: str) -> tuple[ClaimReading, ...]:
+        """Every live conclusion whose subject is this person, oldest first.
+
+        Unfiltered on purpose. A rejected conclusion is as much part of a person's page as a proven
+        one; deciding which of them draws a line or makes it onto a chronology is the read models'
+        job (`evidence/projection.py`, `evidence/timeline.py`), and putting that decision here would
+        give two places for the same rule to disagree.
+        """
+        readings: list[ClaimReading] = []
+        for row in self._conn.execute(_ABOUT_CLAIMS_SQL, {"person": person_id}):
+            claim_id = str(row["id"])
+            readings.append(
+                ClaimReading(
+                    claim=Claim(
+                        id=claim_id,
+                        claim_type=read_vocabulary(
+                            ClaimType, row["claim_type"], "claim_type", claim_id
+                        ),
+                        subject_person_id=str(row["subject_person_id"]),
+                        status=read_vocabulary(ClaimStatus, row["status"], "status", claim_id),
+                        value=row["value"],
+                        event_date=row["event_date"],
+                        place_id=row["place_id"],
+                    ),
+                    score=None if row["score"] is None else int(row["score"]),
+                    band=(
+                        None
+                        if row["band"] is None
+                        else read_vocabulary(ConfidenceBand, row["band"], "band", claim_id)
+                    ),
+                    policy_version=(
+                        None if row["policy_version"] is None else int(row["policy_version"])
+                    ),
+                )
+            )
+        return tuple(readings)
+
+    def live_support_ids(self, claim_ids: Iterable[str]) -> dict[str, tuple[str, ...]]:
+        """The live extracts behind each of these conclusions, in one round trip per chunk.
+
+        Ordered by when the link was written, then by id, so two reads of the same database report
+        the same witnesses in the same order. Retired extracts are excluded: a withdrawn link
+        supports nothing, and counting it would inflate an edge that a reviewer can see is gone.
+        """
+        wanted = list(dict.fromkeys(claim_ids))
+        supports: dict[str, list[str]] = {}
+        for start in range(0, len(wanted), _SUPPORT_CHUNK):
+            chunk = wanted[start : start + _SUPPORT_CHUNK]
+            names = ", ".join(f":c{index}" for index in range(len(chunk)))
+            params = {f"c{index}": claim_id for index, claim_id in enumerate(chunk)}
+            for row in self._conn.execute(_LIVE_SUPPORTS_SQL.format(names=names), params):
+                supports.setdefault(str(row["claim_id"]), []).append(str(row["evidence_id"]))
+        return {claim_id: tuple(supports.get(claim_id, ())) for claim_id in wanted}
 
     def _find_with_roles(
         self, claim: Claim, roles: Sequence[ClaimRole], *, subject: bool
@@ -1889,6 +1981,178 @@ class MetaRepository(_Writer):
 _CONTRADICTION_SUBJECT_TABLES: Final[Mapping[str, str]] = MappingProxyType(
     {"claim": "claim", "person": "person", "evidence": "evidence"}
 )
+
+
+class ProposalRepository(_Writer):
+    """The review queue: machine suggestions that wait for a person (Task 1.12, SPEC §6 rule 1).
+
+    A model may write here and nowhere else. `decide` refuses an AI actor outright — a model
+    marking its own output accepted would put the queue's whole guarantee in the audit trail as
+    a lie, and the log is where researchers check it.
+    """
+
+    def record(self, proposal: ProposedEvidence, *, at: datetime | None = None) -> ProvenanceEvent:
+        """Place one suggestion in the queue as pending."""
+        if proposal.status != ProposalStatus.PENDING:
+            raise RepositoryError(
+                f"a proposal enters the queue pending; {proposal.status} presupposes a decision "
+                "that has not happened yet"
+            )
+        return self._apply(
+            provenance_log.Mutation(
+                entity_id=proposal.id,
+                action=ProvenanceAction.CREATED,
+                actor_kind=self.actor,
+                after=proposal,
+                reason="machine suggestion awaiting review",
+            ),
+            (
+                (
+                    "INSERT INTO proposed_evidence (id, source_id, media_id,"
+                    " transcript_segment_ids, page_number, claim_type, subject_person_id, value,"
+                    " event_date, extracted_text, confidence, model_id, prompt_hash, status,"
+                    " decided_at, decision_note, result_claim_id, created_at, updated_at,"
+                    " tombstoned_at)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        proposal.id,
+                        proposal.source_id,
+                        proposal.media_id,
+                        to_json_tuple(proposal.transcript_segment_ids),
+                        proposal.page_number,
+                        proposal.claim_type,
+                        proposal.subject_person_id,
+                        proposal.value,
+                        proposal.event_date,
+                        proposal.extracted_text,
+                        proposal.confidence,
+                        proposal.model_id,
+                        proposal.prompt_hash,
+                        ProposalStatus.PENDING,
+                        None,
+                        None,
+                        None,
+                        to_db_datetime(proposal.created_at),
+                        None,
+                        None,
+                    ),
+                ),
+            ),
+            at=at,
+        )
+
+    def get(self, proposal_id: str) -> ProposedEvidence | None:
+        row = self._conn.execute(
+            "SELECT * FROM proposed_evidence WHERE id = ? AND tombstoned_at IS NULL",
+            (proposal_id,),
+        ).fetchone()
+        return None if row is None else _row_to_proposal(row)
+
+    def pending(self, *, person_id: str | None = None) -> tuple[ProposedEvidence, ...]:
+        """Every undecided suggestion, oldest first — the queue a reviewer works through."""
+        if person_id is not None:
+            rows = self._conn.execute(
+                "SELECT * FROM proposed_evidence WHERE status = ? AND subject_person_id = ?"
+                " AND tombstoned_at IS NULL ORDER BY created_at, id",
+                (ProposalStatus.PENDING, person_id),
+            ).fetchall()
+        else:
+            rows = self._conn.execute(
+                "SELECT * FROM proposed_evidence WHERE status = ? AND tombstoned_at IS NULL"
+                " ORDER BY created_at, id",
+                (ProposalStatus.PENDING,),
+            ).fetchall()
+        return tuple(_row_to_proposal(row) for row in rows)
+
+    def decide(
+        self,
+        proposal_id: str,
+        *,
+        status: ProposalStatus,
+        note: str,
+        result_claim_id: str | None = None,
+        at: datetime | None = None,
+    ) -> ProvenanceEvent:
+        """Record a human decision. A machine cannot make it (SPEC §6 rule 1)."""
+        if self.actor is not ActorKind.USER:
+            raise RepositoryError(
+                f"only a user may decide a review-queue entry; an {self.actor} actor would let "
+                "the model approve its own output"
+            )
+        if status == ProposalStatus.PENDING:
+            raise RepositoryError("a decision cannot un-decide: use accept or reject")
+        if status == ProposalStatus.ACCEPTED and result_claim_id is None:
+            raise RepositoryError(
+                "accepting a proposal means a conclusion was written; pass the claim id it created"
+            )
+
+        moment = at or utcnow()
+        before = self.get(proposal_id)
+        if before is None:
+            raise RecordNotFoundError(f"no live proposal {proposal_id} to decide")
+        if before.status != ProposalStatus.PENDING:
+            raise RepositoryError(
+                f"proposal {proposal_id} was already {before.status} at "
+                f"{before.decided_at}; a decision is made once"
+            )
+        after = replace(
+            before,
+            status=status,
+            decision_note=note,
+            result_claim_id=result_claim_id,
+            decided_at=moment,
+        )
+        return self._apply(
+            provenance_log.Mutation(
+                entity_id=proposal_id,
+                action=ProvenanceAction.UPDATED,
+                actor_kind=self.actor,
+                before=before,
+                after=after,
+                reason=note,
+            ),
+            (
+                (
+                    "UPDATE proposed_evidence SET status = ?, decided_at = ?, decision_note = ?,"
+                    " result_claim_id = ?, updated_at = ? WHERE id = ? AND status = ?",
+                    (
+                        status,
+                        to_db_datetime(moment),
+                        note,
+                        result_claim_id,
+                        to_db_datetime(moment),
+                        proposal_id,
+                        ProposalStatus.PENDING,
+                    ),
+                ),
+            ),
+            at=at,
+        )
+
+
+def _row_to_proposal(row: sqlite3.Row) -> ProposedEvidence:
+    return ProposedEvidence(
+        id=str(row["id"]),
+        source_id=str(row["source_id"]),
+        media_id=row["media_id"],
+        transcript_segment_ids=json_tuple(str(row["transcript_segment_ids"])),
+        page_number=row["page_number"],
+        claim_type=str(row["claim_type"]),
+        subject_person_id=str(row["subject_person_id"]),
+        value=row["value"],
+        event_date=row["event_date"],
+        extracted_text=str(row["extracted_text"]),
+        confidence=row["confidence"],
+        model_id=str(row["model_id"]),
+        prompt_hash=str(row["prompt_hash"]),
+        status=read_vocabulary(ProposalStatus, row["status"], "status", str(row["id"])),
+        decided_at=(
+            None if row["decided_at"] is None else from_db_datetime(str(row["decided_at"]))
+        ),
+        decision_note=row["decision_note"],
+        result_claim_id=row["result_claim_id"],
+        created_at=from_db_datetime(str(row["created_at"])),
+    )
 
 
 class ContradictionRepository(_Writer):
