@@ -55,6 +55,7 @@ from genealogy_pro.domain.entities import (
     ProvenanceEvent,
     Provider,
     Source,
+    TranscriptSegment,
     utcnow,
 )
 from genealogy_pro.domain.enums import (
@@ -69,11 +70,12 @@ from genealogy_pro.domain.enums import (
     ProvenanceAction,
     ProviderKind,
     ResolutionOutcome,
+    ScoreComponent,
     SourceTier,
     TriState,
 )
 from genealogy_pro.domain.ids import IdPrefix, new_id
-from genealogy_pro.domain.scoring import ComponentScores
+from genealogy_pro.domain.scoring import ComponentScore, ComponentScores
 from genealogy_pro.storage import provenance_log
 from genealogy_pro.storage.codec import (
     from_db_datetime,
@@ -306,6 +308,24 @@ WHERE resolved_at IS NULL AND tombstoned_at IS NULL AND subject_id IN (:claim, :
 #: `preferred_side` points at, and it has to be that side's own `claim_id`: a resolution whose
 #: winning alternative cites only an extract favours no conclusion, so it must not lift every claim
 #: the disagreement touches.
+#: The arithmetic behind a stored score: every component with the weight actually applied
+#: (SPEC §5, §10). Nobody read this table before Task 1.14, which is why an explanation could be
+#: written and then never shown: the parts existed, and only the total was ever displayed.
+_COMPONENT_ROWS_SQL: Final[str] = """
+SELECT component, value, weight
+  FROM claim_score_component
+ WHERE claim_id = :claim
+ ORDER BY component
+"""
+
+#: One conclusion with the verdict, band and pack stamp it carries.
+_CLAIM_READING_SQL: Final[str] = """
+SELECT id, claim_type, subject_person_id, status, value, event_date, place_id,
+       score, band, policy_version
+  FROM claim
+ WHERE id = :claim AND tombstoned_at IS NULL
+"""
+
 _RESOLVED_IN_FAVOUR_SQL: Final[str] = """
 SELECT COUNT(*) AS n
 FROM contradiction c
@@ -1481,6 +1501,54 @@ class ClaimRepository(_Writer):
             at=at,
         )
 
+    def reading(self, claim_id: str) -> ClaimReading | None:
+        """One conclusion as a reader needs it: identity, verdict, score, and its policy stamp.
+
+        None for an unknown or retired id. The band and the pack version travel with the score
+        because SPEC §10 requires a stored conclusion to survive a later threshold change: a chain
+        that re-derived the band from today's policy would rewrite history.
+        """
+        row = self._conn.execute(_CLAIM_READING_SQL, {"claim": claim_id}).fetchone()
+        if row is None:
+            return None
+        identifier = str(row["id"])
+        return ClaimReading(
+            claim=Claim(
+                id=identifier,
+                claim_type=read_vocabulary(ClaimType, row["claim_type"], "claim_type", identifier),
+                subject_person_id=str(row["subject_person_id"]),
+                status=read_vocabulary(ClaimStatus, row["status"], "status", identifier),
+                value=row["value"],
+                event_date=row["event_date"],
+                place_id=row["place_id"],
+            ),
+            score=None if row["score"] is None else int(str(row["score"])),
+            band=(
+                None
+                if row["band"] is None
+                else read_vocabulary(ConfidenceBand, row["band"], "band", identifier)
+            ),
+            policy_version=(
+                None if row["policy_version"] is None else int(str(row["policy_version"]))
+            ),
+        )
+
+    def components(self, claim_id: str) -> tuple[ComponentScore, ...]:
+        """The stored parts of a score, each with the weight that was actually used (SPEC §10).
+
+        Empty is a real answer, not a missing one: a claim can carry a total without an explanation,
+        and the chain reports that as a gap rather than inventing the parts -- reconstructing a
+        breakdown from a number is the v3 defect this project exists to remove.
+        """
+        return tuple(
+            ComponentScore(
+                component=read_vocabulary(ScoreComponent, row["component"], "component", claim_id),
+                value=float(row["value"]),
+                weight=int(row["weight"]),
+            )
+            for row in self._conn.execute(_COMPONENT_ROWS_SQL, {"claim": claim_id})
+        )
+
     def proof_check(self, claim_id: str) -> ProofCheck:
         """Evaluate SPEC §5's gate from what is stored, never from caller-supplied numbers."""
         row = self._conn.execute(
@@ -1856,6 +1924,51 @@ class MediaLinkRepository(_Writer):
 
 
 # ------------------------------------------------------------------ place candidate
+
+
+class TranscriptRepository:
+    """Transcription recorded for a media object (SPEC §5's last chain leg, Task 1.14).
+
+    Read-only on purpose. The transcription pipeline owns these rows; a repository that could write
+    here would be a second door into a leg the VLM is supposed to fill, and SPEC §6 rule 1 keeps
+    machine output behind the review queue rather than straight into records.
+    """
+
+    #: Ids per statement, chunked for the same reason the support reads are (SPEC §13).
+    _SEGMENT_CHUNK: Final[int] = 500
+
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self._conn = conn
+
+    def for_ids(self, segment_ids: Sequence[str]) -> tuple[TranscriptSegment, ...]:
+        """The recorded segments for these ids, oldest first.
+
+        Unknown ids simply produce nothing: a chain reports an untranscribed page as a gap instead
+        of claiming a segment that was never written (SPEC §4).
+        """
+        wanted = tuple(segment_ids)
+        rows: list[sqlite3.Row] = []
+        for start in range(0, len(wanted), self._SEGMENT_CHUNK):
+            chunk = wanted[start : start + self._SEGMENT_CHUNK]
+            placeholders = ", ".join("?" for _ in chunk)
+            rows.extend(
+                self._conn.execute(
+                    f"SELECT * FROM transcript_segment WHERE id IN ({placeholders})"
+                    " ORDER BY created_at, id",
+                    chunk,
+                )
+            )
+        return tuple(
+            TranscriptSegment(
+                id=str(row["id"]),
+                media_id=str(row["media_id"]),
+                text=str(row["text"]),
+                confidence=int(str(row["confidence"])),
+                model_id=row["model_id"],
+                prompt_hash=row["prompt_hash"],
+            )
+            for row in rows
+        )
 
 
 class PlaceCandidateRepository(_Writer):
@@ -2349,10 +2462,28 @@ class ContradictionRepository(_Writer):
             " AND tombstoned_at IS NULL ORDER BY created_at, id",
             (subject_id,),
         ).fetchall()
+        return self._with_sides(rows)
+
+    def for_conclusion(self, claim_id: str, subject_person_id: str) -> tuple[Contradiction, ...]:
+        """Every disagreement touching this conclusion or the person it is about, open or settled.
+
+        The gate counts only the open ones (SPEC §5), but a chain that hides a settled conflict
+        would tell a reader the disagreement never happened. SPEC §4 keeps both sides precisely so
+        an adjudication stays readable after the conflict stops blocking proof.
+        """
+        rows = self._conn.execute(
+            "SELECT * FROM contradiction WHERE subject_id IN (:claim, :person)"
+            " AND tombstoned_at IS NULL ORDER BY created_at, id",
+            {"claim": claim_id, "person": subject_person_id},
+        ).fetchall()
+        return self._with_sides(rows)
+
+    def _with_sides(self, rows: Sequence[sqlite3.Row]) -> tuple[Contradiction, ...]:
+        """Rebuild contradictions with their two alternatives, in one extra query per page."""
         if not rows:
             return ()
-        sides_by_conflict: dict[str, list[sqlite3.Row]] = {}
         placeholders = ", ".join("?" for _ in rows)
+        sides_by_conflict: dict[str, list[sqlite3.Row]] = {}
         for side_row in self._conn.execute(
             f"SELECT contradiction_id, side, assertion, evidence_id, claim_id"
             f" FROM contradiction_side WHERE contradiction_id IN ({placeholders}) ORDER BY side",

@@ -25,6 +25,7 @@ from genealogy_pro.app.capture_commands import (
     handle_capture_evidence,
     handle_capture_media,
 )
+from genealogy_pro.app.chain_commands import handle_chain
 from genealogy_pro.app.db_commands import handle_db_backup, handle_db_init, handle_db_restore
 from genealogy_pro.app.exit_codes import (
     EXIT_FAILURE,
@@ -75,6 +76,7 @@ COMMAND_PATHS: Final[frozenset[CommandPath]] = frozenset(
         ("review", "reject"),
         ("tree",),
         ("person",),
+        ("chain",),
         ("serve",),
     }
 )
@@ -93,6 +95,7 @@ HANDLERS: dict[CommandPath, Handler] = {
     ("review", "reject"): handle_review_reject,
     ("tree",): handle_tree,
     ("person",): handle_person,
+    ("chain",): handle_chain,
     ("serve",): handle_serve,
 }
 
@@ -235,7 +238,7 @@ def _generations(value: str) -> int:
 
 
 def _add_read_commands(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
-    """The `tree` and `person` groups: read-only views of the scored tree (Task 1.13)."""
+    """The `tree`, `person` and `chain` groups: read-only views (Task 1.13, Task 1.14)."""
     for name, help_text in (
         ("tree", "the tree around one person: bands, witness counts, and the gaps"),
         ("person", "one person: identity, the tree around them, and their chronology"),
@@ -258,6 +261,16 @@ def _add_read_commands(subparsers: argparse._SubParsersAction[argparse.ArgumentP
         command.add_argument(
             "--db", default=DEFAULT_DB_PATH, help="database file (default: %(default)s)"
         )
+
+    chain = subparsers.add_parser(
+        "chain",
+        help=(
+            "one conclusion's full provenance chain: verdict, witnesses, media, conflicts, "
+            "the arithmetic behind the score, and the audit trail"
+        ),
+    )
+    chain.add_argument("claim", help="live conclusion id (CLM-...)")
+    chain.add_argument("--db", default=DEFAULT_DB_PATH, help="database file (default: %(default)s)")
 
 
 def build_parser() -> argparse.ArgumentParser:

@@ -1,15 +1,16 @@
-/** One person, one page (Task 1.13; SPEC §9).
+/** One person, one page (Task 1.13; SPEC §9), with each conclusion opening its chain (Task 1.14).
 
-The page has no opinions of its own: it asks the server for the person's tree and chronology and
-renders them. The two controls change only *how much is shown* (depth, whether gaps are drawn as
-dashed edges), never the rule that decides what qualifies — that stays in the policy object on the
-server.
+The page has no opinions of its own: it asks the server for the person's tree, chronology and — on
+a click — the chain behind a conclusion, and renders them. The two controls change only *how much is
+shown* (depth, whether gaps are drawn as dashed edges), never the rule that decides what qualifies;
+that stays in the policy object on the server.
 */
 
 import { useState } from "react";
 
-import { fetchPersonPage, PersonPage } from "../lib/api";
+import { Chain, fetchChain, fetchPersonPage, PersonPage } from "../lib/api";
 import { identityLine } from "../lib/tree-format";
+import { ChainPanel } from "../components/chain-panel";
 import { TimelinePanel } from "../components/timeline-panel";
 import { TreePanel } from "../components/tree-panel";
 
@@ -18,12 +19,18 @@ export function PersonPageView() {
   const [generations, setGenerations] = useState(5);
   const [showGaps, setShowGaps] = useState(false);
   const [page, setPage] = useState<PersonPage | null>(null);
+  const [chain, setChain] = useState<Chain | null>(null);
+  const [chainError, setChainError] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
   async function load(id: string, depth: number, gaps: boolean) {
     setBusy(true);
     setError("");
+    // A chain is a read of one page's snapshot: keeping it open across a reload would show a chain
+    // assembled from a tree the reader no longer has.
+    setChain(null);
+    setChainError("");
     try {
       // Depth and gaps are passed in, not read from state: a control change and the request it
       // triggers must describe the same read, and state has not settled yet when the handler runs.
@@ -33,6 +40,16 @@ export function PersonPageView() {
       setPage(null);
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function openChain(claimId: string) {
+    setChainError("");
+    try {
+      setChain(await fetchChain(claimId));
+    } catch (cause) {
+      setChain(null);
+      setChainError(cause instanceof Error ? cause.message : "the chain could not be read");
     }
   }
 
@@ -94,8 +111,10 @@ export function PersonPageView() {
           <h2>{page.person.label}</h2>
           <p className="person-identity">{identityLine(page.person)}</p>
           <p className="person-id">{page.person.id}</p>
-          <TreePanel tree={page.tree} />
-          <TimelinePanel timeline={page.timeline} />
+          <TreePanel tree={page.tree} onOpenChain={openChain} />
+          <TimelinePanel timeline={page.timeline} onOpenChain={openChain} />
+          {chainError !== "" && <p className="error">{chainError}</p>}
+          {chain !== null && <ChainPanel chain={chain} />}
         </>
       )}
     </section>

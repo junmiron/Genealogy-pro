@@ -315,3 +315,67 @@ button.secondary {
   color: var(--muted);
   font-size: 0.85rem;
 }
+
+.chain {
+  margin-top: 20px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 14px 16px;
+}
+
+.chain h3 {
+  margin: 0 0 6px;
+}
+
+.chain h4 {
+  margin: 12px 0 4px;
+  font-size: 0.92rem;
+}
+
+.chain-verdict {
+  margin: 0 0 8px;
+  font-weight: 600;
+}
+
+.chain ul,
+.chain ol {
+  margin: 6px 0;
+  padding-left: 18px;
+}
+
+.chain li {
+  font-size: 0.88rem;
+  color: var(--muted);
+}
+
+.chain-gaps li {
+  color: var(--warn);
+}
+
+.timeline button {
+  border: none;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+  padding: 0;
+}
+
+.timeline button:hover {
+  color: var(--accent);
+}
+
+.more-chains {
+  display: inline;
+  font-size: 0.8rem;
+}
+
+.more-chains button {
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+  padding: 0 4px;
+}

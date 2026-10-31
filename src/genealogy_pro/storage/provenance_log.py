@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Final
@@ -31,7 +31,7 @@ from typing import Final
 from genealogy_pro.domain.entities import ProvenanceEvent, utcnow
 from genealogy_pro.domain.enums import ActorKind, ProvenanceAction
 from genealogy_pro.domain.ids import IdPrefix, new_id
-from genealogy_pro.storage.codec import canonical_json, to_db_datetime
+from genealogy_pro.storage.codec import canonical_json, from_db_datetime, to_db_datetime
 
 #: `prev_link` of the first entry. Anything else at seq 1 means earlier history went missing.
 GENESIS: Final[str] = "genesis"
@@ -187,6 +187,109 @@ def append(
     )
 
 
+#: Ids per statement: SQLite caps how many parameters a query may carry, and a conclusion's chain
+#: can name more records than one `IN` list holds (the same limit the support reads chunk against).
+_TRAIL_CHUNK: Final[int] = 500
+
+
+def _event(row: sqlite3.Row) -> ProvenanceEvent:
+    """Rebuild one audit entry from its row, refusing a word the vocabulary no longer knows."""
+    try:
+        actor = ActorKind(str(row["actor_kind"]))
+        action = ProvenanceAction(str(row["action"]))
+    except ValueError as exc:
+        raise ValueError(
+            f"audit entry {row['id']}: {row['actor_kind']!r}/{row['action']!r} is not in the "
+            "actor or action vocabulary; a trail that cannot be read is not a trail"
+        ) from exc
+    return ProvenanceEvent(
+        id=str(row["id"]),
+        at=from_db_datetime(row["at"]),
+        actor_kind=actor,
+        action=action,
+        entity_id=str(row["entity_id"]),
+        reason=str(row["reason"]),
+        before_hash=row["before_hash"],
+        after_hash=row["after_hash"],
+    )
+
+
+def entries_for(conn: sqlite3.Connection, entity_ids: Sequence[str]) -> tuple[ProvenanceEvent, ...]:
+    """Every audit entry recorded for these records, oldest first.
+
+    Ordered by `seq`, not by `at`: the log is append-only, so sequence is the order things actually
+    happened in, while two writes inside the same second could sort either way by timestamp. This is
+    SPEC §1 story 5's "reasoning path" -- the decisions, in the order they were made.
+    """
+    wanted = tuple(entity_ids)
+    events: list[ProvenanceEvent] = []
+    for start in range(0, len(wanted), _TRAIL_CHUNK):
+        chunk = wanted[start : start + _TRAIL_CHUNK]
+        names = ", ".join(f":e{index}" for index in range(len(chunk)))
+        params = {f"e{index}": entity_id for index, entity_id in enumerate(chunk)}
+        events.extend(
+            _event(row)
+            for row in conn.execute(
+                f"SELECT * FROM provenance_log WHERE entity_id IN ({names}) ORDER BY seq",
+                params,
+            )
+        )
+    return tuple(events)
+
+
+def link_problems(conn: sqlite3.Connection, entity_ids: Sequence[str]) -> tuple[str, ...]:
+    """Every broken link among the audit entries recorded for these records.
+
+    Only the entries this chain reads are checked, not the whole log: :func:`verify_chain` is the
+    right sweep before a backup or after a restore, while a click on one conclusion has to answer
+    inside SPEC §13's budget. Each entry's `prev_link` is compared with the hash of the entry
+    immediately before it -- the link that breaks if a trail was cut, reordered, or grafted in.
+    """
+    wanted = tuple(entity_ids)
+    if not wanted:
+        return ()
+    names = ", ".join(f":e{index}" for index in range(len(wanted)))
+    params = {f"e{index}": entity_id for index, entity_id in enumerate(wanted)}
+    entries = list(
+        conn.execute(
+            f"SELECT * FROM provenance_log WHERE entity_id IN ({names}) ORDER BY seq", params
+        )
+    )
+    if not entries:
+        return ()
+
+    neighbours = sorted({int(row["seq"]) - 1 for row in entries if int(row["seq"]) > 1})
+    if neighbours:
+        marks = ", ".join(f":s{index}" for index in range(len(neighbours)))
+        predecessor = {
+            int(row["seq"]): row
+            for row in conn.execute(
+                f"SELECT * FROM provenance_log WHERE seq IN ({marks})",
+                {f"s{index}": seq for index, seq in enumerate(neighbours)},
+            )
+        }
+    else:
+        predecessor = {}
+
+    problems: list[str] = []
+    for row in entries:
+        seq = int(row["seq"])
+        if seq == 1:
+            expected, reason = (
+                GENESIS,
+                "history does not start at genesis; earlier entries are missing",
+            )
+        else:
+            previous = predecessor.get(seq - 1)
+            if previous is None:
+                problems.append(f"entry {seq}: the entry before it is not in the log")
+                continue
+            expected, reason = entry_hash(previous), "the entry does not link to the one before it"
+        if str(row["prev_link"]) != expected:
+            problems.append(f"entry {seq}: {reason}")
+    return tuple(problems)
+
+
 def verify_chain(conn: sqlite3.Connection) -> ChainReport:
     """Walk the log and recompute every link.
 
@@ -197,14 +300,23 @@ def verify_chain(conn: sqlite3.Connection) -> ChainReport:
     """
     problems: list[ChainProblem] = []
     expected_link = GENESIS
+    expected_seq = 1
     entries = 0
 
     for row in conn.execute("SELECT * FROM provenance_log ORDER BY seq"):
         entries += 1
+        seq = int(row["seq"])
+        # A gap in the sequence is a break even when the surviving links happen to agree: the log
+        # claims to record every mutation, so a missing sequence number is a mutation that is gone.
+        if seq != expected_seq:
+            problems.append(
+                ChainProblem(seq=seq, reason=f"entries {expected_seq}..{seq - 1} are missing")
+            )
         if str(row["prev_link"]) != expected_link:
-            problems.append(ChainProblem(seq=int(row["seq"]), reason=_link_reason(expected_link)))
+            problems.append(ChainProblem(seq=seq, reason=_link_reason(expected_link)))
         problems.extend(_payload_problems(row))
         expected_link = entry_hash(row)
+        expected_seq = seq + 1
 
     return ChainReport(entries=entries, problems=tuple(problems))
 

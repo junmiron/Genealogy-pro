@@ -103,6 +103,91 @@ export type TimelineEntry = {
   evidence_count: number;
 };
 
+/** One conclusion's whole chain, as `/api/claims/{id}/chain` sends it (Task 1.14; SPEC §1 story 5).
+ * `verdict` is the gate's answer recomputed from live evidence, not the stored status, and `gaps`
+ * names the legs the chain does not have. Neither is a percentage. */
+export type ChainWitness = {
+  evidence_id: string;
+  evidence_type: string;
+  extracted_text: string;
+  confidence: number | null;
+  source_id: string;
+  source_title: string;
+  citation: string;
+  tier: string;
+  record_date: string | null;
+  repository_reference: string | null;
+  retrieved_at: string;
+  provider_name: string;
+  provider_kind: string;
+  root_original_ids: string[];
+  root_original_labels: string[];
+  quality: number | null;
+  analysis_note: string;
+};
+
+export type ChainSegment = {
+  segment_id: string;
+  text: string;
+  confidence: number;
+  model_id: string | null;
+};
+
+export type ChainMedia = {
+  media_id: string;
+  role: string;
+  locator: string;
+  mime_type: string;
+  sha256: string | null;
+  captured_at: string | null;
+  segments: ChainSegment[];
+  evidence_ids: string[];
+};
+
+export type ChainConflict = {
+  contradiction_id: string;
+  field_name: string;
+  severity: string;
+  explanation: string;
+  sides: string[];
+  resolved: boolean;
+  outcome: string | null;
+};
+
+export type ChainComponent = {
+  component: string;
+  value: number;
+  weight: number;
+};
+
+export type ChainStep = {
+  at: string;
+  actor: string;
+  action: string;
+  reason: string;
+};
+
+export type Chain = {
+  claim_id: string;
+  claim_type: string;
+  subject_person_id: string;
+  subject_label: string | null;
+  status: string;
+  band: string | null;
+  score: number | null;
+  policy_version: number | null;
+  verdict: string;
+  proven: boolean;
+  failed_conditions: string[];
+  witnesses: ChainWitness[];
+  media: ChainMedia[];
+  conflicts: ChainConflict[];
+  calculation: ChainComponent[];
+  trail: ChainStep[];
+  gaps: string[];
+  integrity: string[];
+};
+
 export type Timeline = {
   person_id: string;
   entries: TimelineEntry[];
@@ -183,4 +268,10 @@ export async function fetchPersonPage(
 ): Promise<PersonPage> {
   const query = `?generations=${generations}&include_unproven=${includeUnproven}`;
   return (await request(`/api/person/${encodeURIComponent(personId)}${query}`)) as PersonPage;
+}
+
+/** One conclusion's chain, read back from the server. The browser does not assemble a chain: every
+ * leg in the response is a leg the server found in the database (ADR-018). */
+export async function fetchChain(claimId: string): Promise<Chain> {
+  return (await request(`/api/claims/${encodeURIComponent(claimId)}/chain`)) as Chain;
 }

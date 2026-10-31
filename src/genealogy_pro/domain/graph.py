@@ -82,6 +82,13 @@ class SupportedBy:
     source_id: str
     source_title: str
     citation: str
+    #: When the document itself was created or published, as written (SPEC §5's chain leg). NULL
+    #: means nobody stated it, which the chain reports rather than guessing (SPEC §4).
+    record_date: str | None
+    #: Where the document is held: SPEC §1 story 5's "repository". NULL means nobody named one.
+    repository_reference: str | None
+    #: The day this copy was seen, exactly as stored.
+    retrieved_at: str
     tier: SourceTier
     provider_id: str
     provider_name: str

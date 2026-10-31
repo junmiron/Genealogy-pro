@@ -54,7 +54,7 @@ const TIMELINE: Timeline = {
 };
 
 describe("the tree panel", () => {
-  const html = renderToString(<TreePanel tree={TREE} />);
+  const html = renderToString(<TreePanel tree={TREE} onOpenChain={() => {}} />);
 
   it("states the floor the lines were drawn at", () => {
     expect(html).toContain("lines drawn at: highly likely or better");
@@ -81,13 +81,19 @@ describe("the tree panel", () => {
     expect(html).toContain("line(s) end in a retired record");
   });
 
+  it("every line, drawn or not, is a door to its chain", () => {
+    // Two drawn edges and two unsupported claims: four conclusions, four buttons. The panel never
+    // decides a verdict here -- the click just asks the server for the chain (SPEC §14 acceptance 4).
+    expect(html.match(/<button type="button"/g)).toHaveLength(4)
+  });
+
   it("never prints a percentage", () => {
     expect(html).not.toContain("%");
   });
 });
 
 describe("the timeline panel", () => {
-  const html = renderToString(<TimelinePanel timeline={TIMELINE} />);
+  const html = renderToString(<TimelinePanel timeline={TIMELINE} onOpenChain={() => {}} />);
 
   it("shows the dated conclusions with their band and witnesses", () => {
     expect(html).toContain("1884-01-03 — proven, 1 document behind it");

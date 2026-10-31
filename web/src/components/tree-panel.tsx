@@ -6,10 +6,33 @@ evidence does not support. The dashed/undashed distinction is the server's `dash
 guess made here.
 */
 
-import { Tree } from "../lib/api";
+import { Tree, TreeLink, UnprovenLink } from "../lib/api";
 import { bandWords, contestedLines, edgeLabel, gapLabel, labelsOf, truncationNote } from "../lib/tree-format";
 
-export function TreePanel({ tree }: { tree: Tree }) {
+/** One line, one door: the edge itself opens the chain of the conclusion drawn there. When a line
+ * merged several claims, the extra ones are still listed -- a chain is per conclusion, and hiding
+ * the second claim would hide evidence (SPEC §4).
+ */
+function chainDoor(claims: string[], onOpenChain: (claimId: string) => void, label: string) {
+  return (
+    <>
+      <button type="button" onClick={() => onOpenChain(claims[0])}>
+        {label}
+      </button>
+      {claims.length > 1 && (
+        <span className="more-chains">
+          {claims.slice(1).map((claimId, index) => (
+            <button type="button" key={claimId} onClick={() => onOpenChain(claimId)}>
+              {`also claim ${index + 2}`}
+            </button>
+          ))}
+        </span>
+      )}
+    </>
+  );
+}
+
+export function TreePanel({ tree, onOpenChain }: { tree: Tree; onOpenChain: (claimId: string) => void }) {
   const labels = labelsOf(tree.nodes);
 
   return (
@@ -39,9 +62,9 @@ export function TreePanel({ tree }: { tree: Tree }) {
         <p className="empty">no lineage conclusion reaches this person yet</p>
       )}
 
-      {tree.links.map((link) => (
+      {tree.links.map((link: TreeLink) => (
         <p key={`${link.child_id}-${link.parent_id}`} className={link.dashed ? "edge dashed" : "edge"}>
-          {edgeLabel(link, labels)}
+          {chainDoor(link.claim_ids, onOpenChain, edgeLabel(link, labels))}
         </p>
       ))}
 
@@ -60,8 +83,10 @@ export function TreePanel({ tree }: { tree: Tree }) {
         <div className="gap-panel">
           <h3>Asserted but not supported by the evidence</h3>
           <ul>
-            {tree.unproven.map((gap) => (
-              <li key={`${gap.child_id}-${gap.parent_id}-${gap.reason_code}`}>{gapLabel(gap)}</li>
+            {tree.unproven.map((gap: UnprovenLink) => (
+              <li key={`${gap.child_id}-${gap.parent_id}-${gap.reason_code}`}>
+                {chainDoor(gap.claim_ids, onOpenChain, gapLabel(gap))}
+              </li>
             ))}
           </ul>
         </div>

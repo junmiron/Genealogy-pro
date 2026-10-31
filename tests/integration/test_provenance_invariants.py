@@ -22,6 +22,7 @@ from pathlib import Path
 
 import pytest
 
+from genealogy_pro.app.chain_view import load_chain
 from genealogy_pro.domain.entities import Claim, Evidence, Person, Source, utcnow
 from genealogy_pro.domain.enums import (
     ActorKind,
@@ -1111,6 +1112,16 @@ def test_a_seeded_corpus_holds_no_prohibited_state(db: sqlite3.Connection) -> No
 
     proven_claims = db.execute("SELECT COUNT(*) AS n FROM claim WHERE status = 'PROVEN'").fetchone()
     assert proven_claims["n"] == 1
+
+    # SPEC §11's other invariant: the chain is retrievable for 100% of conclusions. Not a sample,
+    # not the proven ones -- every live claim in the corpus, including the bare hypothesis.
+    live = db.execute("SELECT id FROM claim WHERE tombstoned_at IS NULL").fetchall()
+    live_ids = [str(row["id"]) for row in live]
+    chains = [load_chain(db, claim_id) for claim_id in live_ids]
+    assert len(chains) == len(live_ids) == 2
+    assert all(chain is not None for chain in chains)
+    assert all(chain.witnesses for chain in chains)
+    assert all(chain.trail for chain in chains)
 
     mutations = db.execute("SELECT COUNT(*) AS n FROM provenance_log").fetchone()["n"]
     assert mutations == 9  # 2 people, 1 lineage, 2 extracts, 2 claims, 1 score, 1 status change

@@ -183,3 +183,107 @@ class PersonPageModel(BaseModel):
     person: PersonModel
     tree: TreeModel
     timeline: TimelineModel
+
+
+class ChainWitnessModel(BaseModel):
+    """One extract and the document behind it: source, provider, tier, record date, repository.
+
+    SPEC §1 story 5's chain legs are all here so a click answers them in one response. `quality`
+    is the researcher's own citation assertion; `analysis_note` says what the projection did.
+    """
+
+    evidence_id: str
+    evidence_type: str
+    extracted_text: str
+    confidence: int | None
+    source_id: str
+    source_title: str
+    citation: str
+    tier: str
+    record_date: str | None
+    repository_reference: str | None
+    retrieved_at: str
+    provider_name: str
+    provider_kind: str
+    root_original_ids: list[str]
+    root_original_labels: list[str]
+    quality: int | None
+    analysis_note: str
+
+
+class ChainSegmentModel(BaseModel):
+    """One transcribed line of one page, carrying the confidence of that line alone (SPEC §5)."""
+
+    segment_id: str
+    text: str
+    confidence: int
+    model_id: str | None
+
+
+class ChainMediaModel(BaseModel):
+    """The file an extract came from, and whatever has been transcribed off it."""
+
+    media_id: str
+    role: str
+    locator: str
+    mime_type: str
+    sha256: str | None
+    captured_at: str | None
+    segments: list[ChainSegmentModel]
+    evidence_ids: list[str]
+
+
+class ChainConflictModel(BaseModel):
+    """A disagreement, both sides of it, open or settled (SPEC §4: both alternatives persist)."""
+
+    contradiction_id: str
+    field_name: str
+    severity: str
+    explanation: str
+    sides: list[str]
+    resolved: bool
+    outcome: str | None
+
+
+class ChainComponentModel(BaseModel):
+    """One part of a score with the weight actually applied to it (SPEC §10)."""
+
+    component: str
+    value: float
+    weight: int
+
+
+class ChainStepModel(BaseModel):
+    """One audit entry in the reasoning path, oldest first."""
+
+    at: str
+    actor: str
+    action: str
+    reason: str
+
+
+class ChainModel(BaseModel):
+    """The whole chain behind one conclusion (SPEC §1 story 5, §14 acceptance 4).
+
+    `verdict` is the gate's answer recomputed at read time, not the stored status (ADR-019);
+    `gaps` names the legs the chain does not have (ADR-020). No field here is a percentage.
+    """
+
+    claim_id: str
+    claim_type: str
+    subject_person_id: str
+    subject_label: str | None
+    status: str
+    band: str | None
+    score: int | None
+    policy_version: int | None
+    verdict: str
+    proven: bool
+    failed_conditions: list[str]
+    witnesses: list[ChainWitnessModel]
+    media: list[ChainMediaModel]
+    conflicts: list[ChainConflictModel]
+    calculation: list[ChainComponentModel]
+    trail: list[ChainStepModel]
+    gaps: list[str]
+    integrity: list[str]
