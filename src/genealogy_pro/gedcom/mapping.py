@@ -357,7 +357,7 @@ def _name_variants(record: ParsedRecord) -> tuple[NameVariantDraft, ...]:
 def _event_year(record: ParsedRecord, tag: str, findings: list[Finding]) -> int | None:
     """Index year of the first dated block, or NULL plus a warning when it cannot be read."""
     for block in record.blocks(tag):
-        raw = _level2_value(block, "DATE")
+        raw = _child_value(block, "DATE")
         if raw is None:
             continue
         anchor = anchor_of(parse_date(raw))
@@ -459,7 +459,7 @@ def _inline_citations(record: ParsedRecord) -> tuple[str, ...]:
 def _data_text(record: ParsedRecord) -> str | None:
     """The first ``DATA > TEXT`` value, which is what a SOUR record says it is about."""
     for block in record.blocks("DATA"):
-        text = _level2_value(block, "TEXT")
+        text = _child_value(block, "TEXT")
         if text:
             return text
     return None
@@ -501,8 +501,8 @@ def _event_claims(
                         claim_type=claim_type,
                         subject_person_id=person_id,
                         status=ClaimStatus.HYPOTHESIS,
-                        value=_level2_value(block, "PLAC"),
-                        event_date=_level2_value(block, "DATE"),
+                        value=_child_value(block, "PLAC"),
+                        event_date=_child_value(block, "DATE"),
                     ),
                     evidence_type=evidence_type,
                     roles=(),
@@ -607,8 +607,8 @@ def _marriage_claim(
             claim_type=ClaimType.MARRIAGE,
             subject_person_id=subject,
             status=ClaimStatus.HYPOTHESIS,
-            value=_level2_value(block, "PLAC") if marriages else None,
-            event_date=_level2_value(block, "DATE") if marriages else None,
+            value=_child_value(block, "PLAC") if marriages else None,
+            event_date=_child_value(block, "DATE") if marriages else None,
         ),
         evidence_type=EvidenceType.MARRIAGE_RELATIONSHIP,
         roles=tuple(roles),
@@ -618,53 +618,105 @@ def _marriage_claim(
 
 
 def _claim_supports(scope: _ClaimScope, block: Sequence[GedcomLine]) -> tuple[SupportDraft, ...]:
-    """The tree extract for this claim, then one extract per record-level citation (§3)."""
-    tree = SupportDraft(source=SourceKey(), extracted_text=_render_lines(block))
-    return (tree, *_record_citations(scope))
+    """The tree extract for this claim, then one extract per citation attached to it (§3).
+
+    GEDCOM hangs a citation either on the record (`1 SOUR @S1@`) or on the event itself
+    (`1 BIRT ... 2 SOUR @S1@`). Both shapes are written by real producers and both are written by
+    this exporter, so the reader has to see the nested one: read only at record level, a citation
+    inside an event block disappears into the block's raw text and its QUAY is lost on the way back
+    in.
+    """
+    nested = _citation_sub_blocks(block)
+    body = _lines_without(block, nested)
+    tree = SupportDraft(source=SourceKey(), extracted_text=_render_lines(body))
+    scoped = (
+        draft
+        for draft in (_citation_draft(scope, block[start:end]) for start, end in nested)
+        if draft is not None
+    )
+    return (tree, *_record_citations(scope), *scoped)
+
+
+def _citation_sub_blocks(block: Sequence[GedcomLine]) -> tuple[tuple[int, int], ...]:
+    """Index ranges of ``SOUR`` blocks nested directly inside this block, as (start, end).
+
+    The record itself is excluded: inside a record, a level-1 ``SOUR`` *is* the record-level
+    citation, and `_record_citations` reads those already. Splitting it here would count it twice.
+    """
+    if not block or block[0].level == 0:
+        return ()
+    level = block[0].level + 1
+    ranges: list[tuple[int, int]] = []
+    index = 1
+    while index < len(block):
+        if block[index].level == level and block[index].tag == "SOUR":
+            end = index + 1
+            while end < len(block) and block[end].level > level:
+                end += 1
+            ranges.append((index, end))
+            index = end
+        else:
+            index += 1
+    return tuple(ranges)
+
+
+def _lines_without(
+    block: Sequence[GedcomLine], ranges: tuple[tuple[int, int], ...]
+) -> tuple[GedcomLine, ...]:
+    """The block's own lines, with the citation sub-blocks taken out.
+
+    The extract is what the event says; the documents that say it are separate evidence rows, so
+    leaving a citation block inside the raw text would quote the same text twice.
+    """
+    if not ranges:
+        return tuple(block)
+    dropped = {index for start, end in ranges for index in range(start, end)}
+    return tuple(line for index, line in enumerate(block) if index not in dropped)
 
 
 def _record_citations(scope: _ClaimScope) -> tuple[SupportDraft, ...]:
     """Record-level ``1 SOUR`` refs, scoped to every claim of the record as GEDCOM scopes them."""
-    supports: list[SupportDraft] = []
-    for block in scope.record.blocks("SOUR"):
-        reference = _pointer_or_text(block[0].value)
-        if reference is None:
-            continue
-        if not _is_pointer(reference):
-            supports.append(
-                SupportDraft(
-                    source=SourceKey(description=reference),
-                    extracted_text=_render_lines((block[0],)),
-                )
-            )
-            continue
-        record_id = reference[1:-1]
-        if record_id not in scope.source_record_ids:
-            continue
-        text = _citation_body(block) or _render_lines((block[0],))
-        supports.append(
-            SupportDraft(
-                source=SourceKey(record_id=record_id),
-                extracted_text=text,
-                quality=_quality(block, scope),
-                note=text,
-            )
+    return tuple(
+        draft
+        for draft in (_citation_draft(scope, block) for block in scope.record.blocks("SOUR"))
+        if draft is not None
+    )
+
+
+def _citation_draft(scope: _ClaimScope, block: Sequence[GedcomLine]) -> SupportDraft | None:
+    """One citation block -- record-level or event-scoped -- into an evidence row (§3, §5)."""
+    reference = _pointer_or_text(block[0].value)
+    if reference is None:
+        return None
+    if not _is_pointer(reference):
+        return SupportDraft(
+            source=SourceKey(description=reference),
+            extracted_text=_render_lines((block[0],)),
         )
-    return tuple(supports)
+    record_id = reference[1:-1]
+    if record_id not in scope.source_record_ids:
+        return None
+    text = _citation_body(block) or _render_lines((block[0],))
+    return SupportDraft(
+        source=SourceKey(record_id=record_id),
+        extracted_text=text,
+        quality=_quality(block, scope),
+        note=text,
+    )
 
 
 def _citation_body(block: Sequence[GedcomLine]) -> str | None:
     """The citation's own text, as written, without the QUAY that qualifies it."""
-    for line in block[1:]:
+    for index, line in enumerate(block[1:], start=1):
         value = (line.value or "").strip()
         if line.tag == "TEXT" and value:
-            return value
+            return value + _folded_value(block, index)
     return None
 
 
 def _quality(block: Sequence[GedcomLine], scope: _ClaimScope) -> int | None:
     """QUAY read when present, never inferred; out of range is an error, not a silent clamp (§5)."""
-    raw = _level2_value(block, "QUAY")
+    raw = _child_value(block, "QUAY")
     if raw is None:
         return None
     try:
@@ -821,12 +873,33 @@ def _pointer_ids(record: ParsedRecord, tag: str) -> tuple[str, ...]:
     return tuple(value[1:-1] for value in _values(record, tag) if _is_pointer(value))
 
 
-def _level2_value(block: Sequence[GedcomLine], tag: str) -> str | None:
-    """First level-2 value of this tag inside a block, stripped, or ``None``."""
-    for line in block[1:]:
+def _folded_value(lines: Sequence[GedcomLine], start: int) -> str:
+    """A value continued across `CONC` lines, put back together.
+
+    5.5.1 §1.6 splits a value too long for one line into `CONC` lines at the next level, joined with
+    no space. This exporter wraps long evidence text that way (Task 1.16), so a reader that stops at
+    the first line gets a witness quote chopped at 255 characters.
+    """
+    parts: list[str] = []
+    for line in lines[start + 1 :]:
+        if line.level != lines[start].level + 1 or line.tag != "CONC":
+            break
+        parts.append(line.value or "")
+    return "".join(parts)
+
+
+def _child_value(block: Sequence[GedcomLine], tag: str) -> str | None:
+    """First value of this tag one level below the block's own line, stripped, or ``None``.
+
+    Relative rather than an absolute level 2, because a citation can sit at record level
+    (`1 SOUR`, its QUAY at 2) or inside an event block (`2 SOUR`, its QUAY at 3). The same rule
+    reads both, and a level-1 block behaves exactly as it always did.
+    """
+    level = block[0].level + 1
+    for index, line in enumerate(block[1:], start=1):
         value = (line.value or "").strip()
-        if line.level == 2 and line.tag == tag and value:
-            return value
+        if line.level == level and line.tag == tag and value:
+            return value + _folded_value(block, index)
     return None
 
 
@@ -852,5 +925,18 @@ def _event_blocks(record: ParsedRecord) -> tuple[tuple[GedcomLine, ...], ...]:
 
 
 def _render_lines(lines: Sequence[GedcomLine]) -> str:
-    """The verbatim extract: GEDCOM lines as written, which is what an evidence row quotes."""
-    return "\n".join(line.render() for line in lines)
+    """The verbatim extract: GEDCOM lines as written, which is what an evidence row quotes.
+
+    The value is the *decoded* one. `&#` and `&/` are the format's spelling for `@` and `/`, not
+    content, so quoting a witness with the escapes still in place would store a text that is not
+    the text the source said -- and re-exporting it (Task 1.16) would escape it a second time.
+    """
+    return "\n".join(_render_line(line) for line in lines)
+
+
+def _render_line(line: GedcomLine) -> str:
+    prefix = f"{line.level} "
+    if line.pointer is not None:
+        prefix += f"{line.pointer} "
+    value = line.value
+    return prefix + line.tag + (f" {value}" if value is not None else "")

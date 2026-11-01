@@ -530,6 +530,78 @@ def test_claim_find_matching_compares_the_whole_role_set(db: sqlite3.Connection)
     assert repo.find_matching(claim, with_mother) is None
 
 
+def test_claim_find_matching_still_works_among_many_other_claims_of_the_type(
+    db: sqlite3.Connection,
+) -> None:
+    """The person-anchored search cannot skip the match just because other families exist.
+
+    Matching a parent-child claim means comparing its whole role set. Searching for it by walking
+    every claim of the type is correct but quadratic, so the query first narrows to claims that
+    mention one of the people in the set. That narrowing is only safe if it never drops the one
+    claim whose edges do match, which is what this test checks with 60 unrelated families.
+    """
+    provider = make_provider(db)
+    source = make_source(db, provider.id)
+    evidence = make_evidence(db, source.id)
+    repo = ClaimRepository(db)
+
+    target_child = make_person(db, "Aurora /Outeiro/")
+    target_father = make_person(db, "Ramon /Outeiro/")
+    claim = Claim(
+        id=new_id(IdPrefix.CLAIM),
+        claim_type=ClaimType.PARENT_CHILD,
+        subject_person_id=target_child.id,
+    )
+    roles = (
+        ClaimRole(claim.id, target_child.id, LineageRole.CHILD.value),
+        ClaimRole(claim.id, target_father.id, LineageRole.FATHER.value),
+    )
+    repo.create(claim, [evidence.id], attachments=ClaimAttachments(roles=roles))
+
+    for index in range(60):
+        other_child = make_person(db, f"Child {index} /Nobody/")
+        other_father = make_person(db, f"Father {index} /Nobody/")
+        other = Claim(
+            id=new_id(IdPrefix.CLAIM),
+            claim_type=ClaimType.PARENT_CHILD,
+            subject_person_id=other_child.id,
+        )
+        other_roles = (
+            ClaimRole(other.id, other_child.id, LineageRole.CHILD.value),
+            ClaimRole(other.id, other_father.id, LineageRole.FATHER.value),
+        )
+        repo.create(other, [evidence.id], attachments=ClaimAttachments(roles=other_roles))
+
+    assert repo.find_matching(claim, roles) == claim.id
+    stranger = Claim(
+        id=new_id(IdPrefix.CLAIM),
+        claim_type=ClaimType.PARENT_CHILD,
+        subject_person_id=target_child.id,
+    )
+    stranger_roles = (ClaimRole(stranger.id, target_father.id, LineageRole.CHILD.value),)
+    assert repo.find_matching(stranger, stranger_roles) is None
+
+
+def test_claim_find_matching_handles_a_claim_with_no_role_edges(db: sqlite3.Connection) -> None:
+    """A bare parent-child claim is keyed on its child alone, and stays findable."""
+    provider = make_provider(db)
+    source = make_source(db, provider.id)
+    evidence = make_evidence(db, source.id)
+    child = make_person(db, "Nadie /Nadie/")
+    claim = Claim(
+        id=new_id(IdPrefix.CLAIM),
+        claim_type=ClaimType.PARENT_CHILD,
+        subject_person_id=child.id,
+    )
+    ClaimRepository(db).create(claim, [evidence.id])
+    repo = ClaimRepository(db)
+
+    assert repo.find_matching(claim, ()) == claim.id
+    assert (
+        repo.find_matching(claim, (ClaimRole(claim.id, child.id, LineageRole.CHILD.value),)) is None
+    )
+
+
 def test_claim_has_support_ignores_a_withdrawn_link(db: sqlite3.Connection) -> None:
     """A support somebody removed is not present, so an import attaches it again."""
     provider = make_provider(db)

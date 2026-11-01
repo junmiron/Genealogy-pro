@@ -14,6 +14,7 @@ import re
 from dataclasses import dataclass
 from typing import Final
 
+from genealogy_pro.gedcom.escape import unescape_value
 from genealogy_pro.gedcom.repair import Finding, FindingCode, FindingSeverity
 
 _UTF8_BOM: Final[bytes] = b"\xef\xbb\xbf"
@@ -46,15 +47,17 @@ class GedcomLine:
 
     @property
     def value(self) -> str | None:
-        """The value part of this line, or ``None`` when the line has none.
+        """The value part of this line, with GEDCOM's special characters decoded.
 
         The single separating space is not included; any further spaces belong to the value and are
-        preserved verbatim (GEDCOM's own rule). A lone trailing space after the tag counts as no
-        value at all -- it is whitespace noise, not an empty value.
+        preserved (GEDCOM's own rule). A lone trailing space after the tag counts as no value at
+        all -- it is whitespace noise, not an empty value. `_X_`, `&#` and `&/` are read back as the
+        newline, `@` and `/` they stand for (5.5.1 §1.6), because an export that writes them has to
+        be readable by the same tool that wrote it; `render()` still reproduces the source text.
         """
         if len(self.value_tail) < 2 or self.value_tail[0] != " ":
             return None
-        return self.value_tail[1:]
+        return unescape_value(self.value_tail[1:])
 
     def render(self) -> str:
         """Reconstruct this line's exact source text (the lossless round-trip)."""

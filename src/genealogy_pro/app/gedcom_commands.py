@@ -3,6 +3,8 @@
 Inspect is read-only by contract (mapping doc §8): it parses the file and prints what an import
 would see -- repair report plus coverage-gap preview -- without touching any database. Import
 writes those drafts in one transaction, or runs the same import and rolls it back for `--dry-run`.
+Export goes the other way: it reads the live rows out of the database, writes a GEDCOM 5.5.1 file,
+and prints what the format cannot carry (Task 1.16; SPEC §14 acceptance 6).
 """
 
 from __future__ import annotations
@@ -13,6 +15,7 @@ import sys
 from pathlib import Path
 
 from genealogy_pro.app.exit_codes import EXIT_FAILURE, EXIT_OK
+from genealogy_pro.app.export_view import render_export_report, write_export
 from genealogy_pro.gedcom.gaps import coverage_gaps, render_gap_preview
 from genealogy_pro.gedcom.importer import ImportRequest, import_gedcom, render_import_summary
 from genealogy_pro.gedcom.parse.records import parse
@@ -91,3 +94,40 @@ def handle_gedcom_import(args: argparse.Namespace) -> int:
     print(render_gap_preview(result.gaps))
 
     return EXIT_OK if not result.aborted and result.errors == 0 else EXIT_FAILURE
+
+
+def handle_gedcom_export(args: argparse.Namespace) -> int:
+    """Write the database out as GEDCOM 5.5.1, reporting everything the format cannot carry.
+
+    Exit 0 when the file was written; exit 4 when the database or the destination cannot be used.
+    A dry run builds the document and prints the same report without writing the file or the
+    identity keys, so a researcher can see the losses before committing to an export.
+    """
+    destination = Path(str(args.file))
+    db_path = Path(str(args.db))
+    if not db_path.exists():
+        print(
+            f"gpro gedcom export: no database at {db_path}; run `gpro db init` first",
+            file=sys.stderr,
+        )
+        return EXIT_FAILURE
+
+    try:
+        conn = connect(db_path)
+    except (EngineError, sqlite3.Error) as exc:
+        print(f"gpro gedcom export: cannot open {db_path}: {exc}", file=sys.stderr)
+        return EXIT_FAILURE
+
+    try:
+        result = write_export(conn, destination, dry_run=bool(args.dry_run))
+    except (EngineError, sqlite3.Error, RepositoryError, OSError) as exc:
+        print(f"gpro gedcom export: {exc}", file=sys.stderr)
+        return EXIT_FAILURE
+    finally:
+        conn.close()
+
+    label = None if args.dry_run else str(destination)
+    if args.dry_run:
+        print("export dry run: nothing written")
+    print(render_export_report(result, label))
+    return EXIT_OK

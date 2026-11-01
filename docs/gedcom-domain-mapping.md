@@ -236,8 +236,9 @@ Computed over imported persons after the write (`inspect` previews it from the p
 - CHAN — absent in the target corpus; preserved if present.
 - Event tags beyond BIRT/DEAT/RESI/MARR as claims — arrive with region packs' record-type catalogues
   (Task 1.8); preserved verbatim and reported until then.
-- GEDCOM 7.0 export from the model — Task 1.16. A 5.5.1 line list relabelled as 7.0 would not be
-  valid 7.0 (the header, date format and CONC rules all differ), and translating line lists loses
-  exactly the fidelity the 5.5.1 re-emit exists to keep. A real 7.0 writer reads the domain model,
-  which is the same place the export surface and its lossy-export warnings live.
+- GEDCOM 7.0 export from the model — still deferred. Task 1.16 shipped the 5.5.1 writer
+  (`gedcom/serialize/writer.py`): it reads the domain model, emits `_UID` identity keys, and reports
+  every field the format cannot hold. A 7.0 line list is not a relabelling of a 5.5.1 one (the
+  header, the date format and the citation object all differ), so the 7.0 writer remains a named
+  deferral rather than a flag on the existing one.
 - Place resolution; identity merging of imported persons with pre-existing ones — M3.

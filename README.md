@@ -9,7 +9,7 @@ runtime — the app is fully functional without it).
 
 ## Status
 
-**M0 foundation complete, M1 in progress** — Tasks 0.1–0.10 and 1.1–1.15 delivered
+**M0 foundation complete, M1 in progress** — Tasks 0.1–0.10 and 1.1–1.16 delivered
 (CLI, domain model, dates, names, places, storage engine + migrations, provenance log + guarded
 repositories, graph traversal port, FTS5 search, lossless backup/restore, GEDCOM 5.5.1 inspect and
 import with a repair report and coverage-gap preview, evidence policy + scoring + validation +
@@ -18,7 +18,9 @@ review queue end to end — CLI, FastAPI and the React screen — and the tree v
 chronology, likewise over all three surfaces, and the provenance chain: click a conclusion and the
 whole reasoning path appears, verdict, witnesses, files, arithmetic and gaps included), and the
 contradictions view: `gpro conflicts` lists what still blocks a conclusion, with both sides and the
-documents behind each, and `gpro conflicts scan` finds the ones the corpus already contains.
+documents behind each, and `gpro conflicts scan` finds the ones the corpus already contains — and the
+export: `gpro gedcom export` writes the database back out as a 5.5.1 file, deterministically, naming
+every field the format cannot carry.
 Progress ledger:
 [tasks/todo.md](tasks/todo.md).
 
@@ -49,6 +51,7 @@ uv run gpro db backup --out backups/     # verified JSONL archive, one .tar.gz  
 uv run gpro db restore --in BACKUP --db NEW.db   # empty target only                — implemented
 uv run gpro gedcom inspect tree.ged      # repair report + gap preview, no database — implemented
 uv run gpro gedcom import tree.ged       # write the tree (--dry-run to preview)     — implemented
+uv run gpro gedcom export out.ged        # write the tree back out (--dry-run to see) — implemented
 uv run gpro review queue                 # what a machine suggested, waiting for you  — implemented
 uv run gpro review accept <id> --note "..." [--value ...] [--date ...]               — implemented
 uv run gpro review reject <id> --note "..."                                          — implemented
@@ -73,8 +76,20 @@ media objects and the place queue. Re-importing the same export is a no-op for e
 means no error findings; exit `4` means the file or database was unusable, or the import aborted or
 skipped a record.
 
-Not built yet, and reported as such: `gedcom export` (Task 1.16). Unbuilt commands exit `3` and name
-the task that will build them, so a stub can never look like working software.
+Not built yet, and reported as such: `gpro ai preflight` (its bridge shipped in Task 1.9; the CLI
+entry point lands with the AI surfaces), the 7.0 writer and the provider adapters. Unbuilt commands
+exit `3` and name the task that will build them, so a stub can never look like working software.
+
+**Writing a tree back out.** `gpro gedcom export out.ged` builds a 5.5.1 file from the database, not
+from a file that was read in: live people, families, sources, media, and every non-rejected
+conclusion, with each extract's QUAY and quoted text. It is deterministic — the same database gives
+the same bytes, twice, on any day — because nothing in the writer reads a clock. Every record gets a
+`_UID` and that key is registered as an identity key, so re-importing your own export updates the
+records instead of minting new ones (SPEC §6 rule 6). A dry run (`--dry-run`) reports the counts and
+writes nothing, and if the file cannot be written the identity keys are not registered either. What
+GEDCOM cannot hold is named in the report rather than dropped in silence: the audit trail, scores and
+bands, filed contradictions, hypotheses, place resolution, media ownership, name variants that are
+not a married surname, lineage claims with more than two parents, and living-person flags (SPEC §12).
 
 The review queue is the one place a machine may write. `gpro review queue` lists what is pending;
 `gpro review accept` and `gpro review reject` record a human decision and nothing else — an accepted

@@ -360,6 +360,59 @@ def test_a_quay_outside_zero_to_three_is_an_error_and_asserts_nothing(ids: IdFac
     assert mapped.findings[0].severity is FindingSeverity.ERROR
 
 
+def test_a_citation_inside_an_event_block_supports_that_event_only(ids: IdFactory) -> None:
+    """`1 BIRT ... 2 SOUR @S1@` cites the baptism, not the death (mapping doc §3, Task 1.16).
+
+    The exporter writes citations where the format puts them -- on the event. A reader that only
+    looks at record level would fold the citation into the block's raw text and lose its QUAY, so
+    an export round trip silently downgrades a rated document to unquoted text.
+    """
+    text = (
+        "0 @I1@ INDI\n1 _UID a\n1 NAME A /X/\n"
+        "1 BIRT\n2 DATE 12 MAR 1915\n2 PLAC Ourense\n2 SOUR @S1@\n3 QUAY 3\n3 TEXT Register entry\n"
+        "1 DEAT\n2 DATE 5 JUN 1980\n"
+        "0 @S1@ SOUR\n1 _UID b\n1 DATA\n2 TEXT Parish register"
+    )
+    mapped = _mapped(text, ids)
+    birth, death = mapped.claims
+
+    assert [support.quality for support in birth.supports] == [None, 3]
+    assert birth.supports[1].extracted_text == "Register entry"
+    assert len(death.supports) == 1  # the baptism's document says nothing about the death
+
+
+def test_an_event_block_extract_keeps_its_own_lines_and_not_the_citations(ids: IdFactory) -> None:
+    """The extract is what the event says; the citing document is a separate row, not a repeat."""
+    text = (
+        "0 @I1@ INDI\n1 _UID a\n1 NAME A /X/\n"
+        "1 BIRT\n2 DATE 12 MAR 1915\n2 SOUR @S1@\n3 TEXT Register entry\n"
+        "0 @S1@ SOUR\n1 _UID b\n1 DATA\n2 TEXT Parish register"
+    )
+    mapped = _mapped(text, ids)
+    (claim,) = mapped.claims
+
+    assert claim.supports[0].extracted_text == "1 BIRT\n2 DATE 12 MAR 1915"
+    assert "SOUR" not in claim.supports[0].extracted_text
+
+
+def test_a_citation_in_a_marriage_block_supports_the_marriage_not_the_child(
+    ids: IdFactory,
+) -> None:
+    text = (
+        "0 @I1@ INDI\n1 _UID a\n1 NAME A /X/\n"
+        "0 @I2@ INDI\n1 _UID b\n1 NAME B /Y/\n"
+        "0 @F1@ FAM\n1 HUSB @I1@\n1 WIFE @I2@\n1 CHIL @I1@\n"
+        "1 MARR\n2 DATE 1 JUN 1935\n2 SOUR @S1@\n3 QUAY 2\n3 TEXT Wedding notice\n"
+        "0 @S1@ SOUR\n1 _UID c\n1 DATA\n2 TEXT Civil registry"
+    )
+    mapped = _mapped(text, ids)
+    marriage = next(d for d in mapped.claims if d.claim.claim_type is ClaimType.MARRIAGE)
+    parentage = next(d for d in mapped.claims if d.claim.claim_type is ClaimType.PARENT_CHILD)
+
+    assert any(s.quality == 2 for s in marriage.supports)
+    assert not any(s.quality == 2 for s in parentage.supports)
+
+
 def test_a_dangling_source_pointer_is_skipped_and_was_already_named_by_the_parser(
     ids: IdFactory,
 ) -> None:

@@ -246,6 +246,7 @@ uv run gpro db restore --in  backups/<file>.jsonl.gz
 uv run gpro ai preflight                   # probe LM Studio, report models/capabilities
 uv run gpro gedcom inspect <file>          # parse report: records, unknown tags, repair plan
 uv run gpro gedcom import  <file> --dry-run
+uv run gpro gedcom export  <file>          # write the database out as 5.5.1 (--dry-run to preview)
 ```
 
 ---

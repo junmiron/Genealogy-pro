@@ -37,7 +37,11 @@ from genealogy_pro.app.exit_codes import (
     EXIT_OK,
     EXIT_USAGE_ERROR,
 )
-from genealogy_pro.app.gedcom_commands import handle_gedcom_import, handle_gedcom_inspect
+from genealogy_pro.app.gedcom_commands import (
+    handle_gedcom_export,
+    handle_gedcom_import,
+    handle_gedcom_inspect,
+)
 from genealogy_pro.app.review_commands import (
     handle_review_accept,
     handle_review_queue,
@@ -75,6 +79,7 @@ COMMAND_PATHS: Final[frozenset[CommandPath]] = frozenset(
         ("capture", "evidence"),
         ("gedcom", "inspect"),
         ("gedcom", "import"),
+        ("gedcom", "export"),
         ("review", "queue"),
         ("review", "accept"),
         ("review", "reject"),
@@ -96,6 +101,7 @@ HANDLERS: dict[CommandPath, Handler] = {
     ("capture", "evidence"): handle_capture_evidence,
     ("gedcom", "inspect"): handle_gedcom_inspect,
     ("gedcom", "import"): handle_gedcom_import,
+    ("gedcom", "export"): handle_gedcom_export,
     ("review", "queue"): handle_review_queue,
     ("review", "accept"): handle_review_accept,
     ("review", "reject"): handle_review_reject,
@@ -311,6 +317,86 @@ def _add_conflict_commands(
     scan.add_argument("--db", default=DEFAULT_DB_PATH, help="database file (default: %(default)s)")
 
 
+def _add_gedcom_commands(
+    subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
+) -> None:
+    """The `gedcom` group: inspect, import and export (Tasks 1.4, 1.5, 1.16)."""
+    gedcom = subparsers.add_parser("gedcom", help="inspect, import and export GEDCOM files")
+    gedcom_actions = gedcom.add_subparsers(dest="action", metavar="<action>", required=True)
+
+    gedcom_inspect = gedcom_actions.add_parser(
+        "inspect", help="parse report: records, unknown vendor tags, repair plan"
+    )
+    gedcom_inspect.add_argument("file", help="path to a .ged file")
+
+    gedcom_import = gedcom_actions.add_parser("import", help="import a GEDCOM into the database")
+    gedcom_import.add_argument("file", help="path to a .ged file")
+    gedcom_import.add_argument(
+        "--dry-run", action="store_true", help="report what would be written, write nothing"
+    )
+    gedcom_import.add_argument(
+        "--db", default=DEFAULT_DB_PATH, help="database file (default: %(default)s)"
+    )
+
+    gedcom_export = gedcom_actions.add_parser(
+        "export", help="write the database out as GEDCOM 5.5.1, with a report of what is lost"
+    )
+    gedcom_export.add_argument("file", help="path to write the .ged file to")
+    gedcom_export.add_argument(
+        "--db", default=DEFAULT_DB_PATH, help="database file (default: %(default)s)"
+    )
+    gedcom_export.add_argument(
+        "--dry-run", action="store_true", help="report what the file would hold, write nothing"
+    )
+
+
+def _add_review_commands(
+    subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
+) -> None:
+    """The `review` group: the queue, and the two decisions it takes (Task 1.12)."""
+
+    # --- review ----------------------------------------------------------------
+    review = subparsers.add_parser(
+        "review", help="the queue: decide what a machine suggested, pending or decided"
+    )
+    review_actions = review.add_subparsers(dest="action", metavar="<action>", required=True)
+
+    review_queue = review_actions.add_parser(
+        "queue", help="list pending suggestions with the source and confidence behind each"
+    )
+    review_queue.add_argument(
+        "--person", help="restrict to suggestions about one live person (PER-…)"
+    )
+    review_queue.add_argument(
+        "--db", default=DEFAULT_DB_PATH, help="database file (default: %(default)s)"
+    )
+
+    review_accept = review_actions.add_parser(
+        "accept",
+        help="accept a suggestion: it becomes evidence and a draft hypothesis claim",
+    )
+    review_accept.add_argument("id", help="proposal id (PRS-…)")
+    review_accept.add_argument(
+        "--note", required=True, help="why this is accepted, in your own words"
+    )
+    review_accept.add_argument(
+        "--value", help="the value you endorse, when it differs from what the model extracted"
+    )
+    review_accept.add_argument("--date", help='the date you endorse, as written ("12 May 1847")')
+    review_accept.add_argument(
+        "--db", default=DEFAULT_DB_PATH, help="database file (default: %(default)s)"
+    )
+
+    review_reject = review_actions.add_parser(
+        "reject", help="reject a suggestion: nothing is written but the decision and its reason"
+    )
+    review_reject.add_argument("id", help="proposal id (PRS-…)")
+    review_reject.add_argument("--note", required=True, help="why this is wrong")
+    review_reject.add_argument(
+        "--db", default=DEFAULT_DB_PATH, help="database file (default: %(default)s)"
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Construct the argument parser. Exposed for tests and shell completion tooling."""
     parser = argparse.ArgumentParser(
@@ -375,70 +461,14 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     # --- gedcom ----------------------------------------------------------------
-    gedcom = subparsers.add_parser("gedcom", help="inspect and import GEDCOM files")
-    gedcom_actions = gedcom.add_subparsers(dest="action", metavar="<action>", required=True)
-
-    gedcom_inspect = gedcom_actions.add_parser(
-        "inspect", help="parse report: records, unknown vendor tags, repair plan"
-    )
-    gedcom_inspect.add_argument("file", help="path to a .ged file")
-
-    gedcom_import = gedcom_actions.add_parser("import", help="import a GEDCOM into the database")
-    gedcom_import.add_argument("file", help="path to a .ged file")
-    gedcom_import.add_argument(
-        "--dry-run", action="store_true", help="report what would be written, write nothing"
-    )
-    gedcom_import.add_argument(
-        "--db", default=DEFAULT_DB_PATH, help="database file (default: %(default)s)"
-    )
+    _add_gedcom_commands(subparsers)
 
     _add_capture(subparsers)
 
-    # --- review ----------------------------------------------------------------
-    review = subparsers.add_parser(
-        "review", help="the queue: decide what a machine suggested, pending or decided"
-    )
-    review_actions = review.add_subparsers(dest="action", metavar="<action>", required=True)
+    _add_review_commands(subparsers)
 
-    review_queue = review_actions.add_parser(
-        "queue", help="list pending suggestions with the source and confidence behind each"
-    )
-    review_queue.add_argument(
-        "--person", help="restrict to suggestions about one live person (PER-…)"
-    )
-    review_queue.add_argument(
-        "--db", default=DEFAULT_DB_PATH, help="database file (default: %(default)s)"
-    )
-
-    review_accept = review_actions.add_parser(
-        "accept",
-        help="accept a suggestion: it becomes evidence and a draft hypothesis claim",
-    )
-    review_accept.add_argument("id", help="proposal id (PRS-…)")
-    review_accept.add_argument(
-        "--note", required=True, help="why this is accepted, in your own words"
-    )
-    review_accept.add_argument(
-        "--value", help="the value you endorse, when it differs from what the model extracted"
-    )
-    review_accept.add_argument("--date", help='the date you endorse, as written ("12 May 1847")')
-    review_accept.add_argument(
-        "--db", default=DEFAULT_DB_PATH, help="database file (default: %(default)s)"
-    )
-
-    review_reject = review_actions.add_parser(
-        "reject", help="reject a suggestion: nothing is written but the decision and its reason"
-    )
-    review_reject.add_argument("id", help="proposal id (PRS-…)")
-    review_reject.add_argument("--note", required=True, help="why this is wrong")
-    review_reject.add_argument(
-        "--db", default=DEFAULT_DB_PATH, help="database file (default: %(default)s)"
-    )
-
-    # --- tree / person -----------------------------------------------------------
     _add_read_commands(subparsers)
 
-    # --- conflicts ---------------------------------------------------------------
     _add_conflict_commands(subparsers)
 
     # --- serve -----------------------------------------------------------------

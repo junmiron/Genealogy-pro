@@ -29,6 +29,7 @@ choice was made and what it costs*.
 | [ADR-019](ADR-019-the-verdict-is-recomputed-not-inherited-from-status.md) | The chain's verdict is recomputed from live evidence, not inherited from `claim.status` | Accepted | A `PROVEN` claim whose best witness was retired reads "not proven" the moment it stops meeting the gate; the gate has exactly one evaluator. |
 | [ADR-020](ADR-020-a-chain-gap-is-named-not-folded-into-the-verdict.md) | A missing chain leg is named beside the verdict, never folded into it | Accepted | "No repository named" is a gap the researcher can act on; collapsing gaps into "not proven" would make an absence look like a judgement. |
 | [ADR-021](ADR-021-conflicts-are-filed-by-a-typed-verb.md) | A swept conflict is filed by `gpro conflicts scan`, not by a claim write | Accepted | Detecting at write time files a disagreement against a record still being typed and puts the comparison engine on the hot path; detecting only at the gate leaves a `HYPOTHESIS` unexamined. |
+| [ADR-022](ADR-022-model-export-registers-its-own-identity-keys.md) | An export is built from rows, and registers its own `_UID` keys in the same transaction as the file write | Accepted | Re-emitting the last parsed file exports whoever's tree arrived last; an export without `_UID` mints duplicate people on re-import, which SPEC §6 rule 6 forbids. |
 
 ## When an ADR is required
 

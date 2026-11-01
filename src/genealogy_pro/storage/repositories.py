@@ -1361,13 +1361,28 @@ class ClaimRepository(_Writer):
     def _find_with_roles(
         self, claim: Claim, roles: Sequence[ClaimRole], *, subject: bool
     ) -> str | None:
-        sql = "SELECT id FROM claim WHERE claim_type = ? AND tombstoned_at IS NULL"
-        params: list[object] = [claim.claim_type.value]
-        if subject:
-            sql += " AND subject_person_id = ?"
-            params.append(claim.subject_person_id)
+        """Find a live conclusion by its role set, without scanning every claim of the type.
+
+        The role set is what makes a parent-child or marriage claim *the same claim*, so it has to
+        be compared in full. Starting from one of the people in that set uses `ix_claim_role_person`
+        and narrows the search to "the claims that mention this person" -- the same answer, and the
+        difference between re-importing 30,000 records in seconds and in minutes.
+        """
         wanted = {(role.person_id, role.role) for role in roles}
-        for row in self._conn.execute(sql + " ORDER BY created_at, id", params):
+        if wanted:
+            sql = (
+                "SELECT DISTINCT c.id FROM claim c"
+                " JOIN claim_role r ON r.claim_id = c.id"
+                " WHERE r.person_id = ? AND c.claim_type = ? AND c.tombstoned_at IS NULL"
+            )
+            params: list[object] = [roles[0].person_id, claim.claim_type.value]
+        else:
+            sql = "SELECT c.id FROM claim c WHERE c.claim_type = ? AND c.tombstoned_at IS NULL"
+            params = [claim.claim_type.value]
+        if subject:
+            sql += " AND c.subject_person_id = ?"
+            params.append(claim.subject_person_id)
+        for row in self._conn.execute(sql + " ORDER BY c.created_at, c.id", params):
             if self._role_pairs(str(row["id"])) == wanted:
                 return str(row["id"])
         return None
