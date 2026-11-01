@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends, Query
 
 from genealogy_pro.app.deps import get_connection
 from genealogy_pro.app.person_page import load_person_page
+from genealogy_pro.app.routes.conflicts import to_conflict_model
 from genealogy_pro.app.schemas import (
     PersonModel,
     PersonPageModel,
@@ -176,6 +177,7 @@ def build_tree_router() -> APIRouter:
             person=_person(page.person),
             tree=_tree(page.tree),
             timeline=_timeline(page.timeline),
+            conflicts=[to_conflict_model(conflict) for conflict in page.conflicts],
         )
 
     return router

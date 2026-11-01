@@ -173,6 +173,15 @@ def _event(event: str) -> str:
     return _EVENT_WORDS.get(event, event)
 
 
+#: What a severity word costs the researcher, spelled out so "major" is not left to mean
+#: whatever the reader guesses. The number behind it never appears (SPEC §4, §5).
+_SEVERITY_COST = {"major": "major -- it blocks proof", "minor": "minor -- worth a look"}
+
+
+def _severity(severity: str) -> str:
+    return _SEVERITY_COST.get(severity, severity)
+
+
 def _render_timeline(timeline: PersonTimeline) -> None:
     if timeline.entries:
         print("\ntimeline")
@@ -228,6 +237,20 @@ def handle_person(args: argparse.Namespace) -> int:
         print("\ncompeting parentage")
         for link in page.contested_links:
             print(f"  {link}")
+
+    if page.open_conflicts:
+        print("\ndisagreements still blocking this person")
+        for conflict in page.open_conflicts:
+            print(f"  {conflict.field_name}  {_severity(conflict.severity)}")
+            for side in conflict.sides:
+                print(f"    side {side.side} ({side.owner}): {side.assertion}")
+    else:
+        print("\ndisagreements: none outstanding on this person")
+
+    if page.settled_conflicts:
+        print("\nsettled here, still on the record")
+        for conflict in page.settled_conflicts:
+            print(f"  {conflict.field_name}  {conflict.outcome_label or 'closed'}")
     return EXIT_OK
 
 

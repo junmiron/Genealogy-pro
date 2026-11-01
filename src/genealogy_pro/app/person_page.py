@@ -22,6 +22,7 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass
 
+from genealogy_pro.app.conflict_view import ConflictView, load_conflicts
 from genealogy_pro.app.tree_view import DEFAULT_TREE_READ, TreeRead, load_tree
 from genealogy_pro.domain.entities import Person
 from genealogy_pro.evidence.timeline import (
@@ -46,7 +47,18 @@ class PersonPage:
     person: Person
     tree: TreeView
     timeline: PersonTimeline
+    conflicts: tuple[ConflictView, ...]
     evidence_ids: frozenset[str]
+
+    @property
+    def open_conflicts(self) -> tuple[ConflictView, ...]:
+        """Disagreements still blocking this person (SPEC §5: an unresolved major costs proof)."""
+        return tuple(conflict for conflict in self.conflicts if not conflict.resolved)
+
+    @property
+    def settled_conflicts(self) -> tuple[ConflictView, ...]:
+        """Disagreements somebody adjudicated, kept on the page rather than erased (SPEC §12)."""
+        return tuple(conflict for conflict in self.conflicts if conflict.resolved)
 
     @property
     def supported_lineage(self) -> int:
@@ -92,6 +104,8 @@ def load_person_page(
     person_id: str,
     read: TreeRead = DEFAULT_TREE_READ,
     vocabulary: MonthVocabulary = DEFAULT_MONTH_VOCABULARY,
+    *,
+    include_resolved: bool = True,
 ) -> PersonPage:
     """Read one person's page. Raises :class:`RecordNotFoundError` if the person is gone."""
     person = PersonRepository(conn).get(person_id)
@@ -125,7 +139,11 @@ def load_person_page(
     )
 
     return PersonPage(
-        person=person, tree=tree, timeline=timeline, evidence_ids=frozenset(everything)
+        person=person,
+        tree=tree,
+        timeline=timeline,
+        conflicts=load_conflicts(conn, person_id, include_resolved=include_resolved),
+        evidence_ids=frozenset(everything),
     )
 
 

@@ -178,11 +178,12 @@ class TimelineModel(BaseModel):
 
 
 class PersonPageModel(BaseModel):
-    """Everything one page shows about one person."""
+    """Everything one page shows about one person, disagreements included (§14, accept 5)."""
 
     person: PersonModel
     tree: TreeModel
     timeline: TimelineModel
+    conflicts: list[ConflictModel]
 
 
 class ChainWitnessModel(BaseModel):
@@ -287,3 +288,40 @@ class ChainModel(BaseModel):
     trail: list[ChainStepModel]
     gaps: list[str]
     integrity: list[str]
+
+
+class ConflictSideModel(BaseModel):
+    """One alternative, and the documents standing behind it (SPEC §4: both sides persist)."""
+
+    side: int
+    assertion: str
+    claim_id: str | None
+    evidence_id: str | None
+    owner: str
+    sources: list[str]
+
+
+class ConflictModel(BaseModel):
+    """A disagreement as a screen shows it: subject, field, severity, sides, what settled it."""
+
+    id: str
+    subject_label: str
+    field_name: str
+    severity: str
+    explanation: str
+    sides: list[ConflictSideModel]
+    resolved: bool
+    outcome: str | None
+    outcome_label: str | None
+    preferred_side: int | None
+
+
+class ConflictSweepModel(BaseModel):
+    """What a sweep read, found, filed and refused to file twice (SPEC §14 acceptance 5)."""
+
+    claims_swept: int
+    statements: int
+    conflicts_found: int
+    filed: int
+    already_on_file: int
+    notes: list[str]

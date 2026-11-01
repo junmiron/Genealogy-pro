@@ -8,9 +8,10 @@ that stays in the policy object on the server.
 
 import { useState } from "react";
 
-import { Chain, fetchChain, fetchPersonPage, PersonPage } from "../lib/api";
+import { Chain, fetchChain, fetchPersonPage, PersonPage, scanConflicts, SweepReport } from "../lib/api";
 import { identityLine } from "../lib/tree-format";
 import { ChainPanel } from "../components/chain-panel";
+import { ConflictsPanel } from "../components/conflicts-panel";
 import { TimelinePanel } from "../components/timeline-panel";
 import { TreePanel } from "../components/tree-panel";
 
@@ -21,6 +22,7 @@ export function PersonPageView() {
   const [page, setPage] = useState<PersonPage | null>(null);
   const [chain, setChain] = useState<Chain | null>(null);
   const [chainError, setChainError] = useState("");
+  const [sweep, setSweep] = useState<SweepReport | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -31,6 +33,7 @@ export function PersonPageView() {
     // assembled from a tree the reader no longer has.
     setChain(null);
     setChainError("");
+    setSweep(null);
     try {
       // Depth and gaps are passed in, not read from state: a control change and the request it
       // triggers must describe the same read, and state has not settled yet when the handler runs.
@@ -38,6 +41,22 @@ export function PersonPageView() {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "the page could not be read");
       setPage(null);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // The sweep is a write, so it happens only when the researcher asks (ADR-021): the page reads,
+  // the server files. After it, the page is re-read so the panel shows what the server now holds.
+  async function sweepRecords(id: string) {
+    setBusy(true);
+    setError("");
+    try {
+      const report = await scanConflicts(id);
+      setPage(await fetchPersonPage(id, generations, showGaps));
+      setSweep(report);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "the sweep could not be run");
     } finally {
       setBusy(false);
     }
@@ -113,6 +132,7 @@ export function PersonPageView() {
           <p className="person-id">{page.person.id}</p>
           <TreePanel tree={page.tree} onOpenChain={openChain} />
           <TimelinePanel timeline={page.timeline} onOpenChain={openChain} />
+          <ConflictsPanel conflicts={page.conflicts} report={sweep} onScan={() => sweepRecords(page.person.id)} />
           {chainError !== "" && <p className="error">{chainError}</p>}
           {chain !== null && <ChainPanel chain={chain} />}
         </>

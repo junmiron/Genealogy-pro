@@ -196,6 +196,39 @@ export type Timeline = {
   witness_count: number;
 };
 
+/** A filed disagreement, as `app/routes/conflicts.py` sends it (Task 1.15; SPEC §14 acceptance 5).
+ * `severity` is the word the comparison produced, never a number or a percentage. */
+export type ConflictSide = {
+  side: number;
+  assertion: string;
+  claim_id: string | null;
+  evidence_id: string | null;
+  owner: string;
+  sources: string[];
+};
+
+export type Conflict = {
+  id: string;
+  subject_label: string;
+  field_name: string;
+  severity: string;
+  explanation: string;
+  sides: ConflictSide[];
+  resolved: boolean;
+  outcome: string | null;
+  outcome_label: string | null;
+  preferred_side: number | null;
+};
+
+export type SweepReport = {
+  claims_swept: number;
+  statements: number;
+  conflicts_found: number;
+  filed: number;
+  already_on_file: number;
+  notes: string[];
+};
+
 export type PersonPage = {
   person: {
     id: string;
@@ -207,6 +240,7 @@ export type PersonPage = {
   };
   tree: Tree;
   timeline: Timeline;
+  conflicts: Conflict[];
 };
 
 export class ApiError extends Error {
@@ -274,4 +308,11 @@ export async function fetchPersonPage(
  * leg in the response is a leg the server found in the database (ADR-018). */
 export async function fetchChain(claimId: string): Promise<Chain> {
   return (await request(`/api/claims/${encodeURIComponent(claimId)}/chain`)) as Chain;
+}
+
+/** The sweep is a write, so it is a verb the researcher chooses (ADR-021) — the panel never runs it
+ * on page load, because an unasked sweep that files rows is a side effect nobody authorised. */
+export async function scanConflicts(personId?: string): Promise<SweepReport> {
+  const query = personId ? `?person=${encodeURIComponent(personId)}` : "";
+  return (await request(`/api/conflicts/scan${query}`, { method: "POST" })) as SweepReport;
 }

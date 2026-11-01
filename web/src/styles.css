@@ -379,3 +379,77 @@ button.secondary {
   cursor: pointer;
   padding: 0 4px;
 }
+
+/* Task 1.15: the contradictions panel. Severity is a word from the comparison, so the only colour
+ * here is for a conflict that still blocks proof — the panel is never a heat map of a family. */
+.conflicts {
+  margin-top: 20px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 14px 16px;
+}
+
+.conflicts h3 {
+  margin: 0 0 6px;
+}
+
+.conflicts h4 {
+  margin: 12px 0 4px;
+  font-size: 0.92rem;
+}
+
+.conflicts-sweep {
+  margin: 0 0 8px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.conflict-list {
+  margin: 6px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.conflict {
+  margin: 10px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.conflict-head {
+  margin: 0 0 6px;
+  font-weight: 600;
+}
+
+.conflict-sides {
+  margin: 4px 0;
+  padding-left: 18px;
+}
+
+.conflict-sides li {
+  font-size: 0.88rem;
+  color: var(--muted);
+}
+
+.conflict-status {
+  margin: 6px 0 0;
+  font-size: 0.82rem;
+  color: var(--warn);
+}
+
+.conflict-settled .conflict-status,
+.conflict-settled li {
+  color: var(--muted);
+}
+
+.conflicts button {
+  margin-top: 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+  padding: 6px 10px;
+}

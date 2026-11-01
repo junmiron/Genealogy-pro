@@ -66,6 +66,7 @@ from genealogy_pro.domain.enums import (
     ConfidenceBand,
     ConflictSeverity,
     EvidenceType,
+    LineageRole,
     ProposalStatus,
     ProvenanceAction,
     ProviderKind,
@@ -1065,6 +1066,27 @@ SELECT id, claim_type, subject_person_id, status, value, event_date, place_id,
  ORDER BY created_at, id
 """
 
+#: Conclusions that still assert something, oldest first, optionally narrowed to one person.
+#: `REJECTED` is excluded (SPEC §6 rule 1): a conclusion somebody decided against stays on the
+#: record but supports nothing, so it cannot be one side of a live disagreement.
+_LIVE_CLAIMS_SQL: Final[str] = """
+SELECT id, claim_type, subject_person_id, status, value, event_date, place_id
+  FROM claim
+ WHERE tombstoned_at IS NULL
+   AND status IN (:hypothesis, :proven)
+   AND (:person IS NULL OR subject_person_id = :person)
+ ORDER BY created_at, id
+"""
+
+#: How a set of conclusions names the people in them, in one statement, chunked by the caller for
+#: the same parameter-limit reason as `_LIVE_SUPPORTS_SQL`.
+_CLAIM_ROLES_SQL: Final[str] = """
+SELECT claim_id, person_id, role
+  FROM claim_role
+ WHERE claim_id IN ({names})
+ ORDER BY claim_id, person_id, role
+"""
+
 #: Live extracts behind a set of conclusions, in one statement. The caller binds the ids, and
 #: chunks them, because SQLite caps how many parameters one statement may carry while a 500-node
 #: tree can name far more conclusions than a single `IN` list.
@@ -1272,6 +1294,52 @@ class ClaimRepository(_Writer):
                 )
             )
         return tuple(readings)
+
+    def live_claims(self, person_id: str | None = None) -> tuple[Claim, ...]:
+        """Every conclusion still asserting something, oldest first.
+
+        The sweep needs the whole live corpus in one round trip, not one `get` per person:
+        a contradiction is a *pair*, so it can only be found by looking at the claims that
+        sit next to each other in the same field.
+        """
+        rows = self._conn.execute(
+            _LIVE_CLAIMS_SQL,
+            {
+                "hypothesis": ClaimStatus.HYPOTHESIS.value,
+                "proven": ClaimStatus.PROVEN.value,
+                "person": person_id,
+            },
+        ).fetchall()
+        return tuple(
+            Claim(
+                id=row["id"],
+                claim_type=read_vocabulary(ClaimType, row["claim_type"], "claim_type", row["id"]),
+                subject_person_id=row["subject_person_id"],
+                status=read_vocabulary(ClaimStatus, row["status"], "status", row["id"]),
+                value=row["value"],
+                event_date=row["event_date"],
+                place_id=row["place_id"],
+            )
+            for row in rows
+        )
+
+    def roles_for(self, claim_ids: Sequence[str]) -> dict[str, tuple[ClaimRole, ...]]:
+        """Who each conclusion names, in one statement instead of one query per claim."""
+        wanted = list(dict.fromkeys(claim_ids))
+        grouped: dict[str, list[ClaimRole]] = {}
+        for start in range(0, len(wanted), _SUPPORT_CHUNK):
+            chunk = wanted[start : start + _SUPPORT_CHUNK]
+            names = ", ".join(f":r{index}" for index in range(len(chunk)))
+            params = {f"r{index}": claim_id for index, claim_id in enumerate(chunk)}
+            for row in self._conn.execute(_CLAIM_ROLES_SQL.format(names=names), params):
+                grouped.setdefault(str(row["claim_id"]), []).append(
+                    ClaimRole(
+                        claim_id=str(row["claim_id"]),
+                        person_id=str(row["person_id"]),
+                        role=read_vocabulary(LineageRole, row["role"], "role", row["claim_id"]),
+                    )
+                )
+        return {claim_id: tuple(grouped.get(claim_id, ())) for claim_id in wanted}
 
     def live_support_ids(self, claim_ids: Iterable[str]) -> dict[str, tuple[str, ...]]:
         """The live extracts behind each of these conclusions, in one round trip per chunk.
@@ -2461,6 +2529,29 @@ class ContradictionRepository(_Writer):
             "SELECT * FROM contradiction WHERE subject_id = ? AND resolved_at IS NULL"
             " AND tombstoned_at IS NULL ORDER BY created_at, id",
             (subject_id,),
+        ).fetchall()
+        return self._with_sides(rows)
+
+    def for_subject(self, subject_id: str) -> tuple[Contradiction, ...]:
+        """Every disagreement about one record, open or settled (SPEC §12 keeps settled ones).
+
+        `open_for` is the queue's view; a contradictions screen has to show what was decided too,
+        or an adjudicated disagreement disappears from the corpus as though it never happened.
+        """
+        rows = self._conn.execute(
+            "SELECT * FROM contradiction WHERE subject_id = ? AND tombstoned_at IS NULL"
+            " ORDER BY created_at, id",
+            (subject_id,),
+        ).fetchall()
+        return self._with_sides(rows)
+
+    def live_all(self, *, open_only: bool = False) -> tuple[Contradiction, ...]:
+        """The whole corpus's disagreements, oldest first -- the CLI's `gpro conflicts` view."""
+        where = "tombstoned_at IS NULL"
+        if open_only:
+            where += " AND resolved_at IS NULL"
+        rows = self._conn.execute(
+            f"SELECT * FROM contradiction WHERE {where} ORDER BY created_at, id"
         ).fetchall()
         return self._with_sides(rows)
 

@@ -26,6 +26,10 @@ from genealogy_pro.app.capture_commands import (
     handle_capture_media,
 )
 from genealogy_pro.app.chain_commands import handle_chain
+from genealogy_pro.app.conflict_commands import (
+    handle_conflicts,
+    handle_conflicts_scan,
+)
 from genealogy_pro.app.db_commands import handle_db_backup, handle_db_init, handle_db_restore
 from genealogy_pro.app.exit_codes import (
     EXIT_FAILURE,
@@ -77,6 +81,8 @@ COMMAND_PATHS: Final[frozenset[CommandPath]] = frozenset(
         ("tree",),
         ("person",),
         ("chain",),
+        ("conflicts",),
+        ("conflicts", "scan"),
         ("serve",),
     }
 )
@@ -96,6 +102,8 @@ HANDLERS: dict[CommandPath, Handler] = {
     ("tree",): handle_tree,
     ("person",): handle_person,
     ("chain",): handle_chain,
+    ("conflicts",): handle_conflicts,
+    ("conflicts", "scan"): handle_conflicts_scan,
     ("serve",): handle_serve,
 }
 
@@ -273,6 +281,36 @@ def _add_read_commands(subparsers: argparse._SubParsersAction[argparse.ArgumentP
     chain.add_argument("--db", default=DEFAULT_DB_PATH, help="database file (default: %(default)s)")
 
 
+def _add_conflict_commands(
+    subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
+) -> None:
+    """The `conflicts` group: read what is filed, or sweep and file what is not (Task 1.15)."""
+    conflicts = subparsers.add_parser(
+        "conflicts",
+        help="the disagreements on file, and the sweep that finds them",
+    )
+    conflicts.add_argument("--person", help="only one live person (PER-...)")
+    conflicts.add_argument(
+        "--include-resolved",
+        action="store_true",
+        help="show settled disagreements too, not only the ones still blocking proof",
+    )
+    conflicts.add_argument(
+        "--db", default=DEFAULT_DB_PATH, help="database file (default: %(default)s)"
+    )
+
+    conflict_actions = conflicts.add_subparsers(dest="action", metavar="<action>")
+    scan = conflict_actions.add_parser(
+        "scan",
+        help=(
+            "compare every live conclusion and file the pairs that cannot both be true "
+            "(birth/death date and place, and the mother/father position for one child)"
+        ),
+    )
+    scan.add_argument("--person", help="only one live person (PER-...)")
+    scan.add_argument("--db", default=DEFAULT_DB_PATH, help="database file (default: %(default)s)")
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Construct the argument parser. Exposed for tests and shell completion tooling."""
     parser = argparse.ArgumentParser(
@@ -399,6 +437,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     # --- tree / person -----------------------------------------------------------
     _add_read_commands(subparsers)
+
+    # --- conflicts ---------------------------------------------------------------
+    _add_conflict_commands(subparsers)
 
     # --- serve -----------------------------------------------------------------
     serve = subparsers.add_parser("serve", help="run the API and web workspace on localhost")

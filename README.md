@@ -9,14 +9,17 @@ runtime — the app is fully functional without it).
 
 ## Status
 
-**M0 foundation complete, M1 in progress** — Tasks 0.1–0.10 and 1.1–1.14 delivered
+**M0 foundation complete, M1 in progress** — Tasks 0.1–0.10 and 1.1–1.15 delivered
 (CLI, domain model, dates, names, places, storage engine + migrations, provenance log + guarded
 repositories, graph traversal port, FTS5 search, lossless backup/restore, GEDCOM 5.5.1 inspect and
 import with a repair report and coverage-gap preview, evidence policy + scoring + validation +
 contradictions + tree projection, manual capture, regional name packs, the LM Studio bridge, and the
 review queue end to end — CLI, FastAPI and the React screen — and the tree view, person page and
 chronology, likewise over all three surfaces, and the provenance chain: click a conclusion and the
-whole reasoning path appears, verdict, witnesses, files, arithmetic and gaps included). Progress ledger:
+whole reasoning path appears, verdict, witnesses, files, arithmetic and gaps included), and the
+contradictions view: `gpro conflicts` lists what still blocks a conclusion, with both sides and the
+documents behind each, and `gpro conflicts scan` finds the ones the corpus already contains.
+Progress ledger:
 [tasks/todo.md](tasks/todo.md).
 
 | Document | Purpose |
@@ -52,6 +55,8 @@ uv run gpro review reject <id> --note "..."                                     
 uv run gpro tree <person>                # lineage around one person, band + witnesses — implemented
 uv run gpro person <person>              # identity, tree, chronology in one read      — implemented
 uv run gpro chain <claim>                  # one conclusion's full provenance chain        — implemented
+uv run gpro conflicts                      # disagreements still blocking proof            — implemented
+uv run gpro conflicts scan                 # compare every live conclusion and file what conflicts — implemented
 uv run gpro ai preflight                 # probe LM Studio; degrades visibly if off   — implemented
 uv run gpro serve                        # API on 127.0.0.1:8765 + built SPA          — implemented
 ```
@@ -68,20 +73,21 @@ media objects and the place queue. Re-importing the same export is a no-op for e
 means no error findings; exit `4` means the file or database was unusable, or the import aborted or
 skipped a record.
 
-Not built yet, and reported as such: `gedcom export` (Task 1.16) and the contradiction screen
-(Task 1.15). Unbuilt commands exit `3` and name the task that will build them, so a stub can never
-look like working software.
+Not built yet, and reported as such: `gedcom export` (Task 1.16). Unbuilt commands exit `3` and name
+the task that will build them, so a stub can never look like working software.
 
 The review queue is the one place a machine may write. `gpro review queue` lists what is pending;
 `gpro review accept` and `gpro review reject` record a human decision and nothing else — an accepted
 suggestion becomes evidence plus a `HYPOTHESIS` claim, which the proof gate still has to pass.
-`gpro serve` runs the same doors over HTTP — review, tree, person and chain — and serves the built SPA from
-`web/dist` (build it with `cd web && npm run build`). The browser renders what the server decided: no
-line is drawn, filtered or band-labelled in the client. `gpro tree`, `gpro person` and `gpro chain` read
-the same `load_tree`/`load_person_page`/`load_chain` the API calls, so the CLI works with no UI at all
-(SPEC §1). A chain never prints a percentage: the arithmetic is shown as points against a component's
-own budget, and a leg that is missing — no repository named, no scan attached, no calculation stored —
-is named as a gap beside the verdict rather than folded into it.
+`gpro serve` runs the same doors over HTTP — review, tree, person, chain and conflicts — and serves
+the built SPA from `web/dist` (build it with `cd web && npm run build`). The browser renders what the
+server decided: no line is drawn, filtered or band-labelled in the client. `gpro tree`, `gpro person`,
+`gpro chain` and `gpro conflicts` read the same `load_tree`/`load_person_page`/`load_chain`/
+`load_conflicts` the API calls, so the CLI works with no UI at all (SPEC §1). A chain never prints a
+percentage: the arithmetic is shown as points against a component's own budget, and a leg that is
+missing — no repository named, no scan attached, no calculation stored — is named as a gap beside the
+verdict rather than folded into it. A conflict never prints a severity number either: `major` means
+"this blocks proof", `minor` means "worth a look", and the cost is the gate's, spelled in words.
 
 ## Focus
 
