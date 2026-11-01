@@ -988,18 +988,27 @@ class EvidenceRepository(_Writer):
             transcript_segment_ids=json_tuple(str(row["segment_ids_json"])),
         )
 
-    def find_by_text(self, source_id: str, extracted_text: str) -> str | None:
-        """The live extract of this source quoting this text, which is the import's evidence key.
+    def live_text_index(self, source_id: str) -> dict[str, str]:
+        """Every live extract of this source, text -> id, oldest first on a collision.
+
+        This is the import's dedup key in bulk. Asking for one text at a time scans the whole
+        extract set of the source on every call, so a file with tens of thousands of claims does
+        tens of thousands of scans of a table it is growing itself. One pass gives the same
+        answers and the same tie-break: a repeated text keeps the row created first.
 
         Scoped to the source on purpose: the same sentence in two documents is two pieces of
         evidence, and collapsing them would turn one witness into two.
         """
-        row = self._conn.execute(
-            "SELECT id FROM evidence WHERE source_id = ? AND extracted_text = ?"
-            " AND tombstoned_at IS NULL ORDER BY created_at, id LIMIT 1",
-            (source_id, extracted_text),
-        ).fetchone()
-        return None if row is None else str(row["id"])
+        index: dict[str, str] = {}
+        rows = self._conn.execute(
+            "SELECT id, extracted_text FROM evidence"
+            " WHERE source_id = ? AND tombstoned_at IS NULL"
+            " ORDER BY created_at, id",
+            (source_id,),
+        )
+        for row in rows:
+            index.setdefault(row["extracted_text"], str(row["id"]))
+        return index
 
     def tombstone(
         self, evidence_id: str, *, reason: str, at: datetime | None = None

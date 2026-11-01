@@ -368,13 +368,14 @@ def _write_claims(
     """Create or reuse each claim, attaching the supports it is missing (mapping doc section 4)."""
     repo = ClaimRepository(ctx.conn)
     evidence = EvidenceRepository(ctx.conn)
+    extracts = _ExtractIndex(evidence)
     for draft in drafts:
         claim = replace(draft.claim, subject_person_id=person_ids[draft.claim.subject_person_id])
         roles = tuple(
             replace(role, claim_id=claim.id, person_id=person_ids[role.person_id])
             for role in draft.roles
         )
-        support_ids, citations = _supports(ctx, evidence, draft, source_ids)
+        support_ids, citations = _supports(ctx, evidence, extracts, draft, source_ids)
         existing = repo.find_matching(claim, roles)
         if existing is not None:
             ctx.counters.touch("claim", existing, created=False)
@@ -392,9 +393,33 @@ def _write_claims(
         ctx.counters.touch("claim", claim.id, created=True)
 
 
+class _ExtractIndex:
+    """The live extracts of a source, read once per import instead of re-scanned per claim.
+
+    `EvidenceRepository.live_text_index` is the dedup key of an import, and asking for one text at
+    a time scans the whole extract set of the source. A 30,000-claim file under one document then
+    performs 30,000 scans of a table it is filling itself, which is why a 60,000-record export
+    took minutes to read back. One pass per source answers every claim in the file, and extracts
+    this import writes are added as they are created so a later claim in the same file reuses them.
+    """
+
+    def __init__(self, evidence: EvidenceRepository) -> None:
+        self._evidence = evidence
+        self._by_source: dict[str, dict[str, str]] = {}
+
+    def find(self, source_id: str, text: str) -> str | None:
+        if source_id not in self._by_source:
+            self._by_source[source_id] = self._evidence.live_text_index(source_id)
+        return self._by_source[source_id].get(text)
+
+    def add(self, source_id: str, text: str, evidence_id: str) -> None:
+        self._by_source.setdefault(source_id, {}).setdefault(text, evidence_id)
+
+
 def _supports(
     ctx: _WriteContext,
     evidence: EvidenceRepository,
+    extracts: _ExtractIndex,
     draft: ClaimDraft,
     source_ids: Mapping[SourceKey, str],
 ) -> tuple[list[str], dict[str, CitationAssertion]]:
@@ -403,7 +428,7 @@ def _supports(
     citations: dict[str, CitationAssertion] = {}
     for support in draft.supports:
         source_id = source_ids[support.source]
-        evidence_id = evidence.find_by_text(source_id, support.extracted_text)
+        evidence_id = extracts.find(source_id, support.extracted_text)
         if evidence_id is None:
             row = Evidence(
                 id=new_id(IdPrefix.EVIDENCE),
@@ -414,6 +439,7 @@ def _supports(
             )
             evidence.create(row, reason="GEDCOM import", at=ctx.moment)
             evidence_id = row.id
+            extracts.add(source_id, support.extracted_text, evidence_id)
             ctx.counters.touch("evidence", evidence_id, created=True)
         else:
             ctx.counters.touch("evidence", evidence_id, created=False)

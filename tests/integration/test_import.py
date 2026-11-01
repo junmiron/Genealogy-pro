@@ -452,6 +452,41 @@ def test_a_repeated_citation_line_does_not_duplicate_the_support(db: sqlite3.Con
     assert count(db, "claim_support") == 2
 
 
+def test_two_records_quoting_one_document_share_one_extract(db: sqlite3.Connection) -> None:
+    """The extract index reuses a row created earlier in the same file, not just an old one."""
+    data = (
+        f"{HEADER}"
+        "0 @S1@ SOUR\r\n"
+        f"1 _UID {SOURCE_UID}\r\n"
+        "1 DATA\r\n"
+        "2 TEXT Parish register of A Coruña\r\n"
+        "0 @I1@ INDI\r\n"
+        f"1 _UID {UID}\r\n"
+        "1 NAME Ana /García/\r\n"
+        "1 SOUR @S1@\r\n"
+        "2 TEXT Libro 3, folio 12\r\n"
+        "1 BIRT\r\n"
+        "2 DATE 8 SEP 1940\r\n"
+        "0 @I2@ INDI\r\n"
+        f"1 _UID {OTHER_UID}\r\n"
+        "1 NAME Luis /García/\r\n"
+        "1 SOUR @S1@\r\n"
+        "2 TEXT Libro 3, folio 12\r\n"
+        "1 BIRT\r\n"
+        "2 DATE 11 MAR 1938\r\n"
+    ).encode()
+
+    result = run(db, data)
+
+    assert result.counts["claim"].created == 2
+    assert result.counts["evidence"].created == 3
+    assert count(db, "claim_support") == 4
+    shared = db.execute(
+        "SELECT COUNT(*) AS n FROM evidence WHERE extracted_text = 'Libro 3, folio 12'"
+    ).fetchone()["n"]
+    assert shared == 1
+
+
 def test_a_media_object_without_a_uid_is_reused_by_its_url(db: sqlite3.Connection) -> None:
     """The URL is the fallback identity a re-import can still match on."""
     data = (

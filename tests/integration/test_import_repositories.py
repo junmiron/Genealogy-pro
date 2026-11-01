@@ -96,13 +96,19 @@ def make_source(conn: sqlite3.Connection, provider_id: str) -> Source:
     return source
 
 
-def make_evidence(conn: sqlite3.Connection, source_id: str, text: str = "1 BIRT") -> Evidence:
+def make_evidence(
+    conn: sqlite3.Connection,
+    source_id: str,
+    text: str = "1 BIRT",
+    *,
+    created_at: datetime = MOMENT,
+) -> Evidence:
     evidence = Evidence(
         id=new_id(IdPrefix.EVIDENCE),
         source_id=source_id,
         evidence_type=EvidenceType.BIRTH_DATE,
         extracted_text=text,
-        created_at=MOMENT,
+        created_at=created_at,
     )
     EvidenceRepository(conn).create(evidence, reason="fixture")
     return evidence
@@ -462,8 +468,8 @@ def test_source_find_identical_matches_the_text_not_just_the_provider(
     assert repo.find_identical(replace(source, provider_id=other.id)) is None
 
 
-def test_evidence_find_by_text_is_scoped_to_its_source(db: sqlite3.Connection) -> None:
-    """The same sentence in two documents is two witnesses, so the lookup takes the source too."""
+def test_the_extract_index_is_scoped_to_its_source(db: sqlite3.Connection) -> None:
+    """The same sentence in two documents is two witnesses, so the key carries the source."""
     provider = make_provider(db)
     first = make_source(db, provider.id)
     second = Source(
@@ -479,9 +485,25 @@ def test_evidence_find_by_text_is_scoped_to_its_source(db: sqlite3.Connection) -
     second_evidence = make_evidence(db, second.id, "1 BIRT")
     repo = EvidenceRepository(db)
 
-    assert repo.find_by_text(first.id, "1 BIRT") == first_evidence.id
-    assert repo.find_by_text(second.id, "1 BIRT") == second_evidence.id
-    assert repo.find_by_text(first.id, "1 DEAT") is None
+    assert repo.live_text_index(first.id)["1 BIRT"] == first_evidence.id
+    assert repo.live_text_index(second.id)["1 BIRT"] == second_evidence.id
+    assert "1 DEAT" not in repo.live_text_index(first.id)
+
+
+def test_the_extract_index_skips_retired_rows_and_keeps_the_oldest(db: sqlite3.Connection) -> None:
+    """A retired witness is not the dedup target, and a repeated text resolves to the first row."""
+    provider = make_provider(db)
+    source = make_source(db, provider.id)
+    older = make_evidence(db, source.id, "Libro 3, folio 12", created_at=MOMENT)
+    newer = make_evidence(db, source.id, "Libro 3, folio 12", created_at=MOMENT + timedelta(days=1))
+    retired = make_evidence(db, source.id, "Libro 4, folio 2", created_at=MOMENT)
+    EvidenceRepository(db).tombstone(retired.id, reason="superseded scan", at=MOMENT)
+
+    index = EvidenceRepository(db).live_text_index(source.id)
+
+    assert index["Libro 3, folio 12"] == older.id
+    assert "Libro 4, folio 2" not in index
+    assert older.id != newer.id
 
 
 def test_claim_find_matching_uses_the_event_key(db: sqlite3.Connection) -> None:
