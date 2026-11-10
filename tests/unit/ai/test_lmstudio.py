@@ -24,9 +24,9 @@ from genealogy_pro.ai.lmstudio import (
     DEFAULT_BASE_URL,
     AiProtocolError,
     AiRequestError,
+    ChatClient,
     FixtureTransport,
     HttpTransport,
-    LmStudioClient,
     RecordingTransport,
     TokenBudget,
     base_url_from_env,
@@ -210,7 +210,7 @@ def test_a_model_too_small_to_be_useful_is_refused_not_squeezed(context: int) ->
 
 
 def test_chat_and_embeddings_go_through_the_one_slot(server: str) -> None:
-    client = LmStudioClient(HttpTransport(), server)
+    client = ChatClient(HttpTransport(), server)
     answer = client.chat(
         [{"role": "user", "content": "transcribe"}],
         model="some-vlm-that-happens-to-be-loaded",
@@ -235,7 +235,7 @@ def test_extractions_run_at_temperature_zero_by_contract(
         return real(self, method, url, payload, timeout)
 
     monkeypatch.setattr(HttpTransport, "request", spy)
-    LmStudioClient(HttpTransport(), server).chat(
+    ChatClient(HttpTransport(), server).chat(
         [{"role": "user", "content": "x"}], model="m", budget=budget_from_context(8192)
     )
     assert seen["temperature"] == 0
@@ -243,7 +243,7 @@ def test_extractions_run_at_temperature_zero_by_contract(
 
 
 def test_the_client_serialises_its_one_concurrency_slot(server: str) -> None:
-    client = LmStudioClient(HttpTransport(), server)
+    client = ChatClient(HttpTransport(), server)
 
     class LockProbe(HttpTransport):
         saw_lock_held: ClassVar[list[bool]] = []
@@ -262,7 +262,7 @@ def test_http_failure_becomes_a_named_request_error(
 ) -> None:
     monkeypatch.setattr(_Stub, "script", {"/v1/chat/completions": 500}, raising=False)
     with pytest.raises(AiRequestError):
-        LmStudioClient(HttpTransport(), server).chat(
+        ChatClient(HttpTransport(), server).chat(
             [{"role": "user", "content": "x"}], model="m", budget=budget_from_context(8192)
         )
 
@@ -272,7 +272,7 @@ def test_a_200_that_is_not_the_promised_shape_is_a_protocol_error(
 ) -> None:
     monkeypatch.setattr(HttpTransport, "request", lambda self, *a, **k: {"choices": []})
     with pytest.raises(AiProtocolError):
-        LmStudioClient(HttpTransport(), "http://x").chat(
+        ChatClient(HttpTransport(), "http://x").chat(
             [{"role": "user", "content": "x"}], model="m", budget=budget_from_context(8192)
         )
 
@@ -285,12 +285,12 @@ def test_a_recorded_conversation_replays_byte_identical_offline(
 ) -> None:
     """The replay harness is how every AI test runs with no server: same bytes, same answer."""
     live = RecordingTransport(HttpTransport(), tmp_path)
-    client = LmStudioClient(live, server)
+    client = ChatClient(live, server)
     messages = [{"role": "user", "content": "read this parish line"}]
     first = client.chat(messages, model="m", budget=budget_from_context(8192))
     assert list(tmp_path.glob("*.json")), "recording wrote nothing"
 
-    replay = LmStudioClient(FixtureTransport(tmp_path), "http://recorded-at-me")
+    replay = ChatClient(FixtureTransport(tmp_path), "http://recorded-at-me")
     for _ in range(2):  # twice: determinism means *twice*
         again = replay.chat(messages, model="m", budget=budget_from_context(8192))
         assert again.content == first.content
@@ -378,7 +378,7 @@ class _Canned:
 
 def test_chat_refuses_an_empty_message_list_before_touching_the_server() -> None:
     transport = _Canned({"choices": [{"message": {"content": "should never be read"}}]})
-    client = LmStudioClient(transport)
+    client = ChatClient(transport)
 
     with pytest.raises(AiRequestError, match="at least one message"):
         client.chat([], model="m", budget=budget_from_context(8192))
@@ -389,7 +389,7 @@ def test_chat_refuses_an_empty_message_list_before_touching_the_server() -> None
 def test_chat_refuses_an_answer_with_no_choices(server: str) -> None:
     """A 200 whose body has no `choices` is not an answer; treating it as one would turn a server
     hiccup into an empty transcription the researcher believes."""
-    client = LmStudioClient(_Canned({"id": "cmpl-2", "model": "m"}))
+    client = ChatClient(_Canned({"id": "cmpl-2", "model": "m"}))
 
     with pytest.raises(AiProtocolError, match="no choices"):
         client.chat(
@@ -398,9 +398,7 @@ def test_chat_refuses_an_answer_with_no_choices(server: str) -> None:
 
 
 def test_chat_refuses_a_choice_whose_content_is_not_text() -> None:
-    client = LmStudioClient(
-        _Canned({"choices": [{"message": {"role": "assistant", "content": None}}]})
-    )
+    client = ChatClient(_Canned({"choices": [{"message": {"role": "assistant", "content": None}}]}))
 
     with pytest.raises(AiProtocolError, match="no message content"):
         client.chat(
@@ -412,12 +410,12 @@ def test_embedding_a_empty_list_of_texts_is_a_no_op() -> None:
     """No text means no vectors, and there is nothing for the server to be asked about."""
     transport = _Canned({"data": []})
 
-    assert LmStudioClient(transport).embed([], model="m") == ()
+    assert ChatClient(transport).embed([], model="m") == ()
     assert transport.calls == []
 
 
 def test_embeddings_refuse_an_entry_that_is_not_a_vector() -> None:
-    client = LmStudioClient(_Canned({"data": [{"index": 0, "embedding": "0.5,0.25"}]}))
+    client = ChatClient(_Canned({"data": [{"index": 0, "embedding": "0.5,0.25"}]}))
 
     with pytest.raises(AiProtocolError, match="not a list of numbers"):
         client.embed(["one name"], model="m")
@@ -426,7 +424,7 @@ def test_embeddings_refuse_an_entry_that_is_not_a_vector() -> None:
 def test_embeddings_refuse_a_short_answer() -> None:
     """Silently returning fewer vectors than were asked for would make a similarity search compare
     a name against nothing and report a score anyway."""
-    client = LmStudioClient(_Canned({"data": [{"index": 0, "embedding": [0.1, 0.2]}]}))
+    client = ChatClient(_Canned({"data": [{"index": 0, "embedding": [0.1, 0.2]}]}))
 
     with pytest.raises(AiProtocolError, match="asked for 2 embeddings, got 1"):
         client.embed(["a", "b"], model="m")
@@ -495,7 +493,7 @@ def test_a_server_with_only_embedding_models_has_no_chat_model_to_offer() -> Non
 def test_embeddings_refuse_an_answer_that_is_not_a_data_list() -> None:
     """A server that answers `{"error": ...}` with status 200 has not produced vectors; treating
     that as an empty result would make a similarity search silently score nothing."""
-    client = LmStudioClient(_Canned({"message": "no data here"}))
+    client = ChatClient(_Canned({"message": "no data here"}))
 
     with pytest.raises(AiProtocolError, match="no data list"):
         client.embed(["a name"], model="m")

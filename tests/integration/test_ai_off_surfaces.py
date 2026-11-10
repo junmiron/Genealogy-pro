@@ -180,9 +180,16 @@ def test_preflight_reports_an_unreachable_server_as_a_state_not_an_error(
     assert code == EXIT_OK
     assert "not reachable" in captured.out
     assert "AI features are disabled" in captured.out
-    assert (
-        "page transcription, field extraction, place resolution, embedding search" in captured.out
-    )
+    #: Every affordance SPEC §6 lists is named, one by one: an ordered sentence can be reworded
+    #: without a test noticing, a missing name cannot (SPEC §14 acceptance 7).
+    for affordance in (
+        "page transcription",
+        "field extraction",
+        "place resolution",
+        "proof argument drafting",
+        "embedding search",
+    ):
+        assert affordance in captured.out, f"{affordance} is not named as off"
     assert "to enable:" in captured.out
     assert "AI features: disabled" in captured.err
 

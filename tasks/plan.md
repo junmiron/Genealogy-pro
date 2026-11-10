@@ -55,7 +55,7 @@ Task 0.1 bootstrap (pyproject, CLI skeleton, gates)
 | Milestone | Modules delivered | Task detail |
 |---|---|---|
 | **M0 Foundation** | `domain-model`, `normalization`, `storage-sqlite` | Detailed below (Tasks 0.1–0.10) |
-| **M1 First usable app** | `evidence-engine`, `gedcom`, `capture-manual`, `region-packs`, `lmstudio-bridge`, `transcription-extraction`, `app-shell-ui`(v0.1) | Phase outline below; bodies written at M1 start |
+| **M1 First usable app** | `evidence-engine`, `gedcom`, `capture-manual`, `region-packs`, `model-bridge`, `transcription-extraction`, `app-shell-ui`(v0.1) | Phase outline below; bodies written at M1 start |
 | M2 Deliverables + privacy | `privacy-export`, `reports` | Indexed in [todo.md](todo.md) |
 | M3 Discovery | `archive-connectors`(free sources), `identity-resolution` | Indexed |
 | M4 Ask questions | `graphrag-retrieval`, `research-planner` | Indexed |

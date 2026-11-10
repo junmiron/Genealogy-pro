@@ -1,4 +1,4 @@
-/** The dashboard (Task 1.17; SPEC §14 acceptance 1a, §9).
+/** The dashboard (Task 1.17, Task 1.22; SPEC §14 acceptance 1a and 7, §9).
 
 It shows one thing first: source coverage. Not a person count — the observed MyHeritage tree has 35
 people and 4 of them are sourced, so a count would read as progress where there is none. Everything
@@ -11,11 +11,13 @@ The view fetches and renders. It computes nothing, and there is no percentage in
 
 import { useEffect, useState } from "react";
 
-import { Coverage, fetchCoverage } from "../lib/api";
+import { AiStatus, Coverage, fetchAiStatus, fetchCoverage } from "../lib/api";
+import { AiStatusPanel } from "../components/ai-status";
 import { CoveragePanel } from "../components/coverage-panel";
 
 export function Dashboard() {
   const [coverage, setCoverage] = useState<Coverage | null>(null);
+  const [ai, setAi] = useState<AiStatus | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(true);
 
@@ -29,6 +31,12 @@ export function Dashboard() {
         setError(cause instanceof Error ? cause.message : "the coverage report could not be read");
       })
       .finally(() => setBusy(false));
+
+    // A separate fetch on purpose: a model server that is down is a fact about the AI panel, not a
+    // reason the coverage report cannot be read (SPEC §14 acceptance 7).
+    fetchAiStatus()
+      .then((report) => setAi(report))
+      .catch(() => setAi(null));
   }, []);
 
   return (
@@ -36,6 +44,7 @@ export function Dashboard() {
       {busy && <p>Reading the database…</p>}
       {error !== "" && <p className="dashboard-error">{error}</p>}
       {!busy && error === "" && <CoveragePanel coverage={coverage} />}
+      <AiStatusPanel status={ai} />
     </section>
   );
 }

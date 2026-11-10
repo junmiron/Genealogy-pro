@@ -26,7 +26,7 @@ from genealogy_pro.ai.extraction import (
     extract_record,
     validate_field,
 )
-from genealogy_pro.ai.lmstudio import LmStudioClient, budget_from_context
+from genealogy_pro.ai.lmstudio import ChatClient, budget_from_context
 
 SOURCE = (
     "Bautice de Maria Ximenez, hija legitima de Jose Ximenez y de Ana Nunez, "
@@ -55,7 +55,7 @@ def content_of(record: dict[str, Any]) -> str:
 def extract(content: Any, package: CitationPackage | None = None) -> ExtractedRecord:
     transport = FakeTransport(content if isinstance(content, str) else content_of(content))
     return extract_record(
-        LmStudioClient(transport, "http://stub"),  # type: ignore[arg-type]
+        ChatClient(transport, "http://stub"),  # type: ignore[arg-type]
         model="m",
         transcript=SOURCE,
         package=package if package is not None else CitationPackage.from_text(SOURCE),
@@ -93,7 +93,7 @@ def test_a_faithful_extraction_survives_validation() -> None:
 def test_extraction_runs_at_temperature_zero_with_the_model_told_the_rules() -> None:
     transport = FakeTransport(content_of({}))
     extract_record(
-        LmStudioClient(transport, "http://stub"),  # type: ignore[arg-type]
+        ChatClient(transport, "http://stub"),  # type: ignore[arg-type]
         model="m",
         transcript=SOURCE,
         package=CitationPackage.from_text(SOURCE),
@@ -271,3 +271,67 @@ def test_a_relationship_group_that_is_not_a_list_is_refused() -> None:
 def test_a_relationship_entry_that_is_not_an_object_is_refused() -> None:
     with pytest.raises(AiProtocolError, match="relationships: entries must be objects"):
         extract({"relationships": ["Jose Ximenez is the parent of Maria Ximenez"]})
+
+
+def test_a_value_that_exists_only_in_the_citation_is_not_page_evidence() -> None:
+    """The archive's own name is not a fact the document asserts.
+
+    SPEC §6 rule 2 stops invention. This is the subtler failure: a real place named in the
+    citation line — but never transcribed from the page — would enter the queue wearing the
+    costume of something the record said.
+    """
+    citation = "Parish register of Ribeira, 1884, Diocesan Archive of Santiago"
+    with pytest.raises(FabricatedCitationError, match="does not appear in the transcript"):
+        extract(
+            {"places": [{"name": "Santiago", "quote": "Archive of Santiago"}]},
+            package=CitationPackage.from_text(f"{citation}\n{SOURCE}"),
+        )
+
+
+def test_the_prompt_labels_the_transcript_and_the_citation_separately() -> None:
+    transport = FakeTransport(content_of({}))
+    extract_record(
+        ChatClient(transport, "http://stub"),  # type: ignore[arg-type]
+        model="m",
+        transcript=SOURCE,
+        package=CitationPackage.from_text(SOURCE),
+        budget=budget_from_context(8192),
+    )
+    sent = transport.payloads[0]["messages"][0]["content"]
+    assert "TRANSCRIPT:" in sent and "CITATION:" in sent
+    assert "must not be" in sent  # the rule is stated to the model, not assumed
+
+
+def test_an_extraction_cut_at_the_token_ceiling_is_refused_not_half_queued() -> None:
+    """A half a JSON object is not a partial record (SPEC 6 rule 2, SPEC 12).
+
+    `finish_reason: length` is the server telling us the answer was truncated. The fields that
+    happened to parse before the cut would reach the queue as the whole page, so the corridor
+    refuses the call instead of salvaging it.
+    """
+
+    class CutTransport:
+        def request(self, method: str, url: str, payload: Any = None, timeout: float = 30.0) -> Any:
+            return {
+                "id": "e1",
+                "model": "m",
+                "choices": [
+                    {
+                        "index": 0,
+                        "finish_reason": "length",
+                        "message": {
+                            "role": "assistant",
+                            "content": '{"fields": {"persons": [{"name": "Jose',
+                        },
+                    }
+                ],
+            }
+
+    with pytest.raises(AiProtocolError, match="ran out of room at the 1024-token ceiling"):
+        extract_record(
+            ChatClient(CutTransport(), "http://stub"),  # type: ignore[arg-type]
+            model="m",
+            transcript=SOURCE,
+            package=CitationPackage.from_text(SOURCE),
+            budget=budget_from_context(8192),
+        )

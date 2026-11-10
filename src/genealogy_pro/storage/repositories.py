@@ -2025,19 +2025,96 @@ class MediaLinkRepository(_Writer):
 # ------------------------------------------------------------------ place candidate
 
 
-class TranscriptRepository:
-    """Transcription recorded for a media object (SPEC §5's last chain leg, Task 1.14).
+class TranscriptRepository(_Writer):
+    """Transcription recorded for a media object (SPEC §5's last chain leg, Tasks 1.14, 1.19).
 
-    Read-only on purpose. The transcription pipeline owns these rows; a repository that could write
-    here would be a second door into a leg the VLM is supposed to fill, and SPEC §6 rule 1 keeps
-    machine output behind the review queue rather than straight into records.
+    One write, and it is narrow: `record` appends the segments a vision model produced for one
+    page. That is not a second door into records — SPEC §6 rule 1 keeps machine output out of
+    conclusions, and a transcript segment is not a conclusion. It is the leg the chain view already
+    reads, and without it the chain would report a photograph with no transcription under it. There
+    is no update, no delete and no way to attach a segment to anything other than the media it was
+    read from.
     """
 
     #: Ids per statement, chunked for the same reason the support reads are (SPEC §13).
     _SEGMENT_CHUNK: Final[int] = 500
 
-    def __init__(self, conn: sqlite3.Connection) -> None:
-        self._conn = conn
+    def record(
+        self,
+        media_id: str,
+        segments: Sequence[tuple[str, int]],
+        *,
+        model_id: str,
+        prompt_hash: str,
+        at: datetime | None = None,
+    ) -> tuple[TranscriptSegment, ...]:
+        """Append `(text, confidence 0..100)` pairs for one page, in reading order.
+
+        Raises:
+            RepositoryError: If there is nothing to record, a segment is blank, a confidence is
+                outside 0..100, or the media object does not exist.
+        """
+        if not segments:
+            raise RepositoryError(
+                "a transcription with no segments recorded nothing; refuse the page instead"
+            )
+        for index, (text, confidence) in enumerate(segments, start=1):
+            if not text.strip():
+                raise RepositoryError(f"segment {index} is blank — nothing was read from it")
+            if not 0 <= int(confidence) <= 100:
+                raise RepositoryError(
+                    f"segment {index} confidence {confidence} is outside 0..100; SPEC 5's bands "
+                    "are percentages, not moods"
+                )
+        if not self._exists("media_object", media_id):
+            raise RepositoryError(
+                f"transcription cites media {media_id}, which is not in the library; a leg of the "
+                "chain has to rest on a real page"
+            )
+
+        moment, stamp = _clock(at)
+        recorded: list[TranscriptSegment] = []
+        statements: list[tuple[str, tuple[object, ...]]] = []
+        for text, confidence in segments:
+            segment = TranscriptSegment(
+                id=new_id(IdPrefix.TRANSCRIPT),
+                media_id=media_id,
+                text=text.strip(),
+                confidence=int(confidence),
+                model_id=model_id,
+                prompt_hash=prompt_hash,
+            )
+            recorded.append(segment)
+            statements.append(
+                (
+                    "INSERT INTO transcript_segment (id, media_id, text, confidence, model_id,"
+                    " prompt_hash, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        segment.id,
+                        media_id,
+                        segment.text,
+                        segment.confidence,
+                        model_id,
+                        prompt_hash,
+                        stamp,
+                    ),
+                )
+            )
+        # One event per page, not per line: the audit trail says "this model transcribed this page
+        # with this prompt", which is the reproducibility SPEC §6 rule 5 asks for. A row per
+        # segment would bury the page under a dozen identical entries.
+        self._apply(
+            provenance_log.Mutation(
+                entity_id=media_id,
+                action=ProvenanceAction.CREATED,
+                actor_kind=self.actor,
+                after={"segments": len(recorded), "model_id": model_id, "prompt_hash": prompt_hash},
+                reason="vision model transcription",
+            ),
+            tuple(statements),
+            at=moment,
+        )
+        return tuple(recorded)
 
     def for_ids(self, segment_ids: Sequence[str]) -> tuple[TranscriptSegment, ...]:
         """The recorded segments for these ids, oldest first.

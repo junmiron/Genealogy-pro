@@ -29,7 +29,8 @@ uv run gpro serve --db data/genealogy.db --port 8766 --reload
 | `GET /api/claims/{id}/chain` | `app/chain_view.py` | verdict, witnesses, media, conflicts, calculation, trail, gaps |
 | `GET /api/tree/{id}`, `GET /api/person/{id}` | `app/tree_view.py`, `app/person_page.py` | tree + chronology in one call |
 | `GET /api/conflicts` | `app/conflict_view.py` | filed disagreements, each side with its documents |
-| `GET /api/coverage?limit=20` | `app/coverage_view.py` | headline counts + ranked gaps |
+| `GET /api/coverage?limit=20` | `app/coverage_view.py` | headline counts + ranked gaps |
+| `GET /api/ai/status?backend=lmstudio|strata` | `ai/backends.py` via `app/routes/ai.py` | what the model server demonstrated, cached; a down server is a 200 with a reason, never an error |
 
 Two structural rules hold across all of them:
 

@@ -230,6 +230,26 @@ export type CoverageGap = {
   advice: string[];
 };
 
+export type AiModel = {
+  model_id: string;
+  loaded: boolean;
+  context_length: number | null;
+  vision: boolean;
+  embeddings: boolean;
+};
+
+export type AiStatus = {
+  backend: string;
+  base_url: string;
+  available: boolean;
+  reason: string | null;
+  guidance: string | null;
+  note: string | null;
+  models: AiModel[];
+  off: string[];
+  cached: boolean;
+};
+
 export type Coverage = {
   headline: string;
   total_people: number;
@@ -341,3 +361,20 @@ export async function scanConflicts(personId?: string): Promise<SweepReport> {
   const query = personId ? `?person=${encodeURIComponent(personId)}` : "";
   return (await request(`/api/conflicts/scan${query}`, { method: "POST" })) as SweepReport;
 }
+
+
+
+/** The model server's own report, read from the server that probed it. The browser never
+
+ * guesses whether a capability exists: it shows what the probe demonstrated and names what is off
+
+ * (SPEC 14 acceptance 7 - an affordance must be visibly disabled, not silently missing). */
+
+export async function fetchAiStatus(backend?: string): Promise<AiStatus> {
+
+  const query = backend ? `?backend=${encodeURIComponent(backend)}` : "";
+
+  return (await request(`/api/ai/status${query}`)) as AiStatus;
+
+}
+

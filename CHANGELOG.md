@@ -2,7 +2,7 @@
 
 Numbers here are gate outputs, not adjectives. Every line names what a command proved.
 
-## M1 — first usable app (closed 2026-11-02)
+## M1 — first usable app (closed 2026-11-10)
 
 **Added**
 
@@ -24,8 +24,8 @@ Numbers here are gate outputs, not adjectives. Every line names what a command p
   refused whole, with the offending field named. See [docs/packs.md](docs/packs.md).
 - **Review queue on all three surfaces.** CLI, FastAPI and the React screen share `review/queue.py`.
   The browser renders what the server decided; it decides nothing.
-- **AI bridge preflight.** `gpro ai preflight` probes LM Studio and reports plainly what is missing.
-  Capture, tree, provenance, contradictions and GEDCOM all work with no model running.
+- **AI bridge preflight.** `gpro ai preflight` probes the model server and reports plainly what is
+  missing. Capture, tree, provenance, contradictions and GEDCOM all work with no model running.
 - **The frontend proves its own first paint.** `dashboard.test.tsx` and `review-queue.test.tsx` assert
   that before the server answers, the screen shows no tree, no gap list, no percentage and no
   Accept/Reject button.
@@ -108,10 +108,123 @@ ai 228/228; `providers/*` still `n/a` — no shipped code, no arcs to cover); ov
 99% line; ruff and mypy clean; frontend unchanged at 143 tests in 15 files; acceptance still
 26 pass / 1 blocked / 0 failed.
 
-**Deliberately not done:** the handwritten-note → reviewed-evidence checkpoint item needs LM Studio
-with a vision model. Pack record-type tiers, name-variant rules and place vocabularies are validated
+**Deliberately not done:** pack record-type tiers, name-variant rules and place vocabularies are validated
 and reachable but not applied to a score — that is a policy change, and SPEC §12 requires your
 sign-off first.
+
+## Task 1.19 — a second model backend, and the page → queue corridor (2026-11-10)
+
+**Added**
+
+- **Strata as a backend.** `gpro ai preflight --backend strata` and `gpro ai transcribe page.jpg
+  --backend strata`; `GPRO_AI_BACKEND` sets the default. One registry (`ai/backends.py`) holds both
+  providers and returns the same `Preflight` shape, so nothing outside it branches on a vendor name
+  ([ADR-026](docs/adrs/ADR-026-a-second-backend-behind-one-registry.md)).
+- **Capability by demonstration.** Strata publishes no model catalog, so vision is settled by
+  sending the model a 1×1 red PNG built from `struct` and `zlib` and reading what it says back.
+  `/api/engine` supplies the configured context length; a 404 on `/v1/embeddings` is reported as
+  "no embeddings", not as a failure. 12 Strata probe tests plus 9 registry dispatch tests.
+- **`gpro ai transcribe`.** A page image is captured, transcribed segment by segment with its own
+  confidence, extracted into fields, and queued as pending proposals — the whole SPEC §14
+  acceptance-2 corridor, with segments and proposals committed in one transaction and no research
+  row written before the model has answered twice. Confidence prints as a number and a band word,
+  never a percentage.
+- **Dense pages are read in passes.** A response cut at the token ceiling continues at the next
+  segment number instead of re-reading the page from the top; a page that needs more than eight
+  passes is refused with the reason, never stored half-transcribed.
+- **Extraction distinguishes the page from the archive.** A value that appears only in the citation
+  line — an access date, an archive's name — is refused: the quote must come from the transcript.
+
+**Verified against a live model.** A 3.9 MB scan of a real baptism page and a 373 KB metric
+extract, run end to end against the loaded Strata vision model: 29 transcription segments with
+confidences from 30 to 95, 10 proposals queued, and 4 bare names refused at the door with the
+reason printed.
+
+## Task 1.20 — the AI tests replay recorded bytes, not invented ones (2026-11-10)
+
+**Added**
+
+- **`scripts/record_llm_fixtures.py <backend> <page-image>`.** Runs the real corridor against a real
+  server and writes every exchange — method, URL, payload, response, and the refusals too — to
+  `tests/fixtures/llm/<backend>.json`, beside the page it read. A fixture holding only successes would
+  never exercise the corridor's handling of a failure
+  ([ADR-027](docs/adrs/ADR-027-ai-tests-replay-recorded-bytes.md)).
+- **`tests/fixtures/llm/strata.json`.** Captured 2026-11-10 from the loaded Strata `q2_0` reading a
+  real 1905 metric extract of an 1812 baptism record: 32 segments, confidences 0.2 to 0.95, six calls,
+  one of them a recorded 404. `tests/integration/test_ai_recorded_fixtures.py` (7 tests) replays those
+  bytes through `preflight_for` → `transcribe_page` → `extract_record` → `proposals_from_extraction` →
+  the real queue and asserts the observed values: the segments and confidences come back identical, a
+  line the model repeated is stored once, every extracted quote is on the page, proposals arrive
+  `pending` with zero claims and zero evidence rows behind them, and embeddings stay unclaimed because
+  the recorded probe got a 404.
+- **SPEC §14 acceptance 2 runs against the loaded model on the real page**, not a synthetic colour
+  swatch, and reports the number of segments it read.
+
+**Gate at close (2026-11-10, `.scratch/g169.txt` / `.scratch/cov169.json` + `.scratch/fe169.txt` +
+`.scratch/m1accept33.txt`):** 2261 backend tests, zero failed; **every SPEC §11 tier at 100.00 branch
+coverage** (domain 246/246, normalization 302/302, evidence/policy 26/26, evidence/scoring 20/20,
+gedcom 402/402, storage 410/410, capture 30/30, packs 164/164, app/routes 2/2, ai 170/170;
+`providers/*` still `n/a` — no shipped code, no arcs to cover); overall 2474/2474 branch, 99% line;
+ruff and mypy clean across `src`, `tests` and `scripts`; frontend 143 tests in 15 files; acceptance
+**34 of 34 items verified, 0 blocked on a model, 0 failed** — the two items that were blocked at the
+M1 close are now green, one of them proven against a real vision model on a real page.
+
+## Task 1.21 — a proof argument is drafted, then checked against the chain (2026-11-10)
+
+**Added**
+
+- **`gpro ai draft <claim-id>`.** SPEC §1 story 6's proof argument, built from the same
+  deterministic chain `gpro chain` shows, printed to stdout or written to a file with `--out`.
+  The header carries the gate's own verdict sentence, the model id, the prompt hash and the
+  legs the token budget could not carry. No percentage appears ([ADR-028](docs/adrs/ADR-028-a-drafted-proof-argument-is-checked-against-the-chain.md)).
+- **`ai/narrative.py` and `app/draft_package.py`.** Drafting and guarding live in `ai/`; turning
+  a chain into a package lives in the shell. The layering test caught `narrative.py` importing
+  `evidence/chain` and the boundary was moved rather than loosened
+  ([ADR-029](docs/adrs/ADR-029-the-layer-boundary-is-an-ast-test.md)).
+- **Two refusals, both whole-draft.** `guard_draft` rejects a draft citing an identifier or a
+  year the package never supplied, and a draft asserting certainty ("proven", "conclusive",
+  "settled fact", "beyond reasonable doubt") when the gate said `possible`. A chain with no
+  extract is refused before a model is asked.
+- **Ctrl-C during drafting.** `DraftSettings(cancel=...)` is checked before the request and
+  again when the answer lands; the interrupted run prints nothing and creates no file. The
+  same handler pattern now covers `gpro ai transcribe`.
+- **The recorded fixture carries timing.** `scripts/record_llm_fixtures.py` stores the elapsed
+  seconds of every call, so SPEC §13's "one 300 dpi page, p95 < 60 s" is a number CI can assert
+  against captured bytes instead of a sentence in a table.
+
+**Verified against a live model.** Against the loaded Strata `q2_0`, on the recorded 1905 metric
+extract: two transcription passes, 26 segments, 57.4 s of model time for the page, and three
+drafting exchanges — the honest draft accepted, the prompt pushing for certainty answered by a
+model that hedged on its own, and the prompt naming a record the package never contained refused
+word for word: `DraftRefused: the draft cites EVI-00000000-0000-7000-8000-0000000000aa, 1799,
+which the evidence package does not contain (SPEC §6 rule 2)`.
+
+**Gate at close (2026-11-10, `.scratch/g180.txt` / `.scratch/cov180.json`, `.scratch/fe175.txt`, `.scratch/m1accept45.txt`):** 2330 backend tests pass, 0 failed. SPEC §11 branch tiers all 100.00: `domain/* + normalization/*` 548/548, `gedcom/` 402/402, `storage/ + capture/ + packs/` 604/604, `evidence/policy.py + evidence/scoring.py` 46/46, `app/routes` 6/6, `ai/ + providers/` 186/186 — 2542/2542 branches overall (99.45% lines). Frontend: 16 files / 158 tests, lint, `tsc --noEmit` and build clean. Acceptance: 41 of 41 items verified, 0 blocked on a model, 0 failed. `ruff check src tests scripts` and `mypy src scripts` both clean.
+
+## Task 1.22 — the model server's state is visible in the browser, not just the terminal (2026-11-10)
+
+**Added**
+
+- **`GET /api/ai/status?backend=lmstudio|strata`.** SPEC §14 acceptance 7 asked for AI affordances
+  *visibly disabled* rather than erroring; the CLI already did that and the screen had nothing to
+  show. The route returns the same `Preflight` the CLI prints, as data: backend, address,
+  availability, the reason, and the list of affordances that are off. A dead server is a 200 with a
+  reason, never a 500; an unknown backend is a 422 that names the two real ones
+  ([ADR-030](docs/adrs/ADR-030-the-model-servers-absence-is-a-report-not-an-exception.md)).
+- **The probe is cached, and the test counts requests.** SPEC §6 §1 says the preflight is cached.
+  A Strata probe is `/v1/models` + `/api/engine` + a vision probe per model; the second request to
+  the route asks the stub server nothing, and `?refresh=true` re-asks. The assertion is on the
+  request count, not on two responses that happen to look alike.
+- **The dashboard shows it.** `components/ai-status.tsx` renders server line, model lines, the
+  off list, the note and the guidance — all from `lib/ai-status.ts`, whose functions are tested
+  without a browser. A model server that is down does not take the coverage report with it.
+
+**Verified.** `tests/integration/test_ai_status_api.py` (8 tests) covers a dead server, a Strata
+gateway whose context comes from `/api/engine` and whose vision comes only from the probe pixel, an
+empty catalog, an unknown backend, the cache, the default backend, and the fact that the route
+writes no rows into `claim`, `evidence`, `proposed_evidence`, `provenance_log` or
+`transcript_segment`. The acceptance runner now drives the route too: **41 of 41 items verified, 0
+blocked, 0 failed**. Frontend: 16 files / 158 tests, `tsc --noEmit` clean, build clean.
 
 ## M0 — foundation (closed 2026-10-25)
 

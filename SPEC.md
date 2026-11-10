@@ -22,7 +22,7 @@ The user is a solo researcher (you) reconstructing **Galician → Argentine** fa
 5. I click any conclusion and get: claim → evidence → source → repository → citation → confidence calculation → contradictions → reasoning path. If any link is missing, the UI must say *not proven*.
 6. I generate a research report and a GPS-style proof argument, printable to PDF/HTML.
 7. I export GEDCOM back to MyHeritage without losing data on round-trip.
-8. With LM Studio not running, every non-AI feature still works.
+8. With the model server not running, every non-AI feature still works.
 
 ### What success looks like
 
@@ -154,9 +154,9 @@ Any failure ⇒ status is at most `HIGHLY_LIKELY`, and the UI must state which c
 
 ---
 
-## 6. AI backend contract — LM Studio
+## 6. AI backend contract — local model servers
 
-**Endpoint:** OpenAI-compatible, default `http://localhost:1234/v1`, configurable (`GPRO_LMSTUDIO_BASE_URL`). No other provider is supported in v1; the client interface stays provider-neutral so one is possible later.
+**Endpoint:** OpenAI-compatible, LM Studio default `http://localhost:1234/v1` (`GPRO_LMSTUDIO_BASE_URL`); Strata default `http://127.0.0.1:47831` (`GPRO_STRATA_BASE_URL`), selectable with `--backend` or `GPRO_AI_BACKEND`. v1 named LM Studio as the only provider and made a second one a question to ask; the user asked for Strata on 2026-11-10, which is recorded as [ADR-026](docs/adrs/ADR-026-a-second-backend-behind-one-registry.md). The client interface stays provider-neutral: no module outside `ai/backends.py` branches on a provider name.
 
 | Capability | Endpoint | Notes |
 |---|---|---|
@@ -243,7 +243,9 @@ cd web && npm run lint && npm run test -- --run && npm run build
 uv run gpro db init                        # create + migrate data/genealogy.db
 uv run gpro db backup  --out backups/      # lossless JSONL snapshot
 uv run gpro db restore --in  backups/<file>.jsonl.gz
-uv run gpro ai preflight                   # probe LM Studio, report models/capabilities
+uv run gpro ai preflight                   # probe the model server, report models/capabilities
+uv run gpro ai transcribe page.jpg         # VLM transcription -> proposals in the review queue
+uv run gpro ai draft <claim-id>            # proof argument drafted from the chain, then guarded
 uv run gpro gedcom inspect <file>          # parse report: records, unknown tags, repair plan
 uv run gpro gedcom import  <file> --dry-run
 uv run gpro gedcom export  <file>          # write the database out as 5.5.1 (--dry-run to preview)
@@ -283,12 +285,15 @@ D:/Code/Genealogy-pro/
 │   ├── capture/           # evidence.py media.py                                     [capture-manual]
 │   ├── review/            # intake.py queue.py            ← the only AI write door      [transcription-extraction]
 │   ├── packs/             # loader.py registry.py       (+ repo-root packs/)           [region-packs]
-│   ├── ai/                # lmstudio.py transcription.py extraction.py guard.py       [lmstudio-bridge, transcription-extraction]
+│   ├── ai/                # backends.py lmstudio.py strata.py transcription.py extraction.py
+│   │                      # narrative.py guard.py   ← reads domain only, never evidence/  [model-bridge, transcription-extraction]
 │   ├── providers/         # base.py registry.py cache.py ratelimit.py    (M3)         [archive-connectors]
 │   ├── identity/ fan/ migration/ graphrag/ planner/ reports/ privacy/    (M3–M5)
 │   ├── mcp_server/        # read-only tool definitions                       (M6)     [mcp-server]
-│   └── app/               # cli.py main.py routes/ deps.py errors.py exit_codes.py
+│   └── app/               # cli.py main.py routes/{ai,chain,conflicts,coverage,review,tree}
+│                          # deps.py errors.py exit_codes.py
 │                          # schemas.py + one *_view.py / *_commands.py per surface     [app-shell-ui backend]
+│                          # ai_commands.py transcribe_commands.py draft_commands.py draft_package.py
 ├── packs/es-ES/galicia/ · packs/ar/            # declarative region data
 ├── web/                   # Vite + React + TS SPA: src/{components, views, lib}
 ├── data/                  # RUNTIME — gitignored: genealogy.db, media/, exports/, backups/
@@ -347,14 +352,14 @@ TypeScript: `eslint` + `prettier`, strict `tsconfig`, functional components with
 
 ## 11. Testing strategy
 
-**Framework:** `pytest` (+ `hypothesis` for property tests) backend; `vitest` + React Testing Library frontend; Playwright for a small set of critical UI paths (M2+). **No live model and no network in CI** — AI calls replay from recorded fixtures (`tests/fixtures/llm/`), captured once against your actual models.
+**Framework:** `pytest` (+ `hypothesis` for property tests) backend; `vitest` + React Testing Library frontend; Playwright for a small set of critical UI paths (M2+). **No live model and no network in CI** — AI calls replay from recorded fixtures (`tests/fixtures/llm/`), captured once against your actual models by `scripts/record_llm_fixtures.py <backend> <page-image>`, which records refusals as well as responses (see [ADR-027](docs/adrs/ADR-027-ai-tests-replay-recorded-bytes.md)). Re-run it when a model is swapped; the fixture diff is the evidence of what changed.
 
 | Level | Covers |
 |---|---|
 | Unit | Date grammar, name variants, scoring components, policy gate, GEDCOM tokenizer, projection rules |
 | Property (hypothesis) | Date parse/format round-trip; score monotonicity (adding independent corroborating evidence never lowers a score); **GEDCOM import→export is byte-stable for unknown tags**; projection determinism under claim-order permutation |
 | Integration | Repository + provenance log invariants; migration up/down; backup/restore identity; FTS5/vector retrieval against seeded fixtures |
-| Contract | Provider interface conformance per adapter (fixture-driven); LM Studio client against a stubbed OpenAI-compatible server, including timeouts and malformed JSON |
+| Contract | Provider interface conformance per adapter (fixture-driven); the chat client against a stubbed OpenAI-compatible server, including timeouts, malformed JSON, a cut-off answer and a refusal with no vision encoder |
 | Invariant suite | Seeded corpus asserting: no claim without evidence path; no `PROVEN` failing the §5 gate; no auto-merge ever recorded; every mutation has a `ProvenanceEvent`; explainability chain retrievable for 100% of conclusions |
 | Golden-file | Reports and proof arguments rendered from fixed data produce stable Markdown (diff = review signal) |
 
@@ -381,7 +386,7 @@ Every bug fix starts with a failing test reproducing it. A test is never deleted
 **Always do**
 - Run the full quality gate (§8) before any commit; write the failing test first for every bug fix.
 - Persist provenance on every write: source, citation, provider, retrieval timestamp, confidence, model id when AI-assisted.
-- Keep `evidence/` free of imports from `ai/`, `providers/`, `app/` — enforced by an import-linter rule in CI.
+- Keep `evidence/` free of imports from `ai/`, `providers/`, `app/`, `capture/` and `review/`, and keep `ai/` free of imports from the layers that write. Enforced in CI by `tests/unit/test_layering.py`, which reads the import graph with the standard library's `ast` module rather than trusting a comment (ADR-029).
 - Preserve unknown GEDCOM tags verbatim (round-trip integrity is a correctness property, not a nicety).
 - Tombstone rather than delete; append to the provenance log.
 - Take a `gpro db backup` before every migration and test restore on one fixture DB.
@@ -416,6 +421,8 @@ Every bug fix starts with a failing test reproducing it. A test is never deleted
 
 v3's targets assumed server-side infrastructure and cloud models; these reflect a single local model slot. Exceeding a target is a defect to investigate, not a threshold to quietly edit.
 
+The VLM row is checked against recorded bytes, not a claim: `scripts/record_llm_fixtures.py` stores each page's pass count and the sum of its round-trip seconds in `tests/fixtures/llm/`, and `tests/integration/test_ai_recorded_fixtures.py` asserts that number against the target — the same way the import and graph rows are pinned by tests (SPEC §11, [ADR-027](docs/adrs/ADR-027-ai-tests-replay-recorded-bytes.md)). A recorded page that took 57.4 s in two passes is evidence the target is reachable on this machine; a corridor that later takes 90 s fails the test rather than quietly redefining the target.
+
 ---
 
 ## 14. Milestone acceptance criteria
@@ -430,7 +437,7 @@ v3's targets assumed server-side infrastructure and cloud models; these reflect 
 4. Clicking any conclusion returns the full chain of §1 story 5, and states which gate condition failed when not proven.
 5. Contradictions surface in a dedicated view with supporting sources per side.
 6. GEDCOM export re-importable by the same tool without loss; warnings list anything GEDCOM cannot carry (claims/hypotheses/QUAY provenance).
-7. **LM Studio off ⇒ all of 1, 3, 4, 5, 6 still work**, with AI affordances visibly disabled rather than erroring.
+7. **The model server off ⇒ all of 1, 3, 4, 5, 6 still work**, with AI affordances visibly disabled rather than erroring.
 
 **M2.** Research report + proof argument generated from evidence packages, printable to HTML/PDF; living-person redaction verified on every export surface; GDPR data export works; Playwright covers capture→review→tree→report.
 

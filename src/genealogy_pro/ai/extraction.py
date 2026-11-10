@@ -15,7 +15,7 @@ import unicodedata
 from dataclasses import dataclass
 from typing import Any, Final
 
-from .lmstudio import AiError, AiProtocolError, LmStudioClient, TokenBudget
+from .lmstudio import AiError, AiProtocolError, ChatClient, TokenBudget
 
 _MIN_SUBSTANTIVE_LENGTH: Final[int] = 3
 """One- and two-character values are never evidence: 'de' exists everywhere and cites nothing."""
@@ -23,9 +23,12 @@ _MIN_SUBSTANTIVE_LENGTH: Final[int] = 3
 _PROMPT: Final[str] = (
     "You extract genealogical entities from a transcript for a citation-checked pipeline.\n"
     "Rules: never invent names, places, dates or relationships — every value you output "
-    "must appear verbatim (modulo case and accents) in the source given; never complete a "
+    "must appear verbatim (modulo case and accents) in the TRANSCRIPT; never complete a "
     "name from your own knowledge of the period. Each entity carries a 'quote': the exact "
-    "stretch of source it rests on.\n"
+    "stretch of the transcript it rests on. The CITATION line says where the document is "
+    "kept; it is not what the document says, so a value that appears only there — an "
+    "access date, an archive's name — is not evidence from this page and must not be "
+    "proposed.\n"
     'Answer with JSON only: {"fields": {"persons": [{"name": ..., "quote": ...}], '
     '"places": [{"name": ..., "quote": ...}], "dates": [{"value": ..., "quote": ...}], '
     '"relationships": [{"type": "parent", "from": ..., "to": ..., "quote": ...}], '
@@ -182,7 +185,7 @@ def _simple_list(
 
 
 def extract_record(
-    client: LmStudioClient,
+    client: ChatClient,
     *,
     model: str,
     transcript: str,
@@ -190,10 +193,24 @@ def extract_record(
     budget: TokenBudget,
 ) -> ExtractedRecord:
     """Temperature-0 extraction (SPEC §6 rule 5), validator, and only then a record."""
+    # The citation is supplied so the model knows what it is looking at, and the package is
+    # checked for values, but a quote has to come from the transcript: a proposal is evidence
+    # about this page, and a sentence lifted from the archive's own description is not that.
     messages = [
-        {"role": "user", "content": f"{_PROMPT}\nSOURCE:\n{transcript}\n{package.text}"},
+        {
+            "role": "user",
+            "content": f"{_PROMPT}\nTRANSCRIPT:\n{transcript}\nCITATION: {package.text}",
+        }
     ]
     answer = client.chat(messages, model=model, budget=budget, temperature=0.0)
+    if answer.finish_reason == "length":
+        # A cut-off extraction is not a partial record: half a JSON object is not a set of
+        # fields, and the fields that happened to parse before the cut would look like the
+        # whole page (SPEC 6 rule 2, SPEC 12: no silent degradation).
+        raise AiProtocolError(
+            f"the model ran out of room at the {budget.response_reserve}-token ceiling while "
+            "extracting this page; nothing was queued — transcribe the page in smaller sections"
+        )
     try:
         parsed = json.loads(
             answer.content.strip().removeprefix("```json").removesuffix("```").strip()

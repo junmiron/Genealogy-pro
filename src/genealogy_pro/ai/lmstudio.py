@@ -1,4 +1,8 @@
-"""Talking to the one LM Studio server, and never more than one request at a time.
+"""The LM Studio probe, and the transport every local-model bridge shares.
+
+Task 1.19 added Strata (`strata.py`), so this module owns two things: the LM Studio capability
+probe, and the provider-neutral parts a second server reuses — the transport, the fixture
+recorder, the token budget and the single-slot chat client.
 
 The contract (SPEC §6, AD-4): connect to an already-running local server — never spawn a
 process, never load a model, never name one. What the server reports is what the app
@@ -333,13 +337,21 @@ def budget_from_context(
 
 @dataclass(frozen=True, slots=True)
 class ChatResult:
+    """One completion, with the reason the model stopped.
+
+    `finish_reason` is not decoration: `"length"` means the answer was cut at the token ceiling
+    (SPEC §6 rule 2), and a caller that cannot tell that apart from a normal stop will treat a
+    half-transcribed page as a whole one.
+    """
+
     content: str
     model: str
     prompt_tokens: int | None = None
     completion_tokens: int | None = None
+    finish_reason: str | None = None
 
 
-class LmStudioClient:
+class ChatClient:
     """Chat and embeddings against one loaded model, one request in flight (SPEC §6 rule 3).
 
     The model id always comes from a caller who read it off a preflight — naming a model
@@ -389,11 +401,13 @@ class LmStudioClient:
         usage: Json = raw_usage if isinstance(raw_usage, dict) else {}
         prompt_tokens = usage.get("prompt_tokens")
         completion_tokens = usage.get("completion_tokens")
+        reason = choice.get("finish_reason") if isinstance(choice, dict) else None
         return ChatResult(
             content=content,
             model=str(answer.get("model", model)),
             prompt_tokens=prompt_tokens if isinstance(prompt_tokens, int) else None,
             completion_tokens=completion_tokens if isinstance(completion_tokens, int) else None,
+            finish_reason=reason if isinstance(reason, str) else None,
         )
 
     def embed(

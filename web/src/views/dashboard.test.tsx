@@ -37,4 +37,11 @@ describe("dashboard before the coverage report exists", () => {
   it("makes no decision on the researcher's behalf", () => {
     expect(html).not.toContain("<button");
   });
+
+  it("names the model server as unprobed rather than assuming it is there", () => {
+    // SPEC §14 acceptance 7: an AI affordance that has not been demonstrated is stated as absent.
+    // A panel that rendered nothing at all would be indistinguishable from one that broke.
+    expect(html).toContain("Model server");
+    expect(html).toContain("Not asked yet");
+  });
 });

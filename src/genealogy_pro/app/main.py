@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 
 from genealogy_pro import __version__
 from genealogy_pro.app.errors import register_error_handlers
+from genealogy_pro.app.routes.ai import build_ai_router
 from genealogy_pro.app.routes.chain import build_chain_router
 from genealogy_pro.app.routes.conflicts import build_conflict_router
 from genealogy_pro.app.routes.coverage import build_coverage_router
@@ -49,6 +50,7 @@ def create_app(db_path: Path, *, web_dir: Path | None = None) -> FastAPI:
         return {"status": "ok", "version": __version__, "database": str(path)}
 
     app.include_router(build_review_router())
+    app.include_router(build_ai_router())
     app.include_router(build_chain_router())
     app.include_router(build_tree_router())
     app.include_router(build_conflict_router())

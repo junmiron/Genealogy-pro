@@ -1,10 +1,10 @@
-"""`gpro ai preflight`: ask the local server what it is, and say so plainly (Task 1.9, 1.17).
+"""`gpro ai preflight`: ask the model server what it is, and say so plainly (Tasks 1.9, 1.17, 1.19).
 
-SPEC §14 acceptance 7 is the reason this command exists as a *report*: when LM Studio is off, the
-AI affordances must be visibly off rather than crash. A command that exits non-zero when the server
-is simply not running would make "AI is optional" look like "the app is broken", so an unreachable
-server is reported with its reason and its fix, and the process still exits 0 — the probe itself
-succeeded, and the answer is "nothing is there".
+SPEC §14 acceptance 7 is the reason this command exists as a *report*: when the model server is
+off, the AI affordances must be visibly off rather than crash. A command that exits non-zero when
+the server is simply not running would make "AI is optional" look like "the app is broken", so an
+unreachable server is reported with its reason and its fix, and the process still exits 0 — the
+probe itself succeeded, and the answer is "nothing is there".
 
 Nothing here writes. The probe opens no database at all.
 """
@@ -14,7 +14,8 @@ from __future__ import annotations
 import argparse
 import sys
 
-from genealogy_pro.ai.lmstudio import ModelCapabilities, Preflight, preflight
+from genealogy_pro.ai.backends import resolve_backend
+from genealogy_pro.ai.lmstudio import ModelCapabilities, Preflight
 from genealogy_pro.app.exit_codes import EXIT_OK
 
 
@@ -35,9 +36,9 @@ def _describe(model: ModelCapabilities) -> str:
     return f"    {model.model_id} — loaded, {context}, {capability}"
 
 
-def render_preflight(result: Preflight) -> str:
+def render_preflight(result: Preflight, backend: str = "LM Studio") -> str:
     """The report a researcher reads: state, then what is there, then what to do."""
-    lines = [f"LM Studio: {result.base_url}"]
+    lines = [f"{backend}: {result.base_url}"]
     if result.available:
         loaded = result.selected_models()
         if not loaded:
@@ -58,8 +59,8 @@ def render_preflight(result: Preflight) -> str:
 
     lines.append("  not reachable — AI features are disabled, and everything else still works")
     lines.append(
-        "  what is off: page transcription, field extraction, place resolution, embedding search "
-        "— none of them is load-bearing"
+        "  what is off: page transcription, field extraction, place resolution, proof argument "
+        "drafting, embedding search — none of them is load-bearing"
     )
     if result.reason:
         lines.append(f"  why: {result.reason}")
@@ -71,8 +72,10 @@ def render_preflight(result: Preflight) -> str:
 def handle_ai_preflight(args: argparse.Namespace) -> int:
     """Probe the configured server and print what it says. Always exits 0: a probe that reports
     'no server' is a successful probe."""
-    result = preflight(args.base_url, timeout=args.timeout)
-    print(render_preflight(result))
+    backend = resolve_backend(getattr(args, "backend", None))
+    root = args.base_url if args.base_url is not None else backend.base_url()
+    result = backend.probe(root, timeout=args.timeout)
+    print(render_preflight(result, backend.name))
     if not result.available:
         # The point of acceptance 7: the absence of AI is a state, not a failure of the command.
         print("AI features: disabled (no other capability depends on them)", file=sys.stderr)

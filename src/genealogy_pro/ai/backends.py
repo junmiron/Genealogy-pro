@@ -1,0 +1,99 @@
+"""Which local model server the app is allowed to talk to (Task 1.19, SPEC §6 rule 1).
+
+SPEC §6 §1 said "LM Studio (local server, OpenAI-compatible API) ... no other provider supported
+in v1" and made adding one a question to ask, not a decision to make. The user asked for Strata on
+2026-11-10, so this module is where a second backend enters: one table of backends, each with its
+address, its environment variable and the probe that reports what it can do.
+
+The registry exists so no other module has to branch on a provider name. A command resolves a
+backend once, calls ``probe``, and gets the same ``Preflight`` shape it got before. Adding a third
+server means adding a row here and a probe next to it — nothing in the extraction, transcription or
+review corridor changes, which is exactly what SPEC §6 §1 meant by "the client interface stays
+provider-neutral".
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from typing import Final
+
+from genealogy_pro.ai import lmstudio, strata
+from genealogy_pro.ai.lmstudio import AiRequestError, Preflight, Transport
+
+#: The backend used when nobody says otherwise. LM Studio is the default because it is what the
+#: specification assumed and what every fixture in tests/fixtures/llm was recorded from.
+DEFAULT_BACKEND: Final[str] = "lmstudio"
+ENV_BACKEND: Final[str] = "GPRO_AI_BACKEND"
+
+
+@dataclass(frozen=True, slots=True)
+class Backend:
+    """One local model server: where it is, how it is configured, how it is asked about itself."""
+
+    name: str
+    env_var: str
+    default_base_url: str
+    #: `probe(root, transport=..., timeout=...) -> Preflight`. Every backend answers the same
+    # question with the same report; only the discovery differs.
+    probe: Callable[..., Preflight]
+
+    def base_url(self, environ: Mapping[str, str] | None = None) -> str:
+        """The configured address, or the default if nothing was configured."""
+        return self._env_base_url(environ if environ is not None else os.environ)
+
+    def _env_base_url(self, environ: Mapping[str, str]) -> str:
+        raw = environ.get(self.env_var)
+        if not raw:
+            return self.default_base_url
+        url = raw.strip().rstrip("/")
+        return url[: -len("/v1")] if url.endswith("/v1") else url
+
+
+BACKENDS: Final[dict[str, Backend]] = {
+    "lmstudio": Backend(
+        name="lmstudio",
+        env_var=lmstudio.ENV_BASE_URL,
+        default_base_url=lmstudio.DEFAULT_BASE_URL,
+        probe=lmstudio.preflight,
+    ),
+    "strata": Backend(
+        name="strata",
+        env_var=strata.ENV_BASE_URL,
+        default_base_url=strata.DEFAULT_BASE_URL,
+        probe=strata.preflight,
+    ),
+}
+
+
+def resolve_backend(name: str | None) -> Backend:
+    """Look up a backend by name. An unknown name is a typo, and a typo is reported as one."""
+    key = (name or DEFAULT_BACKEND).strip().lower()
+    try:
+        return BACKENDS[key]
+    except KeyError:
+        known = ", ".join(sorted(BACKENDS))
+        raise AiRequestError(f"unknown AI backend {name!r}; choose one of: {known}") from None
+
+
+def backend_from_env(environ: Mapping[str, str] | None = None) -> Backend:
+    """The backend the environment names, defaulting to LM Studio (SPEC §6 rule 1)."""
+    return resolve_backend((environ if environ is not None else os.environ).get(ENV_BACKEND))
+
+
+def preflight_for(
+    name: str | None,
+    base_url: str | None = None,
+    *,
+    transport: Transport | None = None,
+    timeout: float = 10.0,
+    environ: Mapping[str, str] | None = None,
+) -> Preflight:
+    """Probe one backend. ``base_url`` wins over the environment, which wins over the default."""
+    backend = resolve_backend(name)
+    return backend.probe(
+        base_url if base_url is not None else backend.base_url(environ),
+        transport=transport,
+        timeout=timeout,
+    )

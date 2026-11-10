@@ -1,0 +1,290 @@
+"""Talking to a Strata server (Task 1.19).
+
+SPEC §6 §1 named LM Studio as v1's only backend and required asking before a second provider was
+added; the user approved Strata on 2026-11-10. Strata serves the same OpenAI-compatible wire, so
+the client, the budget and the write guard are shared. Only capability discovery is Strata's own,
+and it is stricter for a reason:
+
+* ``/v1/models`` lists the loaded instances and says nothing about context or vision — it is a
+  routing list, not a catalog;
+* ``/api/engine`` reports the context the app configured for the loaded model;
+* the gateway refuses a picture with HTTP 409 when the instance was started without a vision
+  encoder, so vision is answered by *asking the model to look at something*, not by trusting a
+  field.
+
+That last point is the whole discipline of this module: a capability is reported when the server
+demonstrated it, and everything else is reported as unknown. SPEC §6 §1 forbids claiming a
+capability the server did not report, and a catalog field the server never wrote is not a report.
+"""
+
+from __future__ import annotations
+
+import base64
+import os
+import re
+import struct
+import zlib
+from typing import Any, Final
+
+from .lmstudio import AiError, HttpTransport, ModelCapabilities, Preflight, Transport
+
+#: Strata's API gateway binds a port when the app starts, so the default is a convention, not a
+#: promise: the real address comes from ``GPRO_STRATA_BASE_URL`` (or ``--base-url``).
+DEFAULT_BASE_URL: Final[str] = "http://127.0.0.1:47831"
+ENV_BASE_URL: Final[str] = "GPRO_STRATA_BASE_URL"
+
+
+def _solid_pixel_png(red: int, green: int, blue: int) -> bytes:
+    """A 1x1 PNG, built here rather than pasted in as base64.
+
+    A literal string is a blob nobody can check; four lines of zlib and struct are something a
+    reader can verify says exactly what the docstring claims (SPEC §6 §1: no capability is claimed
+    on a promise).
+    """
+
+    def chunk(tag: bytes, data: bytes) -> bytes:
+        return (
+            struct.pack(">I", len(data))
+            + tag
+            + data
+            + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+        )
+
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(b"\x00" + bytes((red, green, blue))))
+        + chunk(b"IEND", b"")
+    )
+
+
+#: A 1x1 red pixel, as the data URL a chat request can carry. Small enough that the probe costs a
+#: fraction of a second, real enough that a vision encoder has something to look at.
+_PROBE_PNG: Final[bytes] = _solid_pixel_png(255, 0, 0)
+_PROBE_IMAGE_URL: Final[str] = (
+    f"data:image/png;base64,{base64.b64encode(_PROBE_PNG).decode('ascii')}"
+)
+
+_VISION_PROBE_TEXT: Final[str] = "Reply with exactly one word: the colour of the image."
+_VISION_PROBE_EXPECTED: Final[str] = "red"
+
+_SERVER_GUIDANCE: Final[str] = (
+    "Start Strata and load a model (the app's Serve panel opens the local API); if its gateway "
+    "is not on the default port, set GPRO_STRATA_BASE_URL or pass --base-url. Every AI feature "
+    "is optional and the rest of the app keeps working."
+)
+
+
+def base_url_from_env(environ: dict[str, str] | None = None) -> str:
+    """The configured Strata root, with a trailing ``/v1`` removed.
+
+    Callers build their own versioned paths, and preflight also reads the native
+    ``/api/engine`` beside ``/v1`` — a root with ``/v1`` baked in would probe ``/v1/v1/models``.
+    """
+    raw = (environ if environ is not None else os.environ).get(ENV_BASE_URL, DEFAULT_BASE_URL)
+    url = raw.strip().rstrip("/")
+    if url.endswith("/v1"):
+        url = url[: -len("/v1")]
+    return url or DEFAULT_BASE_URL
+
+
+def _context_from_engine(answer: object) -> int | None:
+    """The context length the app configured for the loaded model, e.g. ``128K`` → 131072.
+
+    * ``/api/engine`` reports expert settings as ``[{id, value}, ...]``. Only ``ctx.length`` is
+        read; anything else in that payload is not a capability this bridge needs.
+    """
+    if not isinstance(answer, dict):
+        return None
+    expert = answer.get("expert")
+    if not isinstance(expert, list):
+        return None
+    for entry in expert:
+        if not isinstance(entry, dict) or entry.get("id") != "ctx.length":
+            continue
+        value = entry.get("value")
+        if isinstance(value, int) and value > 0:
+            return value
+        if isinstance(value, str):
+            match = re.fullmatch(r"(\d+(?:\.\d+)?)([KkMm])?", value.strip())
+            if match:
+                number = float(match.group(1))
+                unit = (match.group(2) or "K").upper()
+                tokens = number * (1024 if unit == "K" else 1_048_576)
+                if tokens >= 1:
+                    return int(tokens)
+    return None
+
+
+def _models_from_listing(answer: object) -> tuple[ModelCapabilities, ...] | None:
+    """Loaded instances from ``/v1/models``: ids, no claimed capabilities."""
+    if not isinstance(answer, dict) or not isinstance(answer.get("data"), list):
+        return None
+    models: list[ModelCapabilities] = []
+    for entry in answer["data"]:
+        if isinstance(entry, dict) and isinstance(entry.get("id"), str):
+            models.append(
+                ModelCapabilities(
+                    model_id=str(entry["id"]),
+                    loaded=True,
+                    context_length=None,
+                    vision=False,
+                    embeddings=False,
+                )
+            )
+    return tuple(models)
+
+
+def _answer_content(answer: object) -> str | None:
+    """The text of a chat reply, or None when the reply has no text to read."""
+    if not isinstance(answer, dict):
+        return None
+    choices = answer.get("choices")
+    if not isinstance(choices, list) or not choices:
+        return None
+    first = choices[0]
+    message = first.get("message") if isinstance(first, dict) else None
+    content = message.get("content") if isinstance(message, dict) else None
+    return content if isinstance(content, str) else None
+
+
+#: Two things make a single probe unreliable: an instance still warming up answers with no
+#: content, and a small token ceiling cuts the answer off before the word is written. Both look
+#: identical from outside — an empty reply — so the probe asks twice before calling a model blind.
+_VISION_PROBE_TOKENS: Final[int] = 256
+_VISION_PROBE_ATTEMPTS: Final[int] = 2
+
+
+def vision_probe(channel: Transport, root: str, model_id: str, *, timeout: float) -> str | None:
+    """Show the model a pixel and report what it said, or None if it could not look.
+
+    Returns the reply text when the request succeeded. A server that refuses the image raises,
+    and the caller turns that into ``vision: False`` with the refusal in the note. An answer that
+    came back empty is retried once, because "the model said nothing" is not the same evidence as
+    "the model cannot see", and claiming either without the second attempt would be a guess.
+    """
+    payload: dict[str, Any] = {
+        "model": model_id,
+        "temperature": 0.0,
+        "max_tokens": _VISION_PROBE_TOKENS,
+        "messages": [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": _VISION_PROBE_TEXT},
+                    {
+                        "type": "image_url",
+                        "image_url": {"url": _PROBE_IMAGE_URL},
+                    },
+                ],
+            }
+        ],
+    }
+    for _ in range(_VISION_PROBE_ATTEMPTS):
+        reply = _answer_content(
+            channel.request("POST", f"{root}/v1/chat/completions", payload, timeout)
+        )
+        if reply:
+            return reply
+    return None
+
+
+def probe_embeddings(channel: Transport, root: str, model_id: str, *, timeout: float) -> bool:
+    """Ask for one embedding. A 404 is a server saying it has no embeddings endpoint."""
+    try:
+        answer = channel.request(
+            "POST", f"{root}/v1/embeddings", {"model": model_id, "input": ["probe"]}, timeout
+        )
+    except AiError:
+        return False
+    return isinstance(answer, dict) and isinstance(answer.get("data"), list)
+
+
+def preflight(
+    base_url: str | None = None, *, transport: Transport | None = None, timeout: float = 10.0
+) -> Preflight:
+    """Ask a Strata gateway what it is serving. Never raises: degradation is the answer (AD-4).
+
+    Three questions, three different sources, because none of them answers the others: the model
+    list says what is loaded, the engine config says how much context it was given, and vision is
+    settled by sending a picture.
+    """
+    root = (base_url if base_url is not None else base_url_from_env()).rstrip("/")
+    channel = transport if transport is not None else HttpTransport()
+
+    try:
+        listed = _models_from_listing(channel.request("GET", f"{root}/v1/models", timeout=timeout))
+    except (AiError, OSError) as error:
+        return Preflight(
+            available=False,
+            base_url=root,
+            models=(),
+            reason=f"{root}: {error}",
+            guidance=_SERVER_GUIDANCE,
+        )
+
+    if listed is None:
+        return Preflight(
+            available=False,
+            base_url=root,
+            models=(),
+            reason=f"{root}: /v1/models answered in a shape this bridge does not understand",
+            guidance=_SERVER_GUIDANCE,
+        )
+    if not listed:
+        return Preflight(
+            available=True,
+            base_url=root,
+            models=(),
+            note="the gateway is reachable but no model is loaded; nothing is served yet",
+            guidance=_SERVER_GUIDANCE,
+        )
+
+    context: int | None = None
+    notes: list[str] = []
+    try:
+        context = _context_from_engine(
+            channel.request("GET", f"{root}/api/engine", timeout=timeout)
+        )
+    except (AiError, OSError) as error:
+        notes.append(f"context length unknown: /api/engine unreachable ({error})")
+
+    models: list[ModelCapabilities] = []
+    for model in listed:
+        try:
+            reply = vision_probe(channel, root, model.model_id, timeout=timeout)
+        except (AiError, OSError) as error:
+            models.append(
+                ModelCapabilities(
+                    model_id=model.model_id,
+                    loaded=True,
+                    context_length=context,
+                    vision=False,
+                    embeddings=False,
+                )
+            )
+            notes.append(f"{model.model_id}: vision refused ({error})")
+            continue
+        sees = _VISION_PROBE_EXPECTED in (reply or "").lower()
+        embeddings = probe_embeddings(channel, root, model.model_id, timeout=timeout)
+        models.append(
+            ModelCapabilities(
+                model_id=model.model_id,
+                loaded=True,
+                context_length=context,
+                vision=sees,
+                embeddings=embeddings,
+            )
+        )
+        if not sees:
+            notes.append(
+                f"{model.model_id}: the image request succeeded but the model did not read the "
+                f"probe pixel (answered {reply!r}) — vision not claimed"
+            )
+
+    return Preflight(
+        available=True,
+        base_url=root,
+        models=tuple(models),
+        note="; ".join(notes) if notes else None,
+    )

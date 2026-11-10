@@ -20,7 +20,8 @@ from collections.abc import Callable, Sequence
 from typing import Final
 
 from genealogy_pro import __version__
-from genealogy_pro.ai.lmstudio import DEFAULT_BASE_URL, ENV_BASE_URL, base_url_from_env
+from genealogy_pro.ai.backends import ENV_BACKEND
+from genealogy_pro.ai.lmstudio import DEFAULT_BASE_URL, ENV_BASE_URL
 from genealogy_pro.app.ai_commands import handle_ai_preflight
 from genealogy_pro.app.capture_commands import (
     handle_capture_evidence,
@@ -33,6 +34,7 @@ from genealogy_pro.app.conflict_commands import (
 )
 from genealogy_pro.app.coverage_commands import DEFAULT_GAP_LIMIT, handle_coverage
 from genealogy_pro.app.db_commands import handle_db_backup, handle_db_init, handle_db_restore
+from genealogy_pro.app.draft_commands import DEFAULT_DRAFT_TIMEOUT, handle_ai_draft
 from genealogy_pro.app.exit_codes import (
     EXIT_FAILURE,
     EXIT_NOT_IMPLEMENTED,
@@ -56,6 +58,11 @@ from genealogy_pro.app.review_commands import (
     handle_review_reject,
 )
 from genealogy_pro.app.serve_commands import DEFAULT_WEB_DIR, handle_serve
+from genealogy_pro.app.transcribe_commands import (
+    DEFAULT_MEDIA_LIBRARY,
+    DEFAULT_RECORD_TYPE,
+    handle_ai_transcribe,
+)
 from genealogy_pro.app.tree_commands import handle_person, handle_tree
 from genealogy_pro.capture.evidence import DEFAULT_EVIDENCE_TYPE, DEFAULT_TIER
 from genealogy_pro.capture.media import DEFAULT_LIBRARY
@@ -71,6 +78,9 @@ DEFAULT_DB_PATH: Final[str] = "data/genealogy.db"
 #: ``/v1`` baked in would probe ``/v1/v1/models``. lmstudio owns the canonical value.
 DEFAULT_LMSTUDIO_BASE_URL: Final[str] = DEFAULT_BASE_URL
 LMSTUDIO_BASE_URL_ENV: Final[str] = ENV_BASE_URL
+#: Which server the app talks to when nobody says otherwise. `backends` owns the name; this is the
+#: line a user reads in `--help`.
+AI_BACKEND_ENV: Final[str] = ENV_BACKEND
 
 #: A command path is the full argv prefix identifying an operation, e.g. ``("db", "init")``.
 type CommandPath = tuple[str, ...]
@@ -85,6 +95,8 @@ COMMAND_PATHS: Final[frozenset[CommandPath]] = frozenset(
         ("db", "backup"),
         ("db", "restore"),
         ("ai", "preflight"),
+        ("ai", "transcribe"),
+        ("ai", "draft"),
         ("capture", "media"),
         ("capture", "evidence"),
         ("gedcom", "inspect"),
@@ -131,6 +143,8 @@ HANDLERS: dict[CommandPath, Handler] = {
     ("pack", "set"): handle_pack_set,
     ("pack", "clear"): handle_pack_clear,
     ("ai", "preflight"): handle_ai_preflight,
+    ("ai", "transcribe"): handle_ai_transcribe,
+    ("ai", "draft"): handle_ai_draft,
     ("serve",): handle_serve,
 }
 
@@ -174,6 +188,96 @@ def command_path(args: argparse.Namespace) -> CommandPath | None:
     if isinstance(action, str):
         return (group, action)
     return (group,)
+
+
+def _add_ai_commands(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """The `ai` group: what the model server is, what it read, and what it drafted."""
+
+    ai = subparsers.add_parser(
+        "ai",
+        help="the local model server: what it is, what it can do, and what it transcribed",
+    )
+    ai_actions = ai.add_subparsers(dest="action", metavar="<action>", required=True)
+
+    ai_preflight = ai_actions.add_parser(
+        "preflight", help="check the local server, loaded model, vision and embedding support"
+    )
+    ai_preflight.add_argument(
+        "--backend",
+        default=None,
+        help="lmstudio or strata (default: $GPRO_AI_BACKEND, else lmstudio)",
+    )
+    ai_preflight.add_argument(
+        "--base-url",
+        default=None,
+        help="server root; defaults to the backend's own environment variable",
+    )
+    ai_preflight.add_argument(
+        "--timeout",
+        type=float,
+        default=10.0,
+        help="seconds each probe waits before giving up (default: %(default)s)",
+    )
+
+    ai_transcribe = ai_actions.add_parser(
+        "transcribe",
+        help="read one page image: transcription, extraction, proposals in the queue",
+    )
+    ai_transcribe.add_argument("image", help="the photograph or scan to read")
+    ai_transcribe.add_argument(
+        "--db", default=DEFAULT_DB_PATH, help="database file (default: %(default)s)"
+    )
+    ai_transcribe.add_argument(
+        "--backend", default=None, help="lmstudio or strata (default: the configured backend)"
+    )
+    ai_transcribe.add_argument("--base-url", default=None, help="server root override")
+    ai_transcribe.add_argument(
+        "--source", required=True, help="the source the page belongs to (SRC-...)"
+    )
+    ai_transcribe.add_argument(
+        "--person", required=True, help="who the proposals are about (PER-...)"
+    )
+    ai_transcribe.add_argument(
+        "--record-type",
+        default=DEFAULT_RECORD_TYPE,
+        help="what kind of record the page is (default: %(default)s)",
+    )
+    ai_transcribe.add_argument(
+        "--page", type=int, default=1, help="page number within the source (default: %(default)s)"
+    )
+    ai_transcribe.add_argument(
+        "--media-library",
+        default=DEFAULT_MEDIA_LIBRARY,
+        help="where captured pages are stored (default: %(default)s)",
+    )
+    ai_transcribe.add_argument(
+        "--timeout",
+        type=float,
+        default=300.0,
+        help="seconds the model may take, capped at 300 (default: %(default)s)",
+    )
+
+    ai_draft = ai_actions.add_parser(
+        "draft",
+        help="draft a proof argument for one conclusion from the chain the gate already built",
+    )
+    ai_draft.add_argument("claim_id", help="the conclusion to argue for (CLM-...)")
+    ai_draft.add_argument(
+        "--db", default=DEFAULT_DB_PATH, help="database file (default: %(default)s)"
+    )
+    ai_draft.add_argument(
+        "--backend", default=None, help="lmstudio or strata (default: the configured backend)"
+    )
+    ai_draft.add_argument("--base-url", default=None, help="server root override")
+    ai_draft.add_argument(
+        "--out", default=None, help="write the draft to this Markdown file instead of stdout only"
+    )
+    ai_draft.add_argument(
+        "--timeout",
+        type=float,
+        default=DEFAULT_DRAFT_TIMEOUT,
+        help="seconds the model may take (default: %(default)s)",
+    )
 
 
 def _add_capture(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -500,7 +604,7 @@ def build_parser() -> argparse.ArgumentParser:
             "examples:\n"
             f"  gpro db init                      create + migrate {DEFAULT_DB_PATH}\n"
             "  gpro db backup --out backups/     lossless JSONL snapshot\n"
-            "  gpro ai preflight                 probe LM Studio and report capabilities\n"
+            "  gpro ai preflight                 probe the model server and report capabilities\n"
             "  gpro gedcom inspect tree.ged      parse report without touching the database\n"
             "  gpro gedcom import tree.ged       write the tree, or --dry-run to preview\n"
             "  gpro serve                        open the research workspace on localhost\n"
@@ -538,24 +642,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--db", default=DEFAULT_DB_PATH, help="database file (default: %(default)s)"
     )
 
-    # --- ai --------------------------------------------------------------------
-    ai = subparsers.add_parser("ai", help="AI backend diagnostics (LM Studio)")
-    ai_actions = ai.add_subparsers(dest="action", metavar="<action>", required=True)
-
-    ai_preflight = ai_actions.add_parser(
-        "preflight", help="check the local server, loaded model, vision and embedding support"
-    )
-    ai_preflight.add_argument(
-        "--base-url",
-        default=base_url_from_env(),
-        help=f"OpenAI-compatible base URL (default: %(default)s; ${LMSTUDIO_BASE_URL_ENV})",
-    )
-    ai_preflight.add_argument(
-        "--timeout",
-        type=float,
-        default=10.0,
-        help="seconds each probe waits before giving up (default: %(default)s)",
-    )
+    _add_ai_commands(subparsers)
 
     # --- gedcom ----------------------------------------------------------------
     _add_gedcom_commands(subparsers)

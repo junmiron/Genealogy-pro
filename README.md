@@ -4,13 +4,12 @@ Local-first, evidence-driven genealogy research app. Every conclusion is derived
 sources and traceable through its full provenance chain — claim → evidence → source → provider →
 citation → confidence calculation → contradictions → reasoning path.
 
-**AI backend:** [LM Studio](https://lmstudio.ai) via its OpenAI-compatible local API (optional at
-runtime — the app is fully functional without it).
+**AI backends:** [LM Studio](https://lmstudio.ai) (default) and Strata, both through their
+OpenAI-compatible local APIs. Optional at runtime — the app is fully functional without either.
 
 ## Status
 
-**M1 complete, except the two checkpoint items that need a model or a human** — Tasks 0.1–0.10 and
-1.1–1.17 delivered
+**M1 complete** — Tasks 0.1–0.10 and 1.1–1.20 delivered
 (CLI, domain model, dates, names, places, storage engine + migrations, provenance log + guarded
 repositories, graph traversal port, FTS5 search, lossless backup/restore, GEDCOM 5.5.1 inspect and
 import with a repair report and coverage-gap preview, evidence policy + scoring + validation +
@@ -71,7 +70,9 @@ uv run gpro conflicts scan                 # compare every live conclusion and f
 uv run gpro coverage                       # who is sourced, who is not, and the next step    — implemented
 uv run gpro pack list                      # packs on disk and the one this database uses      — implemented
 uv run gpro pack set es-ES.galicia         # bind a region pack to this database               — implemented
-uv run gpro ai preflight                   # probe LM Studio; degrades visibly if off        — implemented
+uv run gpro ai preflight                   # probe the model server; degrades visibly if off  — implemented
+uv run gpro ai transcribe page.jpg         # transcribe a page and queue what it yields       — implemented
+uv run gpro ai draft <claim>                  # proof argument for one conclusion, guarded        — implemented
 uv run gpro serve                        # API on 127.0.0.1:8765 + built SPA          — implemented
 ```
 
@@ -89,8 +90,22 @@ skipped a record.
 
 Not built yet, and reported as such: the 7.0 writer and the provider adapters. Unbuilt commands exit
 `3` and name the task that will build them, so a stub can never look like working software. The AI
-surfaces are built but opt-in: `gpro ai preflight` probes LM Studio and says plainly what is
-unavailable, and capture, tree, provenance, contradictions and GEDCOM all work with no model at all.
+surfaces are built but opt-in: `gpro ai preflight` probes the model server — `--backend
+lmstudio|strata`, or `GPRO_AI_BACKEND` — and says plainly what is unavailable, and capture, tree,
+provenance, contradictions and GEDCOM all work with no model at all. `gpro ai transcribe page.jpg`
+reads a photograph or scan, records per-segment transcription against the media object, and puts
+what it extracted into the review queue as pending proposals; a capability the server did not
+demonstrate is reported as absent, never assumed.
+`gpro ai draft <claim-id>` writes the proof argument for one conclusion from the chain the
+`chain` command already shows: the package is budgeted, the legs that fell out of the window are
+named, and a draft that cites something the chain never supplied — or calls a conclusion proven
+when the gate said otherwise — is refused before it is printed. `scripts/record_llm_fixtures.py strata page.jpg --db family.db --claim CLM-...`
+captures that corridor's exchanges — transcription, extraction, and the drafting prompts and their
+refusals — against a running server into `tests/fixtures/llm/`, and CI replays those bytes with no
+model and no network (SPEC §11, ADR-027).
+`GET /api/ai/status` is the same report for the browser: the dashboard panel names the backend it
+asked, what the probe demonstrated and which affordances are off. A model server that is not
+running is a state the screen shows, not an error (SPEC §14 acceptance 7, ADR-030).
 
 **Writing a tree back out.** `gpro gedcom export out.ged` builds a 5.5.1 file from the database, not
 from a file that was read in: live people, families, sources, media, and every non-rejected
