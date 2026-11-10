@@ -723,3 +723,14 @@ def test_a_claim_role_naming_another_claim_is_refused(db: sqlite3.Connection) ->
 
     assert db.execute("SELECT count(*) FROM claim").fetchone()[0] == 0
     assert db.execute("SELECT count(*) FROM claim_role").fetchone()[0] == 0
+
+
+def test_a_provider_lookup_for_a_missing_id_returns_none(db: sqlite3.Connection) -> None:
+    """Not-found is a value, not an exception.
+
+    The importer checks "is this producer already in the database" for every header it reads. If
+    a miss raised, importing a new archive would need its own try/except for a condition that is
+    the ordinary case.
+    """
+    assert ProviderRepository(db).get(new_id(IdPrefix.PROVIDER)) is None
+    assert ProviderRepository(db).find_by_name("a producer nobody has recorded") is None

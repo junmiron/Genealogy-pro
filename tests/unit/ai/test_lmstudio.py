@@ -81,6 +81,14 @@ class _Stub(BaseHTTPRequestHandler):
                     "data": [{"id": m["id"], "object": "model"} for m in NATIVE_MODELS],
                 }
             )
+        elif self.path == "/not-json":
+            #: A gateway behind a proxy can answer 200 with an HTML error page.
+            raw = b"<html><body>the model server is restarting</body></html>"
+            self.send_response(200)
+            self.send_header("content-type", "text/html")
+            self.send_header("content-length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
         else:
             self.send_error(404)
 
@@ -497,3 +505,14 @@ def test_embeddings_refuse_an_answer_that_is_not_a_data_list() -> None:
 
     with pytest.raises(AiProtocolError, match="no data list"):
         client.embed(["a name"], model="m")
+
+
+def test_a_200_that_is_not_json_is_a_protocol_error_not_a_crash(server: str) -> None:
+    """SPEC §11's contract row names malformed JSON explicitly.
+
+    A proxy page served with status 200 is not a model answer. Returning `None` and letting the
+    caller index into it would turn a server hiccup into an AttributeError somewhere deeper,
+    which is the failure mode the contract exists to prevent.
+    """
+    with pytest.raises(AiProtocolError, match="was not JSON"):
+        HttpTransport().request("GET", f"{server}/not-json")

@@ -94,9 +94,7 @@ def test_a_command_the_parser_accepts_but_nobody_implements_exits_three(tmp_path
         assert main(["tree", person]) == EXIT_NOT_IMPLEMENTED
 
         STUBS.clear()
-        with pytest.raises(SystemExit) as exit_info:
-            main(["tree", person])
-        assert exit_info.value.code == EXIT_USAGE_ERROR
+        assert main(["tree", person]) == EXIT_USAGE_ERROR
     finally:
         HANDLERS[declared] = handler
         STUBS.clear()

@@ -277,7 +277,13 @@ def _primary_key(conn: sqlite3.Connection, table: str) -> tuple[str, ...]:
 
 
 def _json_line(columns: Sequence[str], row: sqlite3.Row) -> str:
-    """One row as canonical JSON: sorted keys, so the bytes depend on the data and nothing else."""
+    """One row as canonical JSON: sorted keys, so the bytes depend on the data and nothing else.
+
+    The column check in :func:`_archivable_columns` refuses BLOB and ANY, and every record table is
+    STRICT, so a byte string cannot reach here. The guard stays because the cost of being wrong is
+    an archive whose rows silently lose a value: `canonical_json` would raise, and a caller that
+    only knew the table name could not tell which row broke.
+    """
     values = dict(zip(columns, tuple(row), strict=True))
     try:
         return canonical_json(values)
@@ -510,12 +516,11 @@ def _member_handle(tar: tarfile.TarFile, entry: TableArchive) -> IO[bytes]:
     One guard, used by both passes over the archive. A directory or link wearing a table member's
     name yields no bytes from `extractfile`; hashing it would produce the digest of an empty file
     and report a table with zero rows, so the refusal happens here rather than in the reader that
-    would otherwise count nothing and call that a restore (SPEC §12).
+    would otherwise count nothing and call that a restore (SPEC §12). Membership itself is not
+    checked here: every caller runs after `verify_archive`'s listed-vs-present comparison, which
+    already refuses a manifest naming a member the archive does not hold.
     """
-    try:
-        handle = tar.extractfile(entry.member)
-    except KeyError as exc:
-        raise ArchiveFormatError(f"{entry.member} is not in the archive") from exc
+    handle = tar.extractfile(entry.member)
     if handle is None:
         raise ArchiveFormatError(f"{entry.member} is a directory or link, not archived rows")
     return handle

@@ -373,6 +373,42 @@ def test_a_saved_draft_is_the_same_text_the_researcher_read(
     assert f"saved to {out_file}" in out
 
 
+def test_a_draft_the_filesystem_refuses_to_write_reports_the_path(
+    proven_claim, gateway, capsys, tmp_path
+) -> None:
+    """`--out` aimed at a directory is a mistake the researcher makes; it must not read as success.
+
+    The draft was produced and printed, so the only failure left is the save. Saying "saved to"
+    while writing nothing would be the worst outcome: the researcher goes looking for a file that
+    is not there.
+    """
+    claim_id, db_path = proven_claim
+    directory = tmp_path / "drafts"
+    directory.mkdir()
+
+    code, out, err = run(
+        capsys,
+        [
+            "ai",
+            "draft",
+            claim_id,
+            "--db",
+            str(db_path),
+            "--backend",
+            "strata",
+            "--base-url",
+            gateway,
+            "--out",
+            str(directory),
+        ],
+    )
+
+    assert code == EXIT_FAILURE
+    assert "could not write" in err
+    assert str(directory) in err
+    assert "saved to" not in out
+
+
 def test_a_draft_citing_an_identifier_the_package_never_supplied_is_refused_whole(
     proven_claim, gateway, capsys, tmp_path
 ) -> None:

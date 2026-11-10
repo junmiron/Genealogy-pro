@@ -58,6 +58,7 @@ class _StrataStub(BaseHTTPRequestHandler):
 
     models: ClassVar[list[str]] = ["q2_0"]
     engine: ClassVar[dict[str, Any]] = {"expert": [{"id": "ctx.length", "value": "128K"}]}
+    engine_unreachable: ClassVar[bool] = False
     vision_reply: ClassVar[str | None] = "Red"
     embeddings: ClassVar[bool] = False
 
@@ -70,6 +71,9 @@ class _StrataStub(BaseHTTPRequestHandler):
                 }
             )
         elif self.path == "/api/engine":
+            if type(self).engine_unreachable:
+                self.send_error(404, "no engine endpoint on this gateway")
+                return
             self._json(type(self).engine)
         else:
             self.send_error(404)
@@ -246,6 +250,23 @@ def test_the_engine_context_is_read_only_when_it_says_a_number(
     payload: Any, expected: int | None
 ) -> None:
     assert _context_from_engine(payload) == expected
+
+
+def test_an_unreachable_engine_config_is_reported_as_unknown_context(
+    server: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The gateway lists a model but its engine endpoint is gone.
+
+    Context length is a number the budget is built from. Guessing it when the server did not say
+    it would let the corridor promise more than the model can hold, so the report names the gap
+    instead of filling it (SPEC 6 rule 1).
+    """
+    monkeypatch.setattr(_StrataStub, "engine_unreachable", True)
+    result = preflight(server, transport=HttpTransport())
+
+    assert result.available
+    assert result.note is not None and "context length unknown" in result.note
+    assert "/api/engine" in result.note
 
 
 def test_a_listing_entry_that_is_not_a_model_is_skipped_not_invented() -> None:

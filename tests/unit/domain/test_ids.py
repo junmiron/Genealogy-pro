@@ -16,6 +16,7 @@ from genealogy_pro.domain.ids import (
     is_valid_id,
     new_id,
     parse_id,
+    prefix_of,
     uuid7,
 )
 
@@ -85,3 +86,17 @@ def test_every_prefix_is_three_uppercase_letters_and_unique() -> None:
 
     assert len(values) == len(set(values)), "two entity kinds share a prefix"
     assert all(re.fullmatch(r"[A-Z]{3}", value) for value in values)
+
+
+def test_a_well_formed_id_is_valid_and_names_its_entity_kind() -> None:
+    """The positive half of the guard: `is_valid_id` must not be only a rejection test.
+
+    Scoring and the review queue ask "what kind of thing is this identifier" far more often than
+    they ask whether it is malformed; a `prefix_of` that raised on real ids would break both.
+    """
+    evidence = new_id(IdPrefix.EVIDENCE)
+    claim = new_id(IdPrefix.CLAIM)
+
+    assert is_valid_id(evidence)
+    assert prefix_of(claim) is IdPrefix.CLAIM
+    assert prefix_of(evidence) is IdPrefix.EVIDENCE

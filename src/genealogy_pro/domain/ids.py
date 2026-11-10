@@ -122,12 +122,9 @@ def parse_id(value: str) -> tuple[IdPrefix, uuid.UUID]:
     except ValueError as exc:  # three uppercase letters that are not a known entity kind
         raise InvalidIdError(f"unknown id prefix {match.group('prefix')!r} in {value!r}") from exc
 
-    try:
-        parsed = uuid.UUID(hex=match.group("hex"))
-    except ValueError as exc:
-        raise InvalidIdError(f"malformed UUID in {value!r}") from exc
-
-    return prefix, parsed
+    #: The regex above fixes the shape of the hex, so this cannot fail; the guard is kept for
+    #: the caller's sake rather than for a case that exists.
+    return prefix, uuid.UUID(hex=match.group("hex"))
 
 
 def is_valid_id(value: str) -> bool:

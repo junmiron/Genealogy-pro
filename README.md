@@ -131,6 +131,21 @@ missing — no repository named, no scan attached, no calculation stored — is 
 verdict rather than folded into it. A conflict never prints a severity number either: `major` means
 "this blocks proof", `minor` means "worth a look", and the cost is the gate's, spelled in words.
 
+## The gates
+
+```bash
+uv run python scripts/gate.py --slice ai          # one corridor, seconds
+uv run python scripts/gate.py --full --frontend   # everything CI runs
+uv run python scripts/m1_acceptance.py            # SPEC §14, against a real DB
+```
+
+`scripts/gate.py` runs lint, types, tests and the SPEC §11 branch tiers in one command and prints
+GREEN or RED with the failing gate named. `--full` collects branch coverage into
+`.scratch/coverage.json`; a slice does not, because iterating against 2300 tests is not a feedback
+loop. The acceptance runner distinguishes three verdicts: `PASS`/`FAIL` are real results, `SKIP`
+means an item needs a model server that is not running, and `BLOCKED` means something stopped an
+item that should have run. Skips do not fail the run; blocks and failures exit non-zero.
+
 ## Focus
 
 First research target: **Galicia → Argentina**. Geography is declarative — extending to the rest of

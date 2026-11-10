@@ -61,6 +61,7 @@ from genealogy_pro.storage.backup import (
     Manifest,
     SchemaMismatchError,
     TargetNotEmptyError,
+    _json_line,
 )
 from genealogy_pro.storage.codec import canonical_json
 from genealogy_pro.storage.engine import connect, foreign_keys_enabled, record_table_names
@@ -1306,3 +1307,21 @@ def test_a_directory_shadowing_a_table_member_is_refused_as_not_rows(tmp_path: P
 
     with pytest.raises(ArchiveFormatError, match="is a directory or link, not archived rows"):
         backup.verify_archive(archive)
+
+
+def test_a_row_value_json_cannot_hold_is_named_before_the_archive_is_written() -> None:
+    """The belt behind the column check, driven rather than left hypothetical (SPEC 11).
+
+    Every record table today refuses a declared BLOB, so this guard only fires on a value that
+    slips past that check. Reaching it in a test is the difference between a guard that works and
+    a guard that is wrong: without this, a byte string would surface later as a restored database
+    whose rows quietly lost content.
+    """
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE payload (value BLOB)")
+    conn.execute("INSERT INTO payload VALUES (x'ffd8ff')")
+    row = conn.execute("SELECT value FROM payload").fetchone()
+    conn.close()
+
+    with pytest.raises(backup.BackupError, match="JSON cannot hold"):
+        _json_line(("value",), row)

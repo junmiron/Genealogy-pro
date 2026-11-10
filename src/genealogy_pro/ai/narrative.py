@@ -138,9 +138,6 @@ class DraftPackage:
         """What the package costs, measured the same way the builder measured each leg."""
         return sum(estimate_tokens(leg.text) for leg in self.legs)
 
-    def fits(self, budget: TokenBudget) -> bool:
-        return self.estimated_tokens() <= budget.prompt_tokens
-
 
 DRAFT_PROMPT: Final[str] = (
     "You are writing a proof argument for one genealogical conclusion, for a researcher who "

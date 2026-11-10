@@ -1,0 +1,242 @@
+#!/usr/bin/env python
+"""One command that says whether the repo is green, and how long it takes.
+
+SPEC §11 names the gates; this runs them in the order a reviewer reads them: lint,
+types, tests, the branch-coverage tiers, then the acceptance runner. The full coverage
+gate takes minutes, so the default is a slice — the point of `--slice` is that iterating
+against a 2300-test suite is not a feedback loop, it is a parking lot.
+
+Coverage is measured as coverage.py's `percent_branches_covered`, never the blended
+`percent_covered` (SPEC §11 "Measured how"). A tier with no branches reports n/a rather
+than 100, because a module with no code has no arcs to cover.
+
+    uv run python scripts/gate.py --slice ai            # the AI corridor only
+    uv run python scripts/gate.py --full --frontend     # everything CI should run
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Final
+
+ROOT: Final[Path] = Path(__file__).resolve().parents[1]
+SCRATCH: Final[Path] = ROOT / ".scratch"
+
+#: SPEC §11's risk-weighted floors, verbatim.
+TIERS: Final[tuple[tuple[str, tuple[str, ...], float], ...]] = (
+    (
+        "domain/*, normalization/*",
+        ("src/genealogy_pro/domain/", "src/genealogy_pro/normalization/"),
+        95.0,
+    ),
+    (
+        "evidence/policy.py, evidence/scoring.py",
+        ("src/genealogy_pro/evidence/policy.py", "src/genealogy_pro/evidence/scoring.py"),
+        95.0,
+    ),
+    ("gedcom/ (parse, serialize, repair)", ("src/genealogy_pro/gedcom/",), 95.0),
+    (
+        "storage/, capture/, packs/",
+        ("src/genealogy_pro/storage/", "src/genealogy_pro/capture/", "src/genealogy_pro/packs/"),
+        85.0,
+    ),
+    ("app/routes", ("src/genealogy_pro/app/routes/",), 75.0),
+    ("providers/, ai/", ("src/genealogy_pro/providers/", "src/genealogy_pro/ai/"), 60.0),
+)
+
+#: Slices are named after the risk they cover, not after directories, so the flag reads
+#: as a question ("is the AI corridor green?") rather than a path. Every entry below is a
+#: file that exists; a slice that silently matches nothing is a gate that reports GREEN
+#: while testing zero code.
+SLICES: Final[dict[str, list[str]]] = {
+    "ai": [
+        "tests/unit/ai",
+        "tests/integration/test_ai_transcribe_cli.py",
+        "tests/integration/test_ai_draft_cli.py",
+        "tests/integration/test_ai_recorded_fixtures.py",
+        "tests/integration/test_ai_status_api.py",
+        "tests/integration/test_ai_off_surfaces.py",
+        "tests/integration/test_transcript_repository.py",
+    ],
+    "core": ["tests/unit/domain", "tests/unit/normalization", "tests/unit/evidence"],
+    "gedcom": ["tests/unit/gedcom"],
+    "storage": [
+        "tests/unit/storage",
+        "tests/integration/test_backup_restore.py",
+        "tests/integration/test_storage_engine.py",
+        "tests/integration/test_import.py",
+    ],
+    "cli": [
+        "tests/unit/test_cli.py",
+        "tests/integration/test_chain_cli.py",
+        "tests/integration/test_conflicts_cli.py",
+        "tests/integration/test_coverage_cli.py",
+        "tests/integration/test_review_cli.py",
+        "tests/integration/test_tree_cli.py",
+    ],
+    "api": [
+        "tests/integration/test_chain_api.py",
+        "tests/integration/test_review_api.py",
+        "tests/integration/test_tree_api.py",
+        "tests/integration/test_conflicts_api.py",
+        "tests/integration/test_coverage_api.py",
+        "tests/integration/test_api_concurrency.py",
+    ],
+    "packs": ["tests/unit/packs", "tests/integration/test_pack_wiring.py"],
+    "layering": ["tests/unit/test_layering.py"],
+}
+#: as a question ("is the AI corridor green?") rather than a path.
+
+
+def run(args: list[str], *, cwd: Path = ROOT) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(args, cwd=cwd, capture_output=True, text=True, timeout=1800, check=False)
+
+
+def report(label: str, result: subprocess.CompletedProcess[str]) -> bool:
+    ok = result.returncode == 0
+    tail = (result.stdout if ok else result.stderr or result.stdout).strip().splitlines()
+    print(f"{'OK  ' if ok else 'FAIL'}  {label}")
+    for line in tail[-4:]:
+        print(f"      {line}")
+    return ok
+
+
+def coverage_tiers(coverage_json: Path) -> tuple[list[str], bool]:
+    """Print each SPEC §11 tier against its floor, using the branch metric only."""
+    data = json.loads(coverage_json.read_text(encoding="utf-8"))
+    files = {path.replace("\\", "/"): item for path, item in data["files"].items()}
+    lines: list[str] = []
+    all_pass = True
+    for name, prefixes, floor in TIERS:
+        covered = total = 0
+        for path, item in files.items():
+            if any(path.startswith(prefix) for prefix in prefixes):
+                covered += len(item["executed_branches"])
+                total += len(item["executed_branches"]) + len(item["missing_branches"])
+        if total == 0:
+            lines.append(f"  {name:<44} n/a (no branches)   floor {floor:.0f}%")
+            continue
+        percent = 100.0 * covered / total
+        ok = percent >= floor
+        all_pass = all_pass and ok
+        lines.append(
+            f"  {name:<44} {covered}/{total}  {percent:.2f}%  floor {floor:.0f}%  "
+            f"{'OK' if ok else 'FAIL'}"
+        )
+    total_branches = data["totals"]["covered_branches"]
+    all_branches = data["totals"]["num_branches"]
+    lines.append(
+        f"  overall: {total_branches}/{all_branches} branches "
+        f"({data['totals']['percent_branches_covered']:.2f}%), "
+        f"{data['totals']['percent_covered']:.2f}% lines"
+    )
+    return lines, all_pass
+
+
+def static_checks() -> list[str]:
+    """Lint and types. Cheap, and the first thing a reviewer looks at."""
+    failures: list[str] = []
+    for label, cmd in (
+        ("ruff format", ["uv", "run", "ruff", "format", "--check", "src", "tests", "scripts"]),
+        ("ruff check", ["uv", "run", "ruff", "check", "src", "tests", "scripts"]),
+        ("mypy", ["uv", "run", "mypy", "src", "scripts"]),
+    ):
+        if not report(label, run(cmd)):
+            failures.append(label)
+    return failures
+
+
+def backend_checks(slice_name: str | None, full: bool) -> list[str]:
+    """Tests, and the SPEC §11 tier floors when coverage was collected."""
+    if full:
+        result = run(
+            [
+                "uv",
+                "run",
+                "pytest",
+                "-q",
+                "--cov=src/genealogy_pro",
+                "--cov-branch",
+                f"--cov-report=json:{SCRATCH / 'coverage.json'}",
+            ]
+        )
+        failures = (
+            [] if report("backend suite (full, branch coverage)", result) else ["backend suite"]
+        )
+        tiers_path = SCRATCH / "coverage.json"
+        if tiers_path.exists():
+            lines, tiers_ok = coverage_tiers(tiers_path)
+            print("\nSPEC §11 branch tiers:")
+            for line in lines:
+                print(line)
+            if not tiers_ok:
+                failures.append("coverage tiers")
+        return failures
+
+    result = run(["uv", "run", "pytest", "-q", *SLICES[slice_name or "core"]])
+    return [] if report(f"backend suite ({slice_name})", result) else ["backend suite"]
+
+
+def frontend_checks() -> list[str]:
+    """Lint, tests and build of the SPA. A build that fails is a gate failure, not a warning."""
+    failures: list[str] = []
+    for label, cmd in (
+        ("frontend lint", ["npm", "run", "lint"]),
+        ("frontend tests", ["npm", "run", "test", "--", "--run"]),
+        ("frontend build", ["npm", "run", "build"]),
+    ):
+        if not report(label, run(cmd, cwd=ROOT / "web")):
+            failures.append(label)
+    return failures
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Run the repo's quality gates.")
+    parser.add_argument(
+        "--slice", choices=sorted(SLICES), help="Run only the named test slice (fast inner loop)."
+    )
+    parser.add_argument(
+        "--full", action="store_true", help="Run the whole suite with branch coverage."
+    )
+    parser.add_argument("--frontend", action="store_true", help="Run the web lint/test/build gate.")
+    parser.add_argument("--acceptance", action="store_true", help="Run SPEC §14 acceptance checks.")
+    parser.add_argument(
+        "--skip-static",
+        action="store_true",
+        help="Skip ruff and mypy (tests only). Useful mid-edit.",
+    )
+    args = parser.parse_args()
+
+    if not args.slice and not args.full:
+        parser.error("choose --slice NAME or --full")
+
+    if not shutil.which("uv"):
+        print("uv is not on PATH; the gates are written around it.", file=sys.stderr)
+        return 2
+
+    SCRATCH.mkdir(exist_ok=True)
+    started = time.time()
+    failures: list[str] = []
+    if not args.skip_static:
+        failures += static_checks()
+    failures += backend_checks(args.slice, args.full)
+    if args.frontend:
+        failures += frontend_checks()
+    if args.acceptance and not report(
+        "SPEC §14 acceptance", run(["uv", "run", "python", "scripts/m1_acceptance.py"])
+    ):
+        failures.append("acceptance")
+
+    verdict = "GREEN" if not failures else "RED: " + ", ".join(failures)
+    print(f"\n{time.time() - started:.1f}s — {verdict}")
+    return 0 if not failures else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

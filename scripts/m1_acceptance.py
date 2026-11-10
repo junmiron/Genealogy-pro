@@ -45,7 +45,7 @@ UPDATED = ROOT / ".scratch/m1accept_updated.ged"
 
 LIVE = "tombstoned_at IS NULL"
 
-RESULTS: list[tuple[str, bool, str, bool]] = []  # (item, ok, detail, blocked)
+RESULTS: list[tuple[str, bool, str, str]] = []  # (item, ok, detail, why-it-did-not-run)
 
 
 def run(args: list[str]) -> str:
@@ -87,12 +87,17 @@ def status_of(sql: str, params: tuple[Any, ...] = ()) -> str:
     return str(query(sql, params)[0][0])
 
 
-def check(item: str, condition: bool, detail: str, *, blocked: bool = False) -> None:
-    """Record one verdict. `blocked` means the item cannot be exercised without a model:
+def check(
+    item: str, condition: bool, detail: str, *, skip: bool = False, blocked: bool = False
+) -> None:
+    """Record one verdict, and say honestly why an item was not exercised.
 
-    it is reported plainly rather than asserted, and it does not fail the gate."""
-
-    RESULTS.append((item, bool(condition), detail, blocked))
+    `skip` means the item needs a live model server that is not running here; it is reported
+    as SKIP rather than asserted, and it does not fail the gate. `blocked` means something
+    else stopped the item from running (SPEC 14). A PASS/FAIL item is a real verdict.
+    """
+    kind = "skip" if skip else "blocked" if blocked else ""
+    RESULTS.append((item, bool(condition), detail, kind))
 
 
 def tags(path: Path) -> list[str]:
@@ -783,28 +788,28 @@ if "vision (transcription)" in real:
         "2  the same corridor runs against the loaded vision model on a real page",
         ok and "%" not in outcome,
         detail,
-        blocked=not ok,
     )
 else:
     check(
         "2  the same corridor runs against the loaded vision model",
         False,
-        "no vision-capable model answered the probe; the stub corridor still proves the rules",
-        blocked=True,
+        "SKIP: no model server answered the probe; the stub corridor still proves the rules",
+        skip=True,
     )
 
-blocked = [row for row in RESULTS if row[3]]
-
+skipped = [row for row in RESULTS if row[3] == "skip"]
+blocked = [row for row in RESULTS if row[3] == "blocked"]
 failed = [row for row in RESULTS if not row[1] and not row[3]]
 
-for item, ok, detail, is_blocked in RESULTS:
-    verdict = "BLOCKED" if is_blocked else "PASS" if ok else "FAIL"
+for item, ok, detail, kind in RESULTS:
+    verdict = {"skip": "SKIP", "blocked": "BLOCKED"}.get(kind, "PASS" if ok else "FAIL")
 
     print(f"{verdict}  {item}\n      {detail}")
 
 print(
-    f"\n{len(RESULTS) - len(failed) - len(blocked)} of {len(RESULTS)} acceptance items verified, "
-    f"{len(blocked)} blocked on a model, {len(failed)} failed"
+    f"\n{len(RESULTS) - len(failed) - len(blocked) - len(skipped)} of {len(RESULTS)} acceptance "
+    f"items verified, {len(skipped)} skipped (no model server), {len(blocked)} blocked, "
+    f"{len(failed)} failed"
 )
 
-sys.exit(1 if failed else 0)
+sys.exit(1 if failed or blocked else 0)

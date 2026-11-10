@@ -12,6 +12,7 @@ import pytest
 from genealogy_pro.domain import enums as domain_enums
 from genealogy_pro.domain.entities import (
     Claim,
+    ContradictionResolution,
     Evidence,
     Hypothesis,
     MediaLink,
@@ -30,6 +31,7 @@ from genealogy_pro.domain.enums import (
     EvidenceType,
     ProposalStatus,
     ProviderKind,
+    ResolutionOutcome,
     ScoreComponent,
     SourceTier,
     TriState,
@@ -497,3 +499,21 @@ def test_display_name_falls_back_when_a_name_is_partial() -> None:
     assert only_surname.display_name == "Núñez"
     assert only_given.display_name == "Aurora"
     assert full.display_name == "Aurora Núñez"
+
+
+def test_a_resolution_written_as_a_plain_string_is_coerced_or_refused() -> None:
+    """Storage hands back a TEXT column; the object still has to be the enum.
+
+    A resolution whose outcome is a word nobody recognises would score with a number the policy
+    never defined, so construction names the vocabulary rather than accepting the stray string.
+    """
+    reconciled = ContradictionResolution(outcome="reconciled")
+    assert reconciled.outcome is ResolutionOutcome.RECONCILED
+
+    try:
+        ContradictionResolution(outcome="split_the_difference")
+    except ValueError as exc:
+        assert "is not a ResolutionOutcome" in str(exc)
+        assert "reconciled" in str(exc)
+    else:
+        raise AssertionError("an unknown outcome should never be accepted")

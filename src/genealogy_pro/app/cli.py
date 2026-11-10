@@ -705,9 +705,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         return EXIT_NOT_IMPLEMENTED
 
-    # parser.error() prints usage and raises SystemExit(EXIT_USAGE_ERROR)
-    parser.error(f"no handler registered for `{' '.join(path)}`")
-    raise AssertionError("unreachable: parser.error always exits")
+    #: A command the parser declares that the handler table does not answer: a bookkeeping bug,
+    #: reported as a usage error rather than a traceback (SPEC 11). Both dispatcher guards return a
+    #: code instead of raising, so `sys.exit(main())` is the only exit in the process.
+    print(f"gpro: no handler registered for `{' '.join(path)}`", file=sys.stderr)
+    return EXIT_USAGE_ERROR
 
 
 if __name__ == "__main__":  # pragma: no cover - exercised via the `gpro` console script

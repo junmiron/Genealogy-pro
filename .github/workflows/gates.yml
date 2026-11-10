@@ -1,0 +1,43 @@
+name: gates
+
+# SPEC §11's four gates, run in the order a reviewer reads them. Nothing here needs a
+# model server: the AI corridors replay recorded bytes from tests/fixtures/llm, so the
+# contract is exercised on a machine with no GPU (ADR-027). The SPEC §14 acceptance runner
+# is deliberately not in this file — it drives a real browser and a real model, which is a
+# local ritual, not a CI step.
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: uv sync --group dev
+      - run: uv run python scripts/gate.py --full
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-path: web
+      - run: npm ci
+        working-directory: web
+      - run: npm run lint
+        working-directory: web
+      - run: npm run test -- --run
+        working-directory: web
+      - run: npm run build
+        working-directory: web

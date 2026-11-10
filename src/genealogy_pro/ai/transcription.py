@@ -116,10 +116,6 @@ class TranscriptionAnswer:
     raw: str
     truncated: bool = False
 
-    @property
-    def lowest_confidence(self) -> float:
-        return min(segment.confidence for segment in self.segments)
-
 
 def review_band(confidence: float) -> str:
     """SPEC §5 transcription-review bands, verbatim — the table is the policy, not a mood."""

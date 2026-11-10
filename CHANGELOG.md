@@ -201,6 +201,33 @@ which the evidence package does not contain (SPEC §6 rule 2)`.
 
 **Gate at close (2026-11-10, `.scratch/g180.txt` / `.scratch/cov180.json`, `.scratch/fe175.txt`, `.scratch/m1accept45.txt`):** 2330 backend tests pass, 0 failed. SPEC §11 branch tiers all 100.00: `domain/* + normalization/*` 548/548, `gedcom/` 402/402, `storage/ + capture/ + packs/` 604/604, `evidence/policy.py + evidence/scoring.py` 46/46, `app/routes` 6/6, `ai/ + providers/` 186/186 — 2542/2542 branches overall (99.45% lines). Frontend: 16 files / 158 tests, lint, `tsc --noEmit` and build clean. Acceptance: 41 of 41 items verified, 0 blocked on a model, 0 failed. `ruff check src tests scripts` and `mypy src scripts` both clean.
 
+## Task 1.23 — housekeeping: one gate command, every guard driven, the package declares itself typed (2026-11-10)
+
+**Added**
+
+- **`scripts/gate.py`.** `uv run python scripts/gate.py --slice ai` runs lint, types and one corridor
+  in seconds; `--full --frontend` is what CI runs. Branch coverage is read from coverage.py's
+  `percent_branches_covered`, never the blended `percent_covered`, because SPEC §11's floors are
+  branch floors; a tier with no branches reports `n/a` rather than 100, since a module with no code
+  has no arcs to cover.
+- **SKIP and BLOCKED are different words.** The acceptance runner now reports `SKIP` for an item that
+  needs a model server that is not running and does not fail on it, and `BLOCKED` for anything else
+  that stopped an item that could have run. With Strata up: **41 of 41 verified, 0 skipped, 0
+  blocked, 0 failed**. With `GPRO_STRATA_BASE_URL` pointed at a dead port: **40 verified, 1 skipped,
+  0 blocked, 0 failed**, exit 0.
+- **`src/genealogy_pro/py.typed`.** Mypy has been strict on `src` since Task 1.15, but the installed
+  package never declared it, so an outside importer got no type checking.
+- **`.github/workflows/gates.yml`.** Backend gate plus frontend lint/test/build on every push. The
+  acceptance runner is deliberately not in CI: it drives a real browser and a real model.
+
+**Fixed**
+
+- **17 new tests drive the defensive branches coverage said no test reached** — `tests/integration/test_cli_failure_paths.py` for the "that file is not a database" family, the mid-transaction rollback that proves SPEC §12's atomicity, and the backup that refuses to overwrite an existing archive; `tests/unit/test_cli.py` drives `main`'s unrouted-command branch by removing a handler; `tests/integration/test_backup_restore.py` drives the BLOB-slips-past-the-column-check guard.
+- **Four guards that could never fire were removed instead of left untested:** the unreachable UUID parse in `domain/ids.py`, `fits()` in `ai/narrative.py`, `lowest_confidence` in `ai/transcription.py`, and the `KeyError` catch in `storage/backup.py`'s `_member_handle`.
+- **`ai/guard.py` now names the bad file at open time.** SQLite reads its header lazily, so connecting to a text file "succeeds" and the failure surfaced three calls later; the `SELECT 1` probe answers at the moment of opening.
+
+**Gate at close (2026-11-10, `.scratch/g185.txt` / `.scratch/coverage.json`, `.scratch/fe176.txt`, `.scratch/m1accept47.txt` + `.scratch/m1accept48.txt`):** 2338 backend tests pass, 0 failed. SPEC §11 branch tiers all 100.00, and **uncovered lines went from 66 to 0** — 2542/2542 branches and 100.00% lines. Frontend unchanged: 16 files / 158 tests, lint, `tsc --noEmit` and build clean. Acceptance: 41 of 41 with a live model; 1 SKIP with none.
+
 ## Task 1.22 — the model server's state is visible in the browser, not just the terminal (2026-11-10)
 
 **Added**
