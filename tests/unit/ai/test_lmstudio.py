@@ -34,7 +34,7 @@ from genealogy_pro.ai.lmstudio import (
     preflight,
 )
 
-AI_ROOT = Path(__file__).resolve().parents[2] / "src" / "genealogy_pro" / "ai"
+AI_ROOT = Path(__file__).resolve().parents[3] / "src" / "genealogy_pro" / "ai"
 
 NATIVE_MODELS: list[dict[str, Any]] = [
     {
@@ -354,3 +354,148 @@ def test_the_ai_package_imports_nothing_that_could_write() -> None:
                     )
                 if source.name != "guard.py":
                     assert parts[0] != "sqlite3", f"{source.name} touches sqlite3 directly"
+
+
+# ------------------------------------------------------------------ malformed answers
+#
+# SPEC §11 names these as the mandatory contract tests for the bridge: a server that answers
+# 200 with a body that is not the shape it promised must be refused, not quietly accepted. Each
+# case below is a real shape a real server can return — a truncated stream, a model that answers
+# with `null`, an embeddings endpoint that returns fewer vectors than were asked for.
+
+
+class _Canned:
+    """A transport that returns one fixed body, so a test can hand the client a specific answer."""
+
+    def __init__(self, answer: Any) -> None:
+        self.answer = answer
+        self.calls: list[tuple[str, str, Any]] = []
+
+    def request(self, method: str, url: str, payload: Any = None, timeout: float = 30.0) -> Any:
+        self.calls.append((method, url, payload))
+        return self.answer
+
+
+def test_chat_refuses_an_empty_message_list_before_touching_the_server() -> None:
+    transport = _Canned({"choices": [{"message": {"content": "should never be read"}}]})
+    client = LmStudioClient(transport)
+
+    with pytest.raises(AiRequestError, match="at least one message"):
+        client.chat([], model="m", budget=budget_from_context(8192))
+
+    assert transport.calls == []
+
+
+def test_chat_refuses_an_answer_with_no_choices(server: str) -> None:
+    """A 200 whose body has no `choices` is not an answer; treating it as one would turn a server
+    hiccup into an empty transcription the researcher believes."""
+    client = LmStudioClient(_Canned({"id": "cmpl-2", "model": "m"}))
+
+    with pytest.raises(AiProtocolError, match="no choices"):
+        client.chat(
+            [{"role": "user", "content": "transcribe"}], model="m", budget=budget_from_context(8192)
+        )
+
+
+def test_chat_refuses_a_choice_whose_content_is_not_text() -> None:
+    client = LmStudioClient(
+        _Canned({"choices": [{"message": {"role": "assistant", "content": None}}]})
+    )
+
+    with pytest.raises(AiProtocolError, match="no message content"):
+        client.chat(
+            [{"role": "user", "content": "transcribe"}], model="m", budget=budget_from_context(8192)
+        )
+
+
+def test_embedding_a_empty_list_of_texts_is_a_no_op() -> None:
+    """No text means no vectors, and there is nothing for the server to be asked about."""
+    transport = _Canned({"data": []})
+
+    assert LmStudioClient(transport).embed([], model="m") == ()
+    assert transport.calls == []
+
+
+def test_embeddings_refuse_an_entry_that_is_not_a_vector() -> None:
+    client = LmStudioClient(_Canned({"data": [{"index": 0, "embedding": "0.5,0.25"}]}))
+
+    with pytest.raises(AiProtocolError, match="not a list of numbers"):
+        client.embed(["one name"], model="m")
+
+
+def test_embeddings_refuse_a_short_answer() -> None:
+    """Silently returning fewer vectors than were asked for would make a similarity search compare
+    a name against nothing and report a score anyway."""
+    client = LmStudioClient(_Canned({"data": [{"index": 0, "embedding": [0.1, 0.2]}]}))
+
+    with pytest.raises(AiProtocolError, match="asked for 2 embeddings, got 1"):
+        client.embed(["a", "b"], model="m")
+
+
+class _CatalogTransport:
+    """Answers the model catalog with a body that includes an entry no model can be."""
+
+    def __init__(self, entries: list[Any]) -> None:
+        self.entries = entries
+
+    def request(self, method: str, url: str, payload: Any = None, timeout: float = 30.0) -> Any:
+        if url.endswith("/api/v0/models") or url.endswith("/v1/models"):
+            return {"data": self.entries}
+        raise AssertionError(f"unexpected call to {url}")
+
+
+def test_a_catalog_entry_with_no_name_is_not_reported_as_a_model() -> None:
+    """A server that lists a row without an id has not named anything. Reporting it as a model
+    would let `gpro ai preflight` tell the researcher to enable something that does not exist."""
+    result = preflight(
+        "http://127.0.0.1:1234/v1",
+        transport=_CatalogTransport([{"id": "real-model", "state": "loaded"}, {"state": "loaded"}]),
+    )
+
+    assert result.available
+    assert [model.model_id for model in result.selected_models()] == ["real-model"]
+
+
+def test_a_second_recording_adds_to_the_manifest_it_already_wrote(tmp_path: Path) -> None:
+    """A recording is a library, not a one-off dump: the second answer has to be added to the
+    index the first created, or `gpro ai replay` would only ever find the last request."""
+    directory = tmp_path / "fixtures"
+    transport = RecordingTransport(_Canned({"data": [{"id": "m", "state": "loaded"}]}), directory)
+
+    transport.request("GET", "http://127.0.0.1:1234/api/v0/models")
+    transport.request("POST", "http://127.0.0.1:1234/v1/chat/completions", {"model": "m"})
+
+    manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
+    assert len(manifest["entries"]) == 2
+
+
+def test_a_catalog_row_that_is_not_an_object_is_not_a_model() -> None:
+    """The native endpoint answers with a bare list. A row that is not an object names nothing,
+    and counting it as a model would make `gpro ai preflight` recommend something that is not
+    there."""
+    result = preflight("http://127.0.0.1:1234/v1", transport=_Canned(["not a model", None]))
+
+    assert not result.available
+
+
+def test_a_server_with_only_embedding_models_has_no_chat_model_to_offer() -> None:
+    """Vision and embeddings are not the same thing as a chat model. Preflight must not pick an
+    embedding model as the thing that transcribes a page (SPEC §6 rule 5 says nothing runs at all
+    when the capability is absent)."""
+    result = preflight(
+        "http://127.0.0.1:1234/v1",
+        transport=_Canned([{"id": "embed-only", "type": "embeddings", "state": "loaded"}]),
+    )
+
+    assert result.available
+    assert result.chat_model is None
+    assert result.embeddings_model is not None
+
+
+def test_embeddings_refuse_an_answer_that_is_not_a_data_list() -> None:
+    """A server that answers `{"error": ...}` with status 200 has not produced vectors; treating
+    that as an empty result would make a similarity search silently score nothing."""
+    client = LmStudioClient(_Canned({"message": "no data here"}))
+
+    with pytest.raises(AiProtocolError, match="no data list"):
+        client.embed(["a name"], model="m")

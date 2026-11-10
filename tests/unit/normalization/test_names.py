@@ -496,3 +496,105 @@ def test_scores_repeat_exactly_across_repeated_runs() -> None:
         first = compare_names(case["left"], case["right"], rules=GALICIA_RULES).score
         second = compare_names(case["left"], case["right"], rules=GALICIA_RULES).score
         assert first == second
+
+
+# ------------------------------------------------------------------ what a parser refuses to guess
+#
+# A name with no words in it, a rule that shadows another rule, a token matched twice: each of
+# these is a place where an eager parser would invent structure the record never stated.
+
+
+def test_a_name_with_no_words_parses_to_a_name_with_no_parts() -> None:
+    """A lone delimiter is not a name. It still has to parse, because the importer cannot drop a
+    record for a stray character, but it must claim nothing."""
+    parsed = parse_name("/")
+
+    assert parsed.raw == "/"
+    assert parsed.given == ()
+    assert parsed.surnames == ()
+    assert parsed.form is NameForm.FREE_ORDER
+
+
+def test_a_comma_with_nothing_after_it_is_not_read_as_an_inverted_name() -> None:
+    """`Núñez,` states a surname and nothing else; inventing a given name would be a fabrication,
+    so the parser falls back to the free-order reading and keeps every token it can see."""
+    parsed = parse_name("Núñez,")
+
+    assert parsed.form is NameForm.FREE_ORDER
+    # The token is kept as written: folding happens when names are compared, not when they are
+    # stored, so nothing in the record is quietly rewritten by the parser.
+    assert parsed.given == ("Núñez,",)
+    assert parsed.surnames == ()
+
+
+def test_a_variant_rule_cannot_shadow_one_already_registered() -> None:
+    """Two rules claiming one id would make a score depend on pack load order, which SPEC §1
+    forbids: the same corpus must produce the same number every time."""
+    first = VariantRule(
+        id="test.x",
+        apply=lambda text: text.replace("xesta", "esta"),
+        description="fixture rule",
+    )
+    shadow = VariantRule(
+        id="test.x",
+        apply=lambda text: "whatever",
+        description="a second rule claiming the same id",
+    )
+    register_variant_rule(first)
+    try:
+        with pytest.raises(ValueError, match="already registered"):
+            register_variant_rule(shadow)
+
+        # The refusal kept the first rule: one id means one meaning, so the score does not depend
+        # on which pack was loaded last.
+        assert compare_names("Xesta", "Esta", rules=("test.x",)).score == 1.0
+    finally:
+        unregister_variant_rule("test.x")
+
+
+def test_a_repeated_token_is_matched_once_not_twice() -> None:
+    """`Xesta Xesta /Xesta/` has one given slot on the other side. Pairing the duplicate a second
+    time would push a score above 1.0 and make a name look stronger than the record says."""
+    repeated_given = compare_names("Xesta Xesta/Xesta", "Xesta/Xesta")
+    repeated_surname = compare_names("Xesta/Xesta Xesta", "Xesta/Xesta")
+
+    assert repeated_given.given_score == 1.0
+    assert repeated_surname.surname_score == 1.0
+    assert repeated_given.score <= 1.0
+    assert repeated_surname.score <= 1.0
+
+
+def test_a_trailing_comma_does_not_invent_a_second_name_part() -> None:
+    """`Núñez,` is one token with a stray comma, not the inverted `Surname, Given` form. Reading it
+    as inverted would give a person an empty given name and silently drop the surname."""
+    parsed = parse_name("Núñez,")
+
+    assert parsed.form is NameForm.FREE_ORDER
+    assert parsed.given == ("Núñez,",)
+    assert parsed.surnames == ()
+
+
+def test_registering_the_same_rule_twice_is_refused() -> None:
+    """Two rules claiming one id would make a score depend on which pack loaded first (SPEC §1)."""
+    register_variant_rule(VariantRule(id="test.repeat", apply=str.replace, description="test only"))
+
+    with pytest.raises(ValueError, match="already registered"):
+        register_variant_rule(
+            VariantRule(id="test.repeat", apply=str.lower, description="a second claim on one id")
+        )
+
+    unregister_variant_rule("test.repeat")
+
+
+def test_a_repeated_token_matches_once_not_twice() -> None:
+    """`Juan Juan` against `Juan` is one match, not two: greedy assignment stops a single name on
+    the other side from being counted for both tokens, which would inflate the score past 1.0."""
+    left = PersonalName(
+        raw="Juan Juan", given=("Juan", "Juan"), surnames=(), form=NameForm.FREE_ORDER
+    )
+    right = PersonalName(
+        raw="Juan Pedro", given=("Juan", "Pedro"), surnames=(), form=NameForm.FREE_ORDER
+    )
+    score = compare_names(left, right).score
+
+    assert score == 0.5  # one match of 1.0 over two components, not two matches

@@ -31,7 +31,8 @@ from genealogy_pro.evidence.timeline import (
     build_timeline,
 )
 from genealogy_pro.evidence.tree_view import TreeView
-from genealogy_pro.normalization.dates import DEFAULT_MONTH_VOCABULARY, MonthVocabulary
+from genealogy_pro.normalization.dates import MonthVocabulary
+from genealogy_pro.storage.pack_binding import month_vocabulary
 from genealogy_pro.storage.repositories import (
     ClaimRepository,
     PersonRepository,
@@ -103,11 +104,16 @@ def load_person_page(
     conn: sqlite3.Connection,
     person_id: str,
     read: TreeRead = DEFAULT_TREE_READ,
-    vocabulary: MonthVocabulary = DEFAULT_MONTH_VOCABULARY,
+    vocabulary: MonthVocabulary | None = None,
     *,
     include_resolved: bool = True,
 ) -> PersonPage:
-    """Read one person's page. Raises :class:`RecordNotFoundError` if the person is gone."""
+    """Read one person's page. Raises :class:`RecordNotFoundError` if the person is gone.
+
+    The month vocabulary defaults to the one this database's region pack supplies (SPEC §7), so
+    the terminal and the browser read a Galician date the same way.
+    """
+    vocabulary = month_vocabulary(conn) if vocabulary is None else vocabulary
     person = PersonRepository(conn).get(person_id)
     if person is None:
         raise RecordNotFoundError(f"no live person {person_id}; there is no page to show")

@@ -223,3 +223,28 @@ def test_cancel_observed_after_the_answer_discards_it() -> None:
 )
 def test_review_bands_come_straight_from_the_spec_table(confidence: float, band: str) -> None:
     assert review_band(confidence) == band
+
+
+def test_a_confidence_outside_zero_to_one_is_refused_before_it_is_bandit() -> None:
+    """1.2 is what a model returns when it prints a percentage. Banding it as "trusted" would
+    launder a malformed answer into a high-confidence transcription (SPEC §5)."""
+    for confidence in (1.2, -0.1, float("inf")):
+        with pytest.raises(ValueError, match=r"outside 0..1"):
+            review_band(confidence)
+
+
+def test_an_empty_file_is_refused_before_the_model_is_called() -> None:
+    """A zero-byte capture is not a page. Sending it would make the model describe nothing and
+    return a confident empty transcription, which the queue would then read as "this record says
+    nothing" rather than "the capture failed"."""
+    transport = FakeTransport(segments_payload())
+
+    with pytest.raises(AiRequestError, match="empty file is not a page"):
+        transcribe_image(
+            make_client(transport),
+            model="vision-model",
+            page=ImagePage(b"", "image/png"),
+            budget=budget_from_context(8192),
+        )
+
+    assert transport.requested == [], "the refusal happened before the request was sent"

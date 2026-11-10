@@ -325,3 +325,28 @@ class ConflictSweepModel(BaseModel):
     filed: int
     already_on_file: int
     notes: list[str]
+
+
+class CoverageGapModel(BaseModel):
+    """One person's missing evidence, in the fixed gap vocabulary (mapping doc §9)."""
+
+    person_id: str
+    label: str
+    gaps: list[str]
+    advice: list[str]
+
+
+class CoverageModel(BaseModel):
+    """The dashboard headline plus the ranked list behind it (SPEC §14 acceptance 1a).
+
+    `headline` is source coverage, never a person count, and it carries no percentage: SPEC §4
+    bars confidence expressed as a percent, and a coverage ratio rendered as one reads the same way.
+    """
+
+    headline: str
+    total_people: int
+    people_with_any_source: int
+    people_with_authority_source: int
+    unsourced_people: int
+    people_with_gaps: int
+    gaps: list[CoverageGapModel]

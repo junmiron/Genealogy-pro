@@ -24,6 +24,7 @@ from genealogy_pro.domain.enums import (
     SourceTier,
 )
 from genealogy_pro.domain.ids import IdPrefix, new_id
+from genealogy_pro.evidence.rescoring import rescore_claim
 from genealogy_pro.storage.repositories import (
     ClaimRepository,
     EvidenceRepository,
@@ -170,6 +171,10 @@ def add_evidence(
             reason="manual capture awaiting review",
             at=at,
         )
+        #: The number and its explanation are written in the same transaction as the conclusion:
+        #: a claim that exists on disk without a score is a claim the tree cannot band and the
+        #: proof gate can never admit (SPEC §5, §14 acceptance 3).
+        rescore_claim(conn, claim.id, reason="scored at capture", at=at)
     except BaseException:
         conn.execute("ROLLBACK")
         raise

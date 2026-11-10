@@ -246,10 +246,10 @@ def _verify_history(recorded: dict[int, str], ordered: Sequence[MigrationFile]) 
 def _holds_schema(conn: sqlite3.Connection) -> bool:
     """Whether the file contains anything besides the version table."""
     rows = conn.execute(
-        "SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
         f" AND name != '{SCHEMA_TABLE}'"
     )
-    return int(rows.fetchone()["n"]) > 0
+    return int(rows.fetchone()[0]) > 0
 
 
 def _apply_one(conn: sqlite3.Connection, migration: MigrationFile) -> AppliedMigration:
@@ -297,10 +297,15 @@ def _iter_statements(sql: str) -> Iterator[str]:
 def _is_comment_only(text: str) -> bool:
     """True when nothing but comments remains — trailing prose must not look like a statement.
 
-    Adequate for this project's own migrations, which never put `--` inside a string literal; the
-    splitter above still decides every real boundary.
+    Both comment styles are stripped: SQLite's own `complete_statement` counts a block comment
+    ending in `;` as a finished statement, so a migration whose last line is `/* see ADR-021 */;`
+    would otherwise be handed to `execute()` as a statement that does nothing. The check never
+    looks inside a string literal, so a value containing `--` is still a statement.
     """
-    return all(line.split("--", 1)[0].strip() == "" for line in text.splitlines())
+    without_blocks = re.sub(r"/\*.*?\*/", "", text, flags=re.DOTALL)
+    return all(
+        line.split("--", 1)[0].strip(";").strip() == "" for line in without_blocks.splitlines()
+    )
 
 
 def _utc_iso() -> str:

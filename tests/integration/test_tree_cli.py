@@ -99,6 +99,43 @@ def test_the_depth_flag_changes_what_the_walk_reaches(family, capsys) -> None:
     assert "niece/nephew" in five
 
 
+def test_a_contest_survives_when_neither_candidate_is_strong_enough_to_draw(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A disputed position stays disputed when both claimants are weak (SPEC §4, §14 item 3).
+
+    The family fixture is big enough that its other gaps muddy this specific claim, so the test
+    builds the smallest case that isolates it: one child, two women each named as her mother,
+    neither scoring above the drawing floor. Neither draws a line, and reporting the two gaps as
+    unrelated dotted lines would settle the disagreement by omission.
+    """
+    db_path = tmp_path / "contest.db"
+    init_database(db_path)
+    conn = connect(db_path)
+    world = World(conn)
+    child = world.person("Seoane, Aurora", given_name="Aurora", surname="Seoane")
+    first = world.person("Seoane, Rosa", given_name="Rosa", surname="Seoane")
+    second = world.person("Seoane, Uba", given_name="Uba", surname="Seoane")
+    world.lineage(Lineage(child, (first,), 16, positions=(LineageRole.MOTHER,)))
+    world.lineage(Lineage(child, (second,), 30, positions=(LineageRole.MOTHER,)))
+    conn.commit()
+    conn.close()
+
+    code, output = run(capsys, ["tree", child, "--include-unproven", "--db", str(db_path)])
+
+    assert code == EXIT_OK
+    gaps = [line for line in output.splitlines() if "below_floor" in line]
+    assert len(gaps) == 2, "both candidates are reported, neither dropped"
+    assert all("[contested:" in line for line in gaps), (
+        "two dotted lines for one position must read as one disagreement"
+    )
+    assert all("mother position" in line for line in gaps)
+    assert "Rosa Seoane" in gaps[0] and "Uba Seoane" in gaps[0], (
+        "the contest names the people, not the row ids"
+    )
+    assert "%" not in output
+
+
 def test_competing_parentage_is_printed_as_a_contest_not_a_choice(family, capsys) -> None:
     root, db_path = family
     conn = connect(db_path)
@@ -131,8 +168,11 @@ def test_a_caveat_names_the_people_it_is_about_when_the_tree_knows_them(family, 
     code, output = run(capsys, ["tree", root, "--db", str(db_path)])
 
     assert code == EXIT_OK
-    caveat = next(line for line in output.splitlines() if "3 are asserted here" in line)
-    assert "Jacinto Outeiro, Maria Seoane, Rosa Seoane" in caveat
+    caveat = next(line for line in output.splitlines() if "are asserted here" in line)
+    assert "5 are asserted here" in caveat, (
+        "the count is every asserted parent, not only the ones strong enough to draw a line"
+    )
+    assert "Jacinto Outeiro" in caveat and "Rosa Seoane" in caveat and "Manuel Outeiro" in caveat
     assert "PER-" not in caveat
 
 

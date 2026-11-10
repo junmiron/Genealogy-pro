@@ -8,8 +8,10 @@ unknown rather than as weak, and that a line anchored on a retired person is not
 
 from __future__ import annotations
 
+import json
 import sqlite3
-import time
+import subprocess
+import sys
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -456,17 +458,97 @@ def test_a_report_can_widen_the_cap_without_moving_any_policy(db: sqlite3.Connec
     assert len(capped.nodes) < len(full.nodes)
 
 
-def test_a_tree_at_the_cap_is_read_inside_the_time_spec_13_promise(db: sqlite3.Connection) -> None:
-    world = World(db)
-    root = many_parents(world)
-    load_tree(db, root)  # warm the caches so the clock measures the read, not the first call
+#: The timing corpus, built and measured in a clean subprocess. Coverage line-tracing
+#: roughly triples the cost of every Python line, so a budget asserted inside the
+#: instrumented process measures the tracer, not the walk. Raw SQL here is test
+#: scaffolding for the benchmark corpus (SPEC §11 allows raw SQL in tests).
+TREE_TIMING_PROBE: str = """
+import json
+import statistics
+import sys
+import time
+from datetime import UTC, datetime
 
+import sqlite3
+
+from genealogy_pro.app.tree_view import TreeRead, load_tree
+from genealogy_pro.domain.enums import ClaimStatus, ClaimType, ConfidenceBand, LineageRole
+from genealogy_pro.storage.migrator import init_database
+
+NOW = datetime.now(UTC).isoformat()
+init_database(sys.argv[1])
+db = sqlite3.connect(sys.argv[1])
+db.row_factory = sqlite3.Row
+
+# A full binary pedigree: person i's parents are 2i+1 and 2i+2. 1023 reachable
+# ancestors, so the walk discovers far past the 500-node cap and truncates. Each link
+# is proven, so every one of them is a line the projection actually has to draw.
+with db:
+    people = [f"PER-{i:06d}" for i in range(1025)]
+    db.executemany(
+        "INSERT INTO person (id, normalized_name, created_at) VALUES (?, ?, ?)",
+        [(p, p, NOW) for p in people],
+    )
+    claims = []
+    roles = []
+    for i in range(512):
+        cid = f"CLM-{i:06d}"
+        claims.append(
+            (
+                cid,
+                ClaimType.PARENT_CHILD.value,
+                people[i],
+                ClaimStatus.PROVEN.value,
+                96,
+                ConfidenceBand.PROVEN.value,
+                NOW,
+            )
+        )
+        roles.append((cid, people[i], str(LineageRole.CHILD)))
+        roles.append((cid, people[2 * i + 1], str(LineageRole.FATHER)))
+        roles.append((cid, people[2 * i + 2], str(LineageRole.MOTHER)))
+    db.executemany(
+        "INSERT INTO claim (id, claim_type, subject_person_id, status, score, band, created_at)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?)",
+        claims,
+    )
+    db.executemany(
+        "INSERT INTO claim_role (claim_id, person_id, role) VALUES (?, ?, ?)", roles
+    )
+
+load_tree(db, people[0])  # warm the caches so the clock measures the read, not the first call
+#: Ten generations of a binary pedigree is 2047 nodes, so the read always runs at the cap.
+CAPPED_READ = TreeRead(generations=10)
+samples = []
+for _ in range(30):
     started = time.perf_counter()
-    tree = load_tree(db, root)
-    elapsed = time.perf_counter() - started
+    tree = load_tree(db, people[0], CAPPED_READ)
+    samples.append((time.perf_counter() - started) * 1000)
+print(json.dumps({"nodes": len(tree.nodes), "truncated": tree.truncated,
+                  "p50": statistics.median(samples), "p95": sorted(samples)[28]}))
+db.close()
+"""
 
-    assert len(tree.nodes) <= MAX_TREE_NODES
-    assert elapsed < 0.2
+
+def test_a_tree_at_the_cap_is_read_inside_the_time_spec_13_promise(tmp_path: Path) -> None:
+    """SPEC §13: a tree at the 500-node cap reads in under 200 ms at p95.
+
+    Thirty warm reads, the 95th sample against the budget, measured in a subprocess so
+    pytest-cov's per-line tracing is not what the clock is timing.
+    """
+    probe = tmp_path / "tree_timing_probe.py"
+    probe.write_text(TREE_TIMING_PROBE, encoding="utf-8")
+    outcome = subprocess.run(
+        [sys.executable, str(probe), str(tmp_path / "tree_timing.db")],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    stats = json.loads(outcome.stdout)
+
+    assert stats["truncated"], "the timing corpus must reach the cap, not a small tree"
+    assert stats["nodes"] == MAX_TREE_NODES
+    assert stats["p95"] < 200  # milliseconds, against SPEC §13's target
 
 
 # ------------------------------------------------------------------ retired records

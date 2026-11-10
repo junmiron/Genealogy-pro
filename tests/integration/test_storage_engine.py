@@ -22,6 +22,7 @@ from genealogy_pro.domain.ids import IdPrefix, new_id
 from genealogy_pro.storage.engine import (
     EngineError,
     busy_timeout_ms,
+    configure,
     connect,
     foreign_key_check,
     foreign_keys_enabled,
@@ -263,6 +264,22 @@ def test_in_memory_databases_are_refused() -> None:
     """
     with pytest.raises(EngineError, match="WAL"):
         connect(":memory:")
+
+
+def test_configure_refuses_a_connection_that_is_already_writing(tmp_path: Path) -> None:
+    """`PRAGMA foreign_keys` is a no-op inside an open transaction, so a connection handed to
+    `configure` mid-write would come back with its integrity rules silently off while looking
+    configured. The foreign-key check runs before the other pragmas precisely so this is caught
+    rather than reported as a raw sqlite error from a later pragma (SPEC §6 rule 5)."""
+    conn = connect(tmp_path / "midwrite.db")
+    try:
+        conn.execute("PRAGMA foreign_keys=OFF")  # as a bulk writer would before loading rows
+        conn.execute("BEGIN")
+        with pytest.raises(EngineError, match="foreign keys could not be enabled"):
+            configure(conn)
+        assert foreign_keys_enabled(conn) is False, "the refusal must not pretend the rule is on"
+    finally:
+        conn.close()
 
 
 def test_rows_come_back_by_name_not_by_position(db: sqlite3.Connection) -> None:

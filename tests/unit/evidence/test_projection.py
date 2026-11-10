@@ -302,6 +302,59 @@ def test_conflict_reasons_come_in_a_fixed_order_whatever_the_input_order() -> No
     ]
 
 
+def test_a_contest_is_reported_even_when_neither_side_clears_the_floor() -> None:
+    """Rivalry is decided before the floor, not after it.
+
+    Both mothers score speculative, so neither draws an edge. Reporting them as two unrelated gaps
+    would be the silent pick §4 forbids, done by omission: the reader sees two dotted lines and no
+    sign that one position is disputed. The disagreement is a property of what the records assert,
+    not of how well either side happens to score.
+    """
+    projection = project_parent_sets(
+        (
+            edge(1, "PER-mother-a", role=LineageRole.MOTHER, score=16),
+            edge(2, "PER-mother-b", role=LineageRole.MOTHER, score=16),
+        )
+    )
+
+    assert projection.parent_sets == ()
+    assert len(projection.unshown) == 2
+    assert all(link.unresolved_conflict for link in projection.unshown)
+    assert all("mother position" in link.conflict_reasons[0] for link in projection.unshown)
+    assert all("floor" in link.detail for link in projection.unshown), (
+        "the gap report still says why no line was drawn"
+    )
+
+
+def test_an_unscored_rival_still_names_the_position_it_is_competing_for() -> None:
+    """A claim nobody scored has no strength, but it is still an asserted parent (SPEC §5)."""
+    projection = project_parent_sets(
+        (
+            edge(1, "PER-mother-a", role=LineageRole.MOTHER, score=95),
+            edge(2, "PER-mother-b", role=LineageRole.MOTHER, score=None),
+        )
+    )
+
+    (drawn,) = projection.parent_sets
+    (gap,) = projection.unshown
+    assert drawn.parents[0].unresolved_conflict is True
+    assert gap.unresolved_conflict is True
+    assert gap.reason_code is UnshownReason.UNSCORED
+
+
+def test_the_contest_reported_on_gaps_does_not_depend_on_row_order() -> None:
+    """The same disagreement, stated in the same words, whichever order the rows arrived in."""
+    edges = (
+        edge(1, "PER-mother-a", role=LineageRole.MOTHER, score=16),
+        edge(2, "PER-mother-b", role=LineageRole.MOTHER, score=30),
+    )
+
+    forward = project_parent_sets(edges)
+    backward = project_parent_sets(tuple(reversed(edges)))
+
+    assert forward.unshown == backward.unshown
+
+
 # --- stated positions outrank inferred ones (ADR-012)---------------------------------------------
 
 

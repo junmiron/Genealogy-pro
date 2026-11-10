@@ -43,6 +43,7 @@ from genealogy_pro.storage.repositories import (
     PersonRepository,
     ProposalRepository,
     ProviderRepository,
+    RecordNotFoundError,
     RepositoryError,
     SourceRepository,
 )
@@ -467,7 +468,11 @@ def test_an_accepted_suggestion_reaches_the_tree_read_paths(db: sqlite3.Connecti
     explanation = SqliteGraphStore(db).explain_claim(claim_id)
     assert explanation is not None
     assert evidence_id in {row.evidence_id for row in explanation.supported_by}
-    assert count(db, "claim_score_component") == 0  # scoring has not run; the gate is Task 1.4
+    # Acceptance scores the conclusion it creates (SPEC §5): a band with no arithmetic behind it
+    # would be a guess wearing a label.
+    stored = db.execute("SELECT score, band FROM claim WHERE id = ?", (claim_id,)).fetchone()
+    assert stored["score"] is not None and stored["band"] is not None
+    assert count(db, "claim_score_component") == 5
 
 
 def test_a_rejected_suggestion_never_reaches_them(db: sqlite3.Connection) -> None:
@@ -683,3 +688,61 @@ def test_an_acceptance_that_fails_halfway_leaves_nothing_behind(db: sqlite3.Conn
     assert live(db, proposal.id).status == ProposalStatus.PENDING
     assert live(db, proposal.id).result_claim_id is None
     assert audit(db, proposal.id) == [("ai_suggestion", "created")]
+
+
+# ------------------------------------------------------------------ the decide() guard itself
+#
+# `review/queue.py` is the only caller that decides, and it always passes a claim id. The
+# repository still has to refuse the shapes it was not given, because a decided proposal with no
+# conclusion attached is exactly the silent half-write SPEC §6 rule 5 is there to prevent.
+
+
+def test_accepting_without_naming_the_claim_is_refused(db: sqlite3.Connection) -> None:
+    world = World(db).build()
+    proposal = world.suggestion()
+
+    with pytest.raises(RepositoryError, match="pass the claim id"):
+        ProposalRepository(db, actor=ActorKind.USER).decide(
+            proposal.id, status=ProposalStatus.ACCEPTED, note="looks right"
+        )
+
+    row = db.execute(
+        "SELECT status, result_claim_id FROM proposed_evidence WHERE id = ?", (proposal.id,)
+    ).fetchone()
+    assert row["status"] == ProposalStatus.PENDING.value
+    assert row["result_claim_id"] is None
+    assert db.execute("SELECT count(*) FROM claim").fetchone()[0] == 0
+
+
+def test_deciding_a_proposal_that_is_not_in_the_queue_says_so(db: sqlite3.Connection) -> None:
+    """A typo in a proposal id must be a refusal, not a row nobody will ever read."""
+    with pytest.raises(RecordNotFoundError, match="proposal"):
+        ProposalRepository(db, actor=ActorKind.USER).decide(
+            MISSING,
+            status=ProposalStatus.REJECTED,
+            note="wrong person",
+        )
+
+    assert db.execute("SELECT count(*) FROM proposed_evidence").fetchone()[0] == 0
+
+
+def test_a_decided_proposal_cannot_be_decided_again(db: sqlite3.Connection) -> None:
+    """SPEC §6 rule 4: a decision is not undone by changing one column. Re-deciding would leave
+    the audit trail describing a conclusion that no longer matches the row."""
+    world = World(db).build()
+    proposal = world.suggestion()
+    repo = ProposalRepository(db, actor=ActorKind.USER)
+
+    repo.decide(proposal.id, status=ProposalStatus.REJECTED, note="wrong person")
+
+    with pytest.raises(RepositoryError, match="a decision is made once"):
+        repo.decide(proposal.id, status=ProposalStatus.REJECTED, note="changed my mind")
+
+    row = db.execute(
+        "SELECT status, decision_note, result_claim_id FROM proposed_evidence WHERE id = ?",
+        (proposal.id,),
+    ).fetchone()
+    assert row["status"] == ProposalStatus.REJECTED.value
+    assert row["decision_note"] == "wrong person"
+    assert row["result_claim_id"] is None
+    assert db.execute("SELECT count(*) FROM claim").fetchone()[0] == 0

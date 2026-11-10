@@ -28,7 +28,7 @@ from genealogy_pro.domain.enums import ClaimType, EvidenceType, SourceTier
 from genealogy_pro.domain.ids import IdPrefix, new_id
 from genealogy_pro.storage.engine import connect
 from genealogy_pro.storage.migrator import init_database
-from genealogy_pro.storage.repositories import PersonRepository
+from genealogy_pro.storage.repositories import PersonRepository, RepositoryError
 
 STAMP = datetime(2026, 10, 30, 9, 0, tzinfo=UTC)
 
@@ -215,6 +215,27 @@ def test_the_evidence_type_follows_the_claim_unless_told_otherwise(
 
     kinds = [row["evidence_type"] for row in rows(db, "evidence")]
     assert kinds == ["birth_date", "marriage_relationship", "birth_place"]
+
+
+# ---------------------------------------------------------------- the transaction guard
+
+
+def test_evidence_capture_refuses_a_transaction_it_does_not_own(db: sqlite3.Connection) -> None:
+    """`add_evidence` opens its own `BEGIN IMMEDIATE`.
+
+    Inheriting an open transaction would commit a conclusion the caller was still
+    deciding, so the guard refuses before a byte of the chain is written.
+    """
+    person_id = insert_person(db)
+    db.execute("BEGIN IMMEDIATE")
+
+    with pytest.raises(RepositoryError, match="its own transaction"):
+        add_evidence(db, options(person_id), at=STAMP)
+
+    db.execute("ROLLBACK")
+    for table in ("provider", "source", "evidence", "claim"):
+        assert rows(db, table) == []
+    assert not db.in_transaction
 
 
 # ---------------------------------------------------------------- CLI

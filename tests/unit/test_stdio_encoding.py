@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -41,18 +42,18 @@ def test_streams_without_reconfigure_are_left_alone() -> None:
 
 
 def test_main_configures_both_console_streams_before_dispatch(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     out, err = ReconfigurableStream(), ReconfigurableStream()
     monkeypatch.setattr(sys, "stdout", out)
     monkeypatch.setattr(sys, "stderr", err)
 
-    # `ai preflight` is still a stub (Task 1.9): no real work happens, but stdio must already be
-    # UTF-8 before dispatch. `db init` used to be the example here and now writes a database.
-    assert main(["ai", "preflight"]) == 3
+    # No stubs are left, so the example has to be a command that really runs. `db init` opens a
+    # database and prints, which is exactly where a cp1252 console would break on a name like
+    # Muñoz -- and it must be UTF-8 by the time the handler is reached, not after.
+    assert main(["db", "init", "--db", str(tmp_path / "stdio.db")]) == 0
 
     assert (out.requested_encoding, err.requested_encoding) == ("utf-8", "utf-8")
-    assert "not implemented" in err.getvalue().lower()
 
 
 # An end-to-end check (subprocess on a cp1252 console printing "Muñoz") belongs with the first

@@ -572,3 +572,27 @@ def test_parse_never_raises_and_always_keeps_the_original_text(text: str) -> Non
     assert isinstance(parsed, QualifiedDate | DatePeriod | DateRange | DualDate | UnparsedDate)
     if isinstance(parsed, UnparsedDate):
         assert parsed.raw == text.strip()
+
+
+def test_a_year_written_alongside_a_connective_word_still_reads_as_a_year() -> None:
+    """`el 1884` is how a parish register writes a bare year. Dropping the connective is not
+    inference about the date: there is exactly one number, and GEDCOM says a lone number is a year.
+    The branch that decides this is only reached when the token list has more than one token."""
+    parsed = parse_date("el 1884")
+
+    assert isinstance(parsed, QualifiedDate)
+    assert parsed.value.year == 1884
+    assert parsed.value.month is None
+
+
+def test_a_pack_month_spelling_containing_a_slash_is_not_read_as_a_dual_date() -> None:
+    """A region pack may write an ambiguous register month as `ene/abr`. The pair reading fails —
+    neither half is a date on its own — and the fallback that re-parses the whole string against
+    the pack's vocabulary is what makes the spelling survive. Without it a legitimate pack month
+    would be reported to the repair list as garbage."""
+    vocabulary = DEFAULT_MONTH_VOCABULARY.extended_with({1: ("ene/abr",)})
+    parsed = parse_date("ene/abr 1884", vocabulary=vocabulary)
+
+    assert isinstance(parsed, QualifiedDate)
+    assert parsed.value.year == 1884
+    assert parsed.value.month == 1

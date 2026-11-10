@@ -23,8 +23,15 @@ from genealogy_pro.storage.engine import connect
 
 
 def get_connection(request: Request) -> Iterator[sqlite3.Connection]:
-    """Yield a connection to the request's own database, then close it."""
-    conn = connect(Path(request.app.state.db_path))
+    """Yield a connection to the request's own database, then close it.
+
+    ``same_thread=False`` is not a loosening of the integrity rules; it is the price of FastAPI's
+    thread pool. A sync route's dependency is resolved by one worker and the route body runs on
+    another, so a connection that refuses to cross that boundary answers every concurrent request
+    with a 500 -- which is exactly what the dashboard did before this line existed. The connection
+    still belongs to one request, is never shared between requests, and SQLite serialises its use.
+    """
+    conn = connect(Path(request.app.state.db_path), same_thread=False)
     try:
         yield conn
     finally:

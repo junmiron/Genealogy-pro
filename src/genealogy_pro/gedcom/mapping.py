@@ -31,7 +31,7 @@ from genealogy_pro.domain.ids import IdPrefix, new_id
 from genealogy_pro.gedcom.parse.model import ParsedGedcom, ParsedRecord
 from genealogy_pro.gedcom.repair import Finding, FindingCode, FindingSeverity
 from genealogy_pro.gedcom.tokenizer import GedcomLine
-from genealogy_pro.normalization.dates import parse_date
+from genealogy_pro.normalization.dates import DEFAULT_MONTH_VOCABULARY, MonthVocabulary, parse_date
 from genealogy_pro.normalization.names import parse_name
 
 #: Mints one identifier per entity; injectable so tests can pin what a draft contains.
@@ -67,6 +67,9 @@ class ImportContext:
     file_sha256: str
     file_name: str
     retrieved_at: datetime
+    #: Month spellings a region pack adds to the shipped vocabulary (SPEC §7). A pack is chosen
+    #: for the database, never inferred from a surname, so an unset pack means the defaults.
+    month_vocabulary: MonthVocabulary = DEFAULT_MONTH_VOCABULARY
 
 
 @dataclass(frozen=True, slots=True)
@@ -204,7 +207,7 @@ def map_import(
     source_record_ids = frozenset(
         draft.key.record_id for draft in sources if draft.key.record_id is not None
     )
-    people, person_ids = _person_drafts(records, id_factory, findings)
+    people, person_ids = _person_drafts(records, id_factory, findings, context.month_vocabulary)
     claims = (
         *_event_claims(records, person_ids, source_record_ids, id_factory, findings),
         *_family_claims(records, person_ids, source_record_ids, id_factory, findings),
@@ -293,7 +296,10 @@ def _require_uid(
 
 
 def _person_drafts(
-    records: Sequence[ParsedRecord], id_factory: IdFactory, findings: list[Finding]
+    records: Sequence[ParsedRecord],
+    id_factory: IdFactory,
+    findings: list[Finding],
+    vocabulary: MonthVocabulary,
 ) -> tuple[tuple[PersonDraft, ...], dict[str, str]]:
     drafts: list[PersonDraft] = []
     person_ids: dict[str, str] = {}
@@ -315,7 +321,7 @@ def _person_drafts(
             )
             continue
         _require_uid(record, findings, "person")
-        person = _person(record, name, id_factory, findings)
+        person = _person(record, name, id_factory, findings, vocabulary)
         person_ids[record.id] = person.id
         drafts.append(
             PersonDraft(
@@ -329,7 +335,11 @@ def _person_drafts(
 
 
 def _person(
-    record: ParsedRecord, name: str, id_factory: IdFactory, findings: list[Finding]
+    record: ParsedRecord,
+    name: str,
+    id_factory: IdFactory,
+    findings: list[Finding],
+    vocabulary: MonthVocabulary,
 ) -> Person:
     """The person row: names verbatim, years derived only when the date is readable (doc §6)."""
     parsed_name = parse_name(name)
@@ -339,28 +349,37 @@ def _person(
         given_name=" ".join(parsed_name.given) or None,
         surname=" ".join(parsed_name.surnames) or None,
         sex=(record.first_value("SEX") or "").strip() or None,
-        birth_year=_event_year(record, "BIRT", findings),
-        death_year=_event_year(record, "DEAT", findings),
+        birth_year=_event_year(record, "BIRT", findings, vocabulary),
+        death_year=_event_year(record, "DEAT", findings, vocabulary),
     )
 
 
 def _name_variants(record: ParsedRecord) -> tuple[NameVariantDraft, ...]:
-    """``_MARNM`` values, deduplicated: a married surname is never dropped (profile req. 2)."""
+    """``_MARNM`` values, deduplicated: a married surname is never dropped (profile req. 2).
+
+    Producers write it two ways: MyHeritage nests it under `NAME` as a level-2 line, other tools
+    state it as its own level-1 tag. Scanning every line catches both, and the first spelling in
+    file order wins, so a file that states the same name twice still yields one variant.
+    """
     variants: list[NameVariantDraft] = []
-    for block in record.blocks("_MARNM"):
-        value = (block[0].value or "").strip()
+    for line in record.lines[1:]:
+        if line.tag != "_MARNM":
+            continue
+        value = (line.value or "").strip()
         if value and all(draft.variant_name != value for draft in variants):
             variants.append(NameVariantDraft(variant_name=value, kind="married"))
     return tuple(variants)
 
 
-def _event_year(record: ParsedRecord, tag: str, findings: list[Finding]) -> int | None:
+def _event_year(
+    record: ParsedRecord, tag: str, findings: list[Finding], vocabulary: MonthVocabulary
+) -> int | None:
     """Index year of the first dated block, or NULL plus a warning when it cannot be read."""
     for block in record.blocks(tag):
         raw = _child_value(block, "DATE")
         if raw is None:
             continue
-        anchor = anchor_of(parse_date(raw))
+        anchor = anchor_of(parse_date(raw, vocabulary=vocabulary))
         if anchor is None:
             findings.append(
                 Finding(

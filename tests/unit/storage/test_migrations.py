@@ -19,6 +19,8 @@ import pytest
 
 from genealogy_pro.storage.engine import connect, table_names
 from genealogy_pro.storage.migrator import (
+    AppliedMigration,
+    MigrationError,
     MigrationFile,
     MigrationIntegrityError,
     applied_versions,
@@ -226,3 +228,150 @@ def test_schema_table_exists_before_any_migration_runs(conn: sqlite3.Connection)
 def test_migrate_bootstraps_the_version_table_itself(conn: sqlite3.Connection) -> None:
     migrate(conn, [MigrationFile(version=1, name="create_t", sql=CREATE_T)])
     assert list(applied_versions(conn)) == [1]
+
+
+# ------------------------------------------------------------------ the pre-migration snapshot
+# SPEC §12: "Take a `gpro db backup` before every migration." The runner does it itself, so the
+# promise does not depend on the researcher remembering.
+
+
+def test_a_migration_snapshots_a_database_that_already_has_content(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    """The snapshot is the state *before* the change, readable as a database in its own right."""
+    first = MigrationFile(version=1, name="create_t", sql=CREATE_T)
+    second = MigrationFile(
+        version=2, name="create_u", sql="CREATE TABLE u (id TEXT PRIMARY KEY);\n"
+    )
+    migrate(conn, [first])
+    conn.execute("INSERT INTO t VALUES ('before')")
+    conn.commit()
+
+    report = migrate(conn, [first, second], backup_dir=tmp_path / "backups")
+
+    assert report.snapshot_path is not None
+    assert report.snapshot_path.name == "pre-migration-0002.db"
+
+    snapshot = sqlite3.connect(report.snapshot_path)
+    try:
+        tables = {
+            row[0]
+            for row in snapshot.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+        }
+        rows = snapshot.execute("SELECT id FROM t").fetchall()
+    finally:
+        snapshot.close()
+
+    # The copy predates the pending migration: `u` is not in it, and the data it held is.
+    assert "u" not in tables
+    assert "t" in tables
+    assert [row[0] for row in rows] == ["before"]
+
+
+def test_an_empty_database_has_nothing_to_snapshot(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    """A brand-new file has no researcher data to protect; snapshotting it is noise, not safety."""
+    backups = tmp_path / "backups"
+    report = migrate(
+        conn, [MigrationFile(version=1, name="create_t", sql=CREATE_T)], backup_dir=backups
+    )
+
+    assert report.snapshot_path is None
+    assert not backups.exists()
+
+
+def test_a_comment_only_statement_is_skipped_and_not_sent_to_sqlite(
+    conn: sqlite3.Connection,
+) -> None:
+    """A migration whose prose ends in `;` is not a statement, and must not be executed."""
+    sql = "-- this migration only renames a thing;\n" + CREATE_T
+    report = migrate(conn, [MigrationFile(version=1, name="create_t", sql=sql)])
+
+    assert [item.version for item in report.applied] == [1]
+    assert table_names(conn) >= {"t"}
+
+
+def test_a_migration_ending_without_a_semicolon_is_refused_before_it_runs(
+    conn: sqlite3.Connection,
+) -> None:
+    """Half a statement is a broken file, not a statement SQLite can be asked to guess at."""
+    with pytest.raises(MigrationError, match="incomplete statement"):
+        migrate(conn, [MigrationFile(version=1, name="torn", sql="CREATE TABLE t (id TEXT)")])
+
+    assert applied_versions(conn) == {}
+    assert "t" not in table_names(conn)
+
+
+def test_a_block_comment_in_a_migration_is_never_sent_to_sqlite(tmp_path: Path) -> None:
+    """`sqlite3.complete_statement` calls `/* ... */;` a finished statement. Executing one is a
+    no-op, but treating it as a statement makes a migration's statement list lie about what
+    changed the schema — and a fragment that is *only* a comment is exactly the kind of thing a
+    hand-edited migration file leaves behind."""
+    sql = (
+        "/* documents a decision, changes nothing */\n"
+        "CREATE TABLE notes (id TEXT PRIMARY KEY);\n"
+        "/* end of file */;"
+    )
+    (tmp_path / "0009_block_comment.sql").write_text(sql, encoding="utf-8")
+
+    conn = connect(tmp_path / "blockcomment.db")
+    try:
+        report = migrate(conn, [MigrationFile(version=9, name="block_comment", sql=sql)])
+        assert list(report.applied) == [AppliedMigration(version=9, name="block_comment")]
+        assert conn.execute("PRAGMA table_info(notes)").fetchall()
+        assert conn.execute("SELECT COUNT(*) FROM schema_migration").fetchone()[0] == 1
+    finally:
+        conn.close()
+
+
+def test_a_comment_only_migration_is_not_recorded_as_a_statement(tmp_path: Path) -> None:
+    """A block comment ending in `;` is not a statement.
+
+    SQLite's own completeness check says `/* nothing */;` is complete, and executing it is a no-op
+    that would still be recorded as an applied migration. The splitter drops it, so
+    `applied_versions` lists only the statements that changed something.
+    """
+    path = tmp_path / "0001_comment_then_work.sql"
+    path.write_text("/* nothing here; */\nCREATE TABLE t(x INTEGER);\n", encoding="utf-8")
+
+    conn = sqlite3.connect(tmp_path / "comment.db")
+    try:
+        migrate(
+            conn,
+            (MigrationFile(version=1, name="comment_then_work", sql=path.read_text()),),
+            backup_dir=tmp_path / "backups",
+        )
+
+        applied = conn.execute("SELECT version, checksum FROM schema_migration").fetchall()
+        assert [row[0] for row in applied] == [1], "the version row is recorded once"
+        assert conn.execute("SELECT count(*) FROM t").fetchone()[0] == 0
+    finally:
+        conn.close()
+
+
+def test_a_migration_that_rolls_itself_back_is_not_recorded(conn: sqlite3.Connection) -> None:
+    """SQLite can end a transaction from inside a statement, and the runner must not then try to
+    roll back one that is already closed — that would turn a clean refusal into an error about the
+    rollback itself.
+
+    `RAISE(ROLLBACK)` is exactly that shape: the trigger aborts and closes the transaction before
+    the exception reaches the runner.
+    """
+    migrate(conn, [MigrationFile(version=1, name="create_t", sql=CREATE_T)])
+    conn.execute(
+        "CREATE TRIGGER t_refuses BEFORE INSERT ON t "
+        "BEGIN SELECT RAISE(ROLLBACK, 'injected rollback in the migration'); END"
+    )
+
+    with pytest.raises(sqlite3.Error, match="injected rollback"):
+        migrate(
+            conn,
+            [
+                MigrationFile(version=1, name="create_t", sql=CREATE_T),
+                MigrationFile(version=2, name="fill_t", sql="INSERT INTO t VALUES ('x');"),
+            ],
+        )
+
+    assert list(applied_versions(conn)) == [1]
+    assert conn.execute("SELECT count(*) FROM t").fetchone()[0] == 0

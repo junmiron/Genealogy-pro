@@ -467,3 +467,40 @@ def test_a_chain_problem_carries_its_location() -> None:
     """Reports are read by humans through the CLI; each needs a seq and a reason."""
     problem = ChainProblem(seq=7, reason="broken link")
     assert (problem.seq, problem.reason) == (7, "broken link")
+
+
+def test_a_failed_append_in_someone_elses_transaction_is_left_to_its_owner(
+    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`append` only rolls back a transaction it opened itself.
+
+    When a repository is already mid-write, the failure belongs to that repository's unit of work:
+    silently rolling back here would discard a researcher's edit that the caller still intends to
+    undo deliberately.
+    """
+
+    def io_fault(_: sqlite3.Connection) -> str:
+        raise sqlite3.OperationalError("injected fault at the chain tip")
+
+    monkeypatch.setattr("genealogy_pro.storage.provenance_log.tip_hash", io_fault)
+
+    conn.execute("BEGIN")
+    conn.execute(
+        "INSERT INTO person (id, normalized_name, living, created_at) VALUES (?, ?, ?, ?)",
+        (person_payload().id, "Otero, Aurora", "unknown", utcnow().isoformat()),
+    )
+
+    with pytest.raises(sqlite3.OperationalError, match="chain tip"):
+        append(
+            conn,
+            Mutation(
+                entity_id=person_payload().id,
+                actor_kind=ActorKind.USER,
+                action=ProvenanceAction.CREATED,
+            ),
+        )
+
+    assert conn.in_transaction  # the owner is still inside its own transaction
+    conn.execute("ROLLBACK")
+    assert conn.execute("SELECT count(*) FROM person").fetchone()[0] == 0
+    assert rows(conn) == []

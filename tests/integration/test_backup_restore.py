@@ -64,7 +64,7 @@ from genealogy_pro.storage.backup import (
 )
 from genealogy_pro.storage.codec import canonical_json
 from genealogy_pro.storage.engine import connect, foreign_keys_enabled, record_table_names
-from genealogy_pro.storage.migrator import default_migrations, init_database
+from genealogy_pro.storage.migrator import default_migrations, init_database, migrate
 from genealogy_pro.storage.provenance_log import verify_chain
 from genealogy_pro.storage.repositories import (
     CitationAssertion,
@@ -1157,3 +1157,152 @@ def test_cli_restore_reports_a_populated_target(
     assert code == EXIT_FAILURE
     err = capsys.readouterr().err
     assert "gpro db restore" in err and "already holds" in err
+
+
+def test_a_directory_named_manifest_json_is_not_a_manifest(tmp_path: Path) -> None:
+    """tar lets a directory wear the name of a member. The reader must say "not a backup", not try
+    to read a directory as JSON — the failure is reported as the missing manifest, which is the
+    only honest description of what the archive actually contains."""
+    archive = tmp_path / "directory-member.tar.gz"
+    with tarfile.open(archive, "w:gz") as tar:
+        info = tarfile.TarInfo(name=MANIFEST_NAME)
+        info.type = tarfile.DIRTYPE
+        tar.addfile(info)
+
+    with pytest.raises(backup.ArchiveFormatError, match="not a Genealogy Pro backup"):
+        backup.verify_archive(archive)
+
+
+def test_a_directory_wearing_a_table_member_name_is_refused_as_missing(tmp_path: Path) -> None:
+    """A member that is a directory holds no rows, so it is not in the archive in the sense the
+    manifest claims. Verification says the member is absent rather than restoring an empty table:
+    a conclusion backed by zero rows is worse than a refusal to restore at all (SPEC §12)."""
+    archive = tmp_path / "dirmember.tar.gz"
+    payload = canonical_json(
+        {
+            "format": ARCHIVE_FORMAT,
+            "tables": [
+                {
+                    "name": "person",
+                    "member": "person.jsonl",
+                    "sha256": "0" * 64,
+                    "rows": 1,
+                    "columns": ["id"],
+                }
+            ],
+        }
+    ).encode("utf-8")
+
+    with tarfile.open(archive, "w:gz") as tar:
+        info = tarfile.TarInfo(MANIFEST_NAME)
+        info.size = len(payload)
+        tar.addfile(info, io.BytesIO(payload))
+        directory = tarfile.TarInfo("person.jsonl")
+        directory.type = tarfile.DIRTYPE
+        tar.addfile(directory)
+
+    with pytest.raises(ArchiveFormatError, match="members the archive does not hold"):
+        backup.verify_archive(archive)
+
+
+def test_db_init_on_an_older_database_announces_the_pre_migration_copy(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """SPEC §12: "Take a `gpro db backup` before every migration." A researcher who runs
+    `gpro db init` on a database two migrations behind gets a copy in the backup directory, and
+    the printed line names it, because a snapshot nobody mentioned is a snapshot nobody trusts."""
+    database = tmp_path / "old.db"
+    conn = connect(database)
+    try:
+        first = default_migrations()[0]
+        migrate(conn, (first,), backup_dir=tmp_path / "backups")
+        Corpus(conn).person("Old, Person")
+        conn.commit()
+    finally:
+        conn.close()
+
+    assert main(["db", "init", "--db", str(database)]) == EXIT_OK
+
+    printed = capsys.readouterr().out
+    assert "pre-migration copy at" in printed
+
+    copies = sorted((tmp_path / "backups").glob("pre-migration-*.db"))
+    assert len(copies) == 1, "the CLI promised a copy and left none on disk"
+
+    # The copy is the database as it was: version 1, with the person in it. Reading it back is
+    # what makes the promise checkable rather than a line of text.
+    witness = sqlite3.connect(copies[0])
+    try:
+        assert witness.execute("PRAGMA table_info(person)").fetchall()
+        assert witness.execute("SELECT count(*) FROM person").fetchone()[0] == 1
+        assert witness.execute("SELECT version FROM schema_migration").fetchone()[0] == 1
+    finally:
+        witness.close()
+
+
+def test_a_restore_rolls_back_only_a_transaction_it_still_holds(
+    archive: BackupResult, tmp_path: Path
+) -> None:
+    """SPEC §6 rule 5: a failed restore leaves the target exactly as it was, and never issues a
+    rollback for a transaction sqlite already ended.
+
+    A trigger on the target refuses the archived rows with `RAISE(ROLLBACK)`, which closes the
+    restore's transaction from inside the statement. The guard in `_load` must not then try to
+    roll back a transaction that no longer exists -- the researcher gets the trigger's message,
+    not `'no transaction is active'`, and the target stays empty.
+    """
+    target = tmp_path / "trigger.db"
+    init_database(target)
+    holder = connect(target)
+    holder.execute(
+        "CREATE TRIGGER t_refuses BEFORE INSERT ON person "
+        "BEGIN SELECT RAISE(ROLLBACK, 'injected rollback mid-restore'); END"
+    )
+    holder.commit()
+    holder.close()
+
+    with pytest.raises(sqlite3.Error, match="injected rollback mid-restore"):
+        backup.restore_backup(archive.path, target)
+
+    check = connect(target)
+    try:
+        assert data_rows(check) == 0
+        assert not check.in_transaction
+    finally:
+        check.close()
+
+
+def test_a_directory_shadowing_a_table_member_is_refused_as_not_rows(tmp_path: Path) -> None:
+    """tar names members, and two members may share a name. When a directory is added under the
+    name a table's rows live at, `extractfile` yields nothing rather than the file that is also
+    there -- so the reader must say "that member holds no rows" instead of hashing an empty
+    stream and declaring the table restored with zero people (SPEC §12)."""
+    rows = b'{"id": "p1"}\n{"id": "p2"}\n'
+    (tmp_path / "manifest.json").write_text(
+        canonical_json(
+            {
+                "format": ARCHIVE_FORMAT,
+                "tables": [
+                    {
+                        "name": "person",
+                        "member": "person.jsonl",
+                        "sha256": hashlib.sha256(rows).hexdigest(),
+                        "rows": 2,
+                        "columns": ["id"],
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "person.jsonl").write_bytes(rows)
+    (tmp_path / "shadowdir").mkdir()
+
+    archive = tmp_path / "shadow.tar.gz"
+    with tarfile.open(archive, "w:gz") as tar:
+        tar.add(tmp_path / "manifest.json", arcname=MANIFEST_NAME)
+        tar.add(tmp_path / "person.jsonl", arcname="person.jsonl")
+        tar.add(tmp_path / "shadowdir", arcname="person.jsonl")
+
+    with pytest.raises(ArchiveFormatError, match="is a directory or link, not archived rows"):
+        backup.verify_archive(archive)

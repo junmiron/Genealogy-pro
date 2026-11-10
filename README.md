@@ -9,26 +9,34 @@ runtime — the app is fully functional without it).
 
 ## Status
 
-**M0 foundation complete, M1 in progress** — Tasks 0.1–0.10 and 1.1–1.16 delivered
+**M1 complete, except the two checkpoint items that need a model or a human** — Tasks 0.1–0.10 and
+1.1–1.17 delivered
 (CLI, domain model, dates, names, places, storage engine + migrations, provenance log + guarded
 repositories, graph traversal port, FTS5 search, lossless backup/restore, GEDCOM 5.5.1 inspect and
 import with a repair report and coverage-gap preview, evidence policy + scoring + validation +
-contradictions + tree projection, manual capture, regional name packs, the LM Studio bridge, and the
-review queue end to end — CLI, FastAPI and the React screen — and the tree view, person page and
-chronology, likewise over all three surfaces, and the provenance chain: click a conclusion and the
-whole reasoning path appears, verdict, witnesses, files, arithmetic and gaps included), and the
-contradictions view: `gpro conflicts` lists what still blocks a conclusion, with both sides and the
-documents behind each, and `gpro conflicts scan` finds the ones the corpus already contains — and the
-export: `gpro gedcom export` writes the database back out as a 5.5.1 file, deterministically, naming
-every field the format cannot carry.
+contradictions + tree projection, manual capture, region packs bound to a database, the LM Studio
+bridge, and the review queue end to end — CLI, FastAPI and the React screen — and the tree view,
+person page and chronology, likewise over all three surfaces, and the provenance chain: click a
+conclusion and the whole reasoning path appears, verdict, witnesses, files, arithmetic and gaps
+included), the contradictions view: `gpro conflicts` lists what still blocks a conclusion, with both
+sides and the documents behind each, and `gpro conflicts scan` finds the ones the corpus already
+contains, the export: `gpro gedcom export` writes the database back out as a 5.5.1 file,
+deterministically, naming every field the format cannot carry, and the coverage report: `gpro
+coverage` answers who has a source the proof gate can treat as proof and what the cheapest next step
+is for everyone else — in the CLI, at `/api/coverage` and on the dashboard. The M1 acceptance run
+against the shipped binary passes 26 of 27 SPEC §14 items; the 27th is the VLM transcription, which
+reports itself as blocked rather than faked.
 Progress ledger:
 [tasks/todo.md](tasks/todo.md).
 
 | Document | Purpose |
 |---|---|
 | [SPEC.md](SPEC.md) | Authoritative specification: architecture, domain model, confidence policy, commands, structure, style, testing, boundaries |
+| [CHANGELOG.md](CHANGELOG.md) | What shipped at each milestone, with the gate numbers that proved it |
 | [CAPABILITY-MAP.md](CAPABILITY-MAP.md) | Approved module map (18 modules), dependency direction, milestone build order M0–M6 |
 | [docs/adrs/](docs/adrs/) | Architecture decision records — why each contested choice was made and what it costs |
+| [docs/packs.md](docs/packs.md) | Region-pack contract: what a pack may declare, which declarations the engine actually reads, how to add one |
+| [docs/ui.md](docs/ui.md) | The `gpro serve` workspace: routes, connection handling, and the rule that the browser never decides |
 | [docs/DESIGN-REVIEW.md](docs/DESIGN-REVIEW.md) | Review of the v3 design and the reason each change was made |
 
 ## Design in three lines
@@ -60,7 +68,10 @@ uv run gpro person <person>              # identity, tree, chronology in one rea
 uv run gpro chain <claim>                  # one conclusion's full provenance chain        — implemented
 uv run gpro conflicts                      # disagreements still blocking proof            — implemented
 uv run gpro conflicts scan                 # compare every live conclusion and file what conflicts — implemented
-uv run gpro ai preflight                 # probe LM Studio; degrades visibly if off   — implemented
+uv run gpro coverage                       # who is sourced, who is not, and the next step    — implemented
+uv run gpro pack list                      # packs on disk and the one this database uses      — implemented
+uv run gpro pack set es-ES.galicia         # bind a region pack to this database               — implemented
+uv run gpro ai preflight                   # probe LM Studio; degrades visibly if off        — implemented
 uv run gpro serve                        # API on 127.0.0.1:8765 + built SPA          — implemented
 ```
 
@@ -76,9 +87,10 @@ media objects and the place queue. Re-importing the same export is a no-op for e
 means no error findings; exit `4` means the file or database was unusable, or the import aborted or
 skipped a record.
 
-Not built yet, and reported as such: `gpro ai preflight` (its bridge shipped in Task 1.9; the CLI
-entry point lands with the AI surfaces), the 7.0 writer and the provider adapters. Unbuilt commands
-exit `3` and name the task that will build them, so a stub can never look like working software.
+Not built yet, and reported as such: the 7.0 writer and the provider adapters. Unbuilt commands exit
+`3` and name the task that will build them, so a stub can never look like working software. The AI
+surfaces are built but opt-in: `gpro ai preflight` probes LM Studio and says plainly what is
+unavailable, and capture, tree, provenance, contradictions and GEDCOM all work with no model at all.
 
 **Writing a tree back out.** `gpro gedcom export out.ged` builds a 5.5.1 file from the database, not
 from a file that was read in: live people, families, sources, media, and every non-rejected

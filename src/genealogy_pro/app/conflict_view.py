@@ -26,6 +26,7 @@ from genealogy_pro.domain.ids import IdPrefix, new_id
 from genealogy_pro.domain.places import JurisdictionAssertion
 from genealogy_pro.evidence.conflict_scan import LocatedConflict, Statement, find_conflicts
 from genealogy_pro.evidence.contradictions import Assertion, AssertionKind, PlaceFacts
+from genealogy_pro.evidence.rescoring import rescore_claims
 from genealogy_pro.normalization.dates import parse_date
 from genealogy_pro.storage.repositories import (
     ClaimRepository,
@@ -406,6 +407,15 @@ def scan_conflicts(conn: sqlite3.Connection, person_id: str | None = None) -> Sw
                         severity=conflict.severity,
                     ),
                     reason=f"found by `gpro conflicts scan` ({conflict.comparison.value})",
+                )
+                #: Filing a disagreement changes the consistency component of every conclusion in
+                # it, so the sweep scores the claims it touched before it commits. A conflict on
+                # file that the stored score never saw is the same class of bug as an unscored
+                # claim: the evidence is recorded, and the number disagrees with it.
+                rescore_claims(
+                    conn,
+                    (side.claim_id for side in conflict.sides),
+                    reason="re-scored after a conflict was filed",
                 )
                 filed += 1
             except DuplicateContradictionError:

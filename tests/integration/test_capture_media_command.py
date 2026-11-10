@@ -22,6 +22,19 @@ def init_db(db_path: Path) -> None:
     assert main(["db", "init", "--db", str(db_path)]) == EXIT_OK
 
 
+def seed_person(db_path: Path, name: str) -> str:
+    """One person, inserted directly, so the capture test owns its fixture."""
+    person_id = "PER-0f1e2d3c4b5a6978"
+    conn = sqlite3.connect(db_path)
+    conn.execute(
+        "INSERT INTO person (id, normalized_name, created_at) VALUES (?, ?, ?)",
+        (person_id, name, "2026-10-30T09:00:00+00:00"),
+    )
+    conn.commit()
+    conn.close()
+    return person_id
+
+
 def row_count(db_path: Path, table: str) -> int:
     conn = sqlite3.connect(db_path)
     try:
@@ -150,3 +163,23 @@ def test_an_unknown_owner_is_refused_without_storing_anything(
     assert "no live person" in capsys.readouterr().err
     # The bytes may exist in the library; the research row must not.
     assert row_count(db_path, "media_object") == 0
+
+
+def test_capturing_the_same_file_twice_for_the_same_person_reports_no_second_link(
+    db_path: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The media object is content-addressed, and a link is idempotent. Saying "added" twice would
+    make one photograph look like two pieces of evidence (SPEC §6 rule 3: one write, one record)."""
+    photo = tmp_path / "acta.jpg"
+    photo.write_bytes(JPEG)
+    person_id = seed_person(db_path, "Soto, Ramona")
+
+    first = main(["capture", "media", str(photo), "--db", str(db_path), "--person", person_id])
+    second = main(["capture", "media", str(photo), "--db", str(db_path), "--person", person_id])
+
+    assert first == EXIT_OK and second == EXIT_OK
+    out = capsys.readouterr().out
+    assert "already in the library" in out
+    assert "link already existed" in out
+    assert row_count(db_path, "media_object") == 1
+    assert row_count(db_path, "media_link") == 1

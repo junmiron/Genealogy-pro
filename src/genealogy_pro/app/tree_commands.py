@@ -94,8 +94,17 @@ def _link_line(link: TreeLink, labels: Mapping[str, str]) -> str:
 
 
 def _labels(tree: TreeView) -> dict[str, str]:
-    """Person id to the name the tree already printed, so a line reads as people."""
-    return {node.person_id: node.label for node in tree.nodes}
+    """Person id to the name the tree knows, so a line reads as people.
+
+    Gap endpoints are included: the read saw them, named them, and reported why it did not draw
+    them. Leaving them as bare database keys in a contest note would make the disagreement about
+    two people read like a disagreement about two row ids.
+    """
+    labels = {node.person_id: node.label for node in tree.nodes}
+    for gap in tree.unproven:
+        labels.setdefault(gap.child_id, gap.child_label)
+        labels.setdefault(gap.parent_id, gap.parent_label)
+    return labels
 
 
 def _render_tree(tree: TreeView) -> None:
@@ -119,9 +128,14 @@ def _render_tree(tree: TreeView) -> None:
     if tree.unproven:
         print("\nasserted but not supported by the evidence")
         for gap in tree.unproven:
+            contest = (
+                "  [contested: " + "; ".join(_human(r, labels) for r in gap.conflict_reasons) + "]"
+                if gap.conflict_reasons
+                else ""
+            )
             print(
                 f"  {gap.child_label} <- {gap.parent_label}  {_band(gap.band)}  "
-                f"{_witnesses(gap.evidence_count)}  {gap.reason_code}: {gap.detail}"
+                f"{_witnesses(gap.evidence_count)}  {gap.reason_code}: {gap.detail}{contest}"
             )
     if tree.truncated:
         print(

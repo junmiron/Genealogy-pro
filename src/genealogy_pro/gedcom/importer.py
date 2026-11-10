@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from types import MappingProxyType
@@ -21,6 +21,7 @@ from typing import Final
 
 from genealogy_pro.domain.entities import Evidence, Provider, utcnow
 from genealogy_pro.domain.ids import IdPrefix, new_id
+from genealogy_pro.evidence.rescoring import rescore_claims
 from genealogy_pro.gedcom.gaps import PersonGap, coverage_gaps
 from genealogy_pro.gedcom.mapping import (
     ClaimDraft,
@@ -41,6 +42,7 @@ from genealogy_pro.gedcom.parse.records import parse
 from genealogy_pro.gedcom.repair import Finding, FindingCode, FindingSeverity
 from genealogy_pro.gedcom.tokenizer import tokenize
 from genealogy_pro.storage.codec import canonical_json
+from genealogy_pro.storage.pack_binding import month_vocabulary
 from genealogy_pro.storage.repositories import (
     CitationAssertion,
     ClaimAttachments,
@@ -160,6 +162,23 @@ class _Counters:
 
 
 @dataclass(frozen=True, slots=True)
+class ProgressStep:
+    """One chunk of a long import: how far a stage has got, out of how many records it holds."""
+
+    stage: str
+    done: int
+    total: int
+
+
+#: SPEC §13 writes the import target as "< 60 s with progress + repair report". A 30,000-record
+#: file takes seconds, and a tool that prints nothing while it works looks hung. A stage reports
+#: every 1,000 records and once more at its end; a stage with fewer than 1,000 records reports
+#: nothing, so a 35-person tree still produces exactly one report at the end.
+PROGRESS_INTERVAL: Final[int] = 1_000
+PROGRESS_THRESHOLD: Final[int] = 1_000
+
+
+@dataclass(frozen=True, slots=True)
 class _WriteContext:
     """What every write in one import shares: connection, clock, provider and counters."""
 
@@ -169,12 +188,28 @@ class _WriteContext:
     provider_id: str
     provider_name: str
     digest: str
+    progress: Callable[[ProgressStep], None] | None = None
+
+    def report(self, stage: str, done: int, total: int) -> None:
+        """Announce a chunk boundary, or the last record of a stage, for a long import."""
+        if self.progress is None or total < PROGRESS_THRESHOLD:
+            return
+        if done == total or done % PROGRESS_INTERVAL == 0:
+            self.progress(ProgressStep(stage=stage, done=done, total=total))
 
 
 def import_gedcom(
-    conn: sqlite3.Connection, request: ImportRequest, *, id_factory: IdFactory = new_id
+    conn: sqlite3.Connection,
+    request: ImportRequest,
+    *,
+    id_factory: IdFactory = new_id,
+    progress: Callable[[ProgressStep], None] | None = None,
 ) -> ImportResult:
     """Import one GEDCOM file, or run it and roll back when ``request.dry_run``.
+
+    `progress` is called with a `ProgressStep` for every 1,000 records of a long import (SPEC §13
+    names progress as part of the import target). It is called only for stages big enough to be
+    worth watching, so a small tree produces no progress lines at all.
 
     Raises:
         RepositoryError: the connection already holds a transaction. The import owns the
@@ -200,11 +235,17 @@ def import_gedcom(
             file_sha256=digest,
             file_name=request.file_name,
             retrieved_at=moment,
+            # A pack bound to this database extends the month vocabulary the dates are read with
+            # (SPEC §7). No pack means the shipped defaults, not a guessed region.
+            month_vocabulary=month_vocabulary(conn),
         ),
         id_factory=id_factory,
     )
     findings = (*parsed.findings, *drafts.findings)
     counters = _Counters()
+
+    if progress is not None and len(parsed.records) >= PROGRESS_THRESHOLD:
+        progress(ProgressStep(stage="records", done=len(parsed.records), total=len(parsed.records)))
 
     if conn.in_transaction:
         raise RepositoryError(
@@ -220,6 +261,7 @@ def import_gedcom(
             provider_id=provider.id,
             provider_name=provider.name,
             digest=digest,
+            progress=progress,
         )
         _write(ctx, drafts, request, findings, gaps)
     except BaseException:
@@ -284,8 +326,10 @@ def _write(
     person_ids = _write_people(ctx, drafts.people)
     _write_claims(ctx, drafts.claims, person_ids, source_ids)
     _write_media(ctx, drafts.media)
-    for raw in drafts.place_candidates:
+    place_total = len(drafts.place_candidates)
+    for index, raw in enumerate(drafts.place_candidates, start=1):
         _ensure_place(ctx, raw)
+        ctx.report("places", index, place_total)
     _record_summary(ctx, request, findings, gaps)
 
 
@@ -332,7 +376,9 @@ def _write_people(ctx: _WriteContext, drafts: Sequence[PersonDraft]) -> dict[str
     repo = PersonRepository(ctx.conn)
     variants = NameVariantRepository(ctx.conn)
     id_map: dict[str, str] = {}
-    for draft in drafts:
+    total = len(drafts)
+    for index, draft in enumerate(drafts, start=1):
+        ctx.report("people", index, total)
         found = _entity_by_ref(ctx, draft.external_refs)
         if found is None:
             repo.create(draft.person, reason="GEDCOM import", at=ctx.moment)
@@ -365,11 +411,19 @@ def _write_claims(
     person_ids: Mapping[str, str],
     source_ids: Mapping[SourceKey, str],
 ) -> None:
-    """Create or reuse each claim, attaching the supports it is missing (mapping doc section 4)."""
+    """Create or reuse each claim, attaching the supports it is missing (mapping doc section 4).
+
+    Every conclusion this stage touches is scored in the same transaction it was written in. An
+    import that leaves `score` NULL produces a tree with no band and a gate that can never admit
+    `PROVEN`, which is the difference between "the file was read" and "the evidence was judged".
+    """
     repo = ClaimRepository(ctx.conn)
     evidence = EvidenceRepository(ctx.conn)
     extracts = _ExtractIndex(evidence)
-    for draft in drafts:
+    total = len(drafts)
+    touched: list[str] = []
+    for index, draft in enumerate(drafts, start=1):
+        ctx.report("claims", index, total)
         claim = replace(draft.claim, subject_person_id=person_ids[draft.claim.subject_person_id])
         roles = tuple(
             replace(role, claim_id=claim.id, person_id=person_ids[role.person_id])
@@ -380,6 +434,7 @@ def _write_claims(
         if existing is not None:
             ctx.counters.touch("claim", existing, created=False)
             _attach_missing_supports(ctx, repo, existing, support_ids, citations)
+            touched.append(existing)
             continue
 
         repo.create(
@@ -391,6 +446,9 @@ def _write_claims(
         )
         _link_refs(ctx, draft.external_refs, claim.id)
         ctx.counters.touch("claim", claim.id, created=True)
+        touched.append(claim.id)
+
+    rescore_claims(ctx.conn, touched, reason="scored by GEDCOM import", at=ctx.moment)
 
 
 class _ExtractIndex:
@@ -477,7 +535,9 @@ def _attach_missing_supports(
 def _write_media(ctx: _WriteContext, drafts: Sequence[MediaDraft]) -> None:
     """Create each media object once: by its _UID, or by the URL when the record states none."""
     repo = MediaRepository(ctx.conn)
-    for draft in drafts:
+    total = len(drafts)
+    for index, draft in enumerate(drafts, start=1):
+        ctx.report("media", index, total)
         found = _entity_by_ref(ctx, draft.external_refs)
         if found is None and draft.media.url is not None:
             found = repo.find_by_url(draft.media.url)
@@ -488,6 +548,7 @@ def _write_media(ctx: _WriteContext, drafts: Sequence[MediaDraft]) -> None:
         repo.create(draft.media, reason="GEDCOM import", at=ctx.moment)
         _link_refs(ctx, draft.external_refs, draft.media.id)
         ctx.counters.add("media", created=1)
+        ctx.report("media", index, total)
 
 
 def _ensure_place(ctx: _WriteContext, raw: str) -> None:

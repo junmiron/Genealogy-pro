@@ -112,6 +112,13 @@ class UnshownLink:
     claim_ids: tuple[str, ...]
     reason_code: UnshownReason
     detail: str
+    #: Rivalry is detected over every asserted candidate, not only the ones strong enough to draw,
+    #: so a contest between two speculative mothers is reported as a contest (SPEC §4).
+    conflict_reasons: tuple[str, ...] = ()
+
+    @property
+    def unresolved_conflict(self) -> bool:
+        return bool(self.conflict_reasons)
 
 
 @dataclass(frozen=True, slots=True)
@@ -154,27 +161,28 @@ def project_parent_sets(
             page that shows weak links is a display choice and moves no policy number.
     """
     pairs = _collect_pairs(edges)
-
-    unshown: list[UnshownLink] = []
-    qualifying: dict[str, list[_Candidate]] = {}
-    for key, pair in pairs.items():
-        band = _band_of(pair.scores)
-        if band is None:
-            unshown.append(_unscored_link(key, pair, min_band))
-            continue
-        score = max(pair.scores)
-        if band.lower_bound < min_band.lower_bound:
-            unshown.append(_below_floor_link(key, pair, score=score, band=band, min_band=min_band))
-            continue
-        qualifying.setdefault(key[0], []).append(
-            _Candidate(parent_id=key[1], score=score, band=band, pair=pair)
+    asserted: dict[str, list[_Candidate]] = {}
+    for (child_id, parent_id), pair in pairs.items():
+        asserted.setdefault(child_id, []).append(
+            _Candidate(
+                parent_id=parent_id,
+                score=max(pair.scores) if pair.scores else None,
+                band=_band_of(pair.scores),
+                pair=pair,
+            )
         )
 
+    parent_sets: list[ProjectedParentSet] = []
+    unshown: list[UnshownLink] = []
+    for child_id in sorted(asserted):
+        candidates = sorted(asserted[child_id], key=lambda item: item.parent_id)
+        drawn, gaps = _project_one_child(child_id, candidates, slots or {}, min_band)
+        if drawn:
+            parent_sets.append(ProjectedParentSet(child_id, drawn, _caveat(drawn)))
+        unshown.extend(gaps)
+
     return TreeProjection(
-        parent_sets=tuple(
-            _project_one_child(child_id, qualifying[child_id], slots or {})
-            for child_id in sorted(qualifying)
-        ),
+        parent_sets=tuple(parent_sets),
         unshown=tuple(sorted(unshown, key=lambda link: (link.child_id, link.parent_id))),
     )
 
@@ -195,11 +203,15 @@ class _PairEvidence:
 
 @dataclass(frozen=True, slots=True)
 class _Candidate:
-    """One qualifying candidate parent, carried forward to conflict detection."""
+    """One asserted candidate parent, carried forward to conflict detection.
+
+    Every asserted pair is a candidate, whether or not it clears the drawing floor: rivalry is a
+    property of what the records assert, not of how strongly one side of it happens to score.
+    """
 
     parent_id: str
-    score: int
-    band: ConfidenceBand
+    score: int | None
+    band: ConfidenceBand | None
     pair: _PairEvidence
 
 
@@ -244,43 +256,47 @@ def _band_of(scores: tuple[int, ...]) -> ConfidenceBand | None:
 
 
 def _unscored_link(
-    key: tuple[str, str], pair: _PairEvidence, min_band: ConfidenceBand
+    child_id: str,
+    candidate: _Candidate,
+    min_band: ConfidenceBand,
+    conflict_reasons: tuple[str, ...],
 ) -> UnshownLink:
     """Report a link whose claims carry no score at all."""
     return UnshownLink(
-        child_id=key[0],
-        parent_id=key[1],
+        child_id=child_id,
+        parent_id=candidate.parent_id,
         score=None,
         band=None,
-        claim_ids=pair.claim_ids,
+        claim_ids=candidate.pair.claim_ids,
         reason_code=UnshownReason.UNSCORED,
         detail=(
             "this link was never scored -- no claim behind it carries a score, so its strength is "
             f"unknown and cannot clear the {min_band.value} floor (SPEC §5)"
         ),
+        conflict_reasons=conflict_reasons,
     )
 
 
 def _below_floor_link(
-    key: tuple[str, str],
-    pair: _PairEvidence,
-    *,
-    score: int,
+    child_id: str,
+    candidate: _Candidate,
     band: ConfidenceBand,
     min_band: ConfidenceBand,
+    conflict_reasons: tuple[str, ...],
 ) -> UnshownLink:
     """Report a link too weak to draw a line, naming the number and the floor it missed."""
     return UnshownLink(
-        child_id=key[0],
-        parent_id=key[1],
-        score=score,
+        child_id=child_id,
+        parent_id=candidate.parent_id,
+        score=candidate.score,
         band=band,
-        claim_ids=pair.claim_ids,
+        claim_ids=candidate.pair.claim_ids,
         reason_code=UnshownReason.BELOW_FLOOR,
         detail=(
-            f"the strongest claim on this link scores {score} ({band.value}), below the "
+            f"the strongest claim on this link scores {candidate.score} ({band.value}), below the "
             f"{min_band.value} floor SPEC §4 draws the tree at -- a gap to fill, not a link to hide"
         ),
+        conflict_reasons=conflict_reasons,
     )
 
 
@@ -305,26 +321,42 @@ def _slot_of(candidate: _Candidate, slots: Mapping[str, ParentSlot]) -> ParentSl
 
 
 def _project_one_child(
-    child_id: str, candidates: list[_Candidate], slots: Mapping[str, ParentSlot]
-) -> ProjectedParentSet:
-    """Attach slots and conflict reasons to one child's candidates, then order them by id."""
+    child_id: str,
+    candidates: list[_Candidate],
+    slots: Mapping[str, ParentSlot],
+    min_band: ConfidenceBand,
+) -> tuple[tuple[ProjectedParent, ...], list[UnshownLink]]:
+    """One child's candidates: those that draw a line, and those reported as gaps.
+
+    Rivalry is computed over *all* asserted candidates, before the floor is applied. Two
+    speculative mothers make the mother position disputed whether or not either of them is strong
+    enough to draw (SPEC §4: "never silently pick one"); deciding the contest only among the strong
+    ones would make a weak alternative vanish without a reason.
+    """
     rivals = _rival_slots(candidates, slots)
     too_many = len(candidates) > 2
 
-    parents = tuple(
-        ProjectedParent(
-            child_id=child_id,
-            parent_id=candidate.parent_id,
-            slot=_slot_of(candidate, slots),
-            score=candidate.score,
-            band=candidate.band,
-            claim_ids=candidate.pair.claim_ids,
-            conflict_reasons=_reasons_for(candidate, candidates, slots, rivals, too_many),
-        )
-        for candidate in sorted(candidates, key=lambda item: item.parent_id)
-    )
-
-    return ProjectedParentSet(child_id=child_id, parents=parents, caveat=_caveat(parents))
+    drawn: list[ProjectedParent] = []
+    gaps: list[UnshownLink] = []
+    for candidate in candidates:
+        reasons = _reasons_for(candidate, candidates, slots, rivals, too_many)
+        if candidate.band is None:
+            gaps.append(_unscored_link(child_id, candidate, min_band, reasons))
+        elif candidate.band is not None and candidate.band.lower_bound < min_band.lower_bound:
+            gaps.append(_below_floor_link(child_id, candidate, candidate.band, min_band, reasons))
+        else:
+            drawn.append(
+                ProjectedParent(
+                    child_id=child_id,
+                    parent_id=candidate.parent_id,
+                    slot=_slot_of(candidate, slots),
+                    score=candidate.score,
+                    band=candidate.band,
+                    claim_ids=candidate.pair.claim_ids,
+                    conflict_reasons=reasons,
+                )
+            )
+    return tuple(drawn), gaps
 
 
 def _rival_slots(

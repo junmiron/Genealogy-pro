@@ -221,3 +221,53 @@ def test_the_prompt_hash_is_derived_from_the_prompt_that_actually_ran() -> None:
     """
     assert hashlib.sha256(_PROMPT.encode("utf-8")).hexdigest() == EXTRACTION_PROMPT_HASH
     assert len(EXTRACTION_PROMPT_HASH) == 64
+
+
+# ---------------------------------------------------------------- the shape is part of the contract
+#
+# A model that returns the right idea in the wrong structure is not a partial answer; it is an
+# answer we cannot audit. Every case below is refused with the field group named, so the review
+# queue can say which part of the page the model mangled.
+
+
+def test_an_unknown_field_group_is_refused_rather_than_ignored() -> None:
+    """A group we do not know would be silently dropped, and the researcher would never learn that
+    the model tried to say something."""
+    with pytest.raises(AiProtocolError, match="unknown field group"):
+        extract({"persons": [], "sentences": ["the model invented a new group"]})
+
+
+def test_a_field_group_that_is_not_a_list_is_refused() -> None:
+    with pytest.raises(AiProtocolError, match="persons: expected a list"):
+        extract({"persons": "Maria Ximenez"})
+
+
+def test_a_person_entry_that_is_not_an_object_is_refused() -> None:
+    with pytest.raises(AiProtocolError, match="entries must be objects"):
+        extract({"persons": ["Maria Ximenez"]})
+
+
+def test_an_entry_with_no_quote_is_refused() -> None:
+    """A value with no quoted source text cannot be checked against the page (SPEC §6 rule 2)."""
+    with pytest.raises(AiProtocolError, match="needs a string 'quote'"):
+        extract({"persons": [{"name": "Maria Ximenez"}]})
+
+
+def test_a_date_group_that_is_not_a_list_is_refused() -> None:
+    with pytest.raises(AiProtocolError, match="dates: expected a list"):
+        extract({"dates": {"value": "1843", "quote": "ano 1843"}})
+
+
+def test_a_date_entry_that_is_not_an_object_is_refused() -> None:
+    with pytest.raises(AiProtocolError, match="dates: entries must be objects"):
+        extract({"dates": ["1843"]})
+
+
+def test_a_relationship_group_that_is_not_a_list_is_refused() -> None:
+    with pytest.raises(AiProtocolError, match="relationships: expected a list"):
+        extract({"relationships": {"type": "parent"}})
+
+
+def test_a_relationship_entry_that_is_not_an_object_is_refused() -> None:
+    with pytest.raises(AiProtocolError, match="relationships: entries must be objects"):
+        extract({"relationships": ["Jose Ximenez is the parent of Maria Ximenez"]})

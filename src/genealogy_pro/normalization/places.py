@@ -382,7 +382,7 @@ def _narrow_matches(
 
 def _accept_single(parsed: ParsedPlace, specific: str, entry: CatalogEntry) -> Resolution:
     """Accept a unique name only while the enclosing places do not contradict it."""
-    if len(parsed.labels) > 1 and not _enclosing_agrees(entry, parsed.labels[1:]):
+    if not _enclosing_agrees(entry, parsed.labels[1:]):
         return PlaceCandidate(
             raw=parsed.raw,
             components=parsed.labels,

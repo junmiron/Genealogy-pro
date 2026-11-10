@@ -4,12 +4,12 @@ The implementation of :class:`~genealogy_pro.domain.graph.GraphStore` for the sy
 things are worth stating before the SQL, because they explain shapes in it that would otherwise look
 like paranoia.
 
-**Every walk is bounded twice.** `max_depth` bounds generations; a visited path bounds cycles. The
-depth cap cannot save us from a cycle -- an adoption loop repeats forever inside two generations --
-so each row carries the pipe-delimited set of people already on its path and refuses to step onto it
-again (`instr(visited, '|' || id || '|') = 0`). Claim data asserting that A descends from B and B
-from A is a mistake a researcher can make with two GEDCOM imports; it must produce a short answer,
-not a hung application.
+**Every walk is bounded twice.** `max_depth` bounds generations; the walk never steps onto a person
+it has already reached at a shallower generation. The depth cap cannot save us from a cycle -- an
+adoption loop repeats forever inside two generations -- so the recursion is keyed on *people*: a
+conclusion is emitted only when its far end has not already been reached higher up the walk. A claim
+corpus asserting that A descends from B and B from A is a mistake a researcher can make with two
+GEDCOM imports; it must produce a short answer, not a hung application.
 
 **Nothing here decides which claims count.** `statuses` arrives from the caller on every traversal.
 Storage that quietly preferred `PROVEN` claims would hide competing hypotheses exactly when a
@@ -49,8 +49,13 @@ from genealogy_pro.domain.graph import (
 from genealogy_pro.storage.codec import json_tuple
 from genealogy_pro.storage.repositories import RepositoryError, read_vocabulary
 
-#: One edge per row of the recursive walk. `visited` is `|id|id|...|`, so membership is a substring
-#: test rather than a re-join back onto the CTE (which SQLite forbids inside its own recursion).
+#: One row per person the walk reaches, and one conclusion per claim leaving a reached person.
+#:
+#: The recursion is keyed on *people*, not on paths: `frontier` holds a person at a generation, and
+#: `UNION` (not `UNION ALL`) means a person reached by two routes is walked once per generation, not
+#: once per route. The row count is therefore bounded by people times the depth ceiling, not by the
+#: number of ways to cross a pedigree -- which is what makes SPEC §13's traversal target reachable
+#: on a corpus with rival parent claims and collapsed branches.
 #:
 #: The status predicate answers three cases, not two. A claim whose status was requested draws the
 #: tree; a claim whose status is known but not requested does not; and a claim holding a word that
@@ -59,46 +64,46 @@ from genealogy_pro.storage.repositories import RepositoryError, read_vocabulary
 #: a bad restore would vanish from a family tree silently, when SPEC §4 says an unknown vocabulary
 #: value must block rather than pass.
 _LINEAGE_SQL_TEMPLATE: Final[str] = """
-WITH RECURSIVE walk(from_id, to_id, claim_id, status, score, depth, visited, role) AS (
-    SELECT cr_origin.person_id,
-           cr_target.person_id,
-           c.id,
-           c.status,
-           c.score,
-           1,
-           '|' || cr_origin.person_id || '|' || cr_target.person_id || '|',
-           {parent_role_expr}
-      FROM claim_role cr_origin
+WITH RECURSIVE frontier(person_id, depth) AS (
+    SELECT :person, 0
+    UNION
+    SELECT cr_target.person_id, frontier.depth + 1
+      FROM frontier
+      JOIN claim_role cr_origin
+        ON cr_origin.role IN ({origin_roles}) AND cr_origin.person_id = frontier.person_id
       JOIN claim c
         ON c.id = cr_origin.claim_id AND c.tombstoned_at IS NULL
       JOIN claim_role cr_target
         ON cr_target.claim_id = c.id AND cr_target.role IN ({target_roles})
-     WHERE cr_origin.role IN ({origin_roles})
-       AND cr_origin.person_id = :person
+     WHERE frontier.depth < :max_depth
        AND cr_target.person_id <> cr_origin.person_id
        AND {status_filter}
-    UNION ALL
-    SELECT walk.to_id,
-           cr_target.person_id,
-           c.id,
-           c.status,
-           c.score,
-           walk.depth + 1,
-           walk.visited || cr_target.person_id || '|',
-           {parent_role_expr}
-      FROM walk
-      JOIN claim_role cr_origin
-        ON cr_origin.role IN ({origin_roles}) AND cr_origin.person_id = walk.to_id
-      JOIN claim c
-        ON c.id = cr_origin.claim_id AND c.tombstoned_at IS NULL
-      JOIN claim_role cr_target
-        ON cr_target.claim_id = c.id AND cr_target.role IN ({target_roles})
-     WHERE walk.depth < :max_depth
-       AND instr(walk.visited, '|' || cr_target.person_id || '|') = 0
-       AND {status_filter}
+),
+generation AS (
+    SELECT person_id, MIN(depth) AS depth
+      FROM frontier
+     GROUP BY person_id
 )
-SELECT from_id, to_id, claim_id, status, score, depth, role
-  FROM walk
+SELECT cr_origin.person_id AS from_id,
+       cr_target.person_id AS to_id,
+       c.id AS claim_id,
+       c.status AS status,
+       c.score AS score,
+       generation.depth + 1 AS depth,
+       {parent_role_expr} AS role
+  FROM generation
+  JOIN claim_role cr_origin
+    ON cr_origin.role IN ({origin_roles}) AND cr_origin.person_id = generation.person_id
+  JOIN claim c
+    ON c.id = cr_origin.claim_id AND c.tombstoned_at IS NULL
+  JOIN claim_role cr_target
+    ON cr_target.claim_id = c.id AND cr_target.role IN ({target_roles})
+  JOIN generation target_generation
+    ON target_generation.person_id = cr_target.person_id
+ WHERE generation.depth < :max_depth
+   AND cr_target.person_id <> cr_origin.person_id
+   AND target_generation.depth >= generation.depth
+   AND {status_filter}
  ORDER BY depth, claim_id, to_id
 """
 
@@ -292,24 +297,12 @@ def _lineage_sql(direction: _Direction, status_count: int) -> str:
 #: `role` reports the stated position of that parent end, exactly as the directed walks do, so
 #: projection still reads a stated `mother` rather than re-guessing one (ADR-012).
 _RELATIVES_SQL_TEMPLATE: Final[str] = """
-WITH RECURSIVE walk(
-    from_id, to_id, claim_id, status, score, depth, visited,
-    child_id, parent_id, role
-) AS (
-    SELECT cr_origin.person_id,
-           cr_target.person_id,
-           c.id,
-           c.status,
-           c.score,
-           1,
-           '|' || cr_origin.person_id || '|' || cr_target.person_id || '|',
-           CASE WHEN cr_origin.role = :child_role
-                THEN cr_origin.person_id ELSE cr_target.person_id END,
-           CASE WHEN cr_origin.role = :child_role
-                THEN cr_target.person_id ELSE cr_origin.person_id END,
-           CASE WHEN cr_origin.role = :child_role
-                THEN cr_target.role ELSE cr_origin.role END
-      FROM claim_role cr_origin
+WITH RECURSIVE frontier(person_id, depth) AS (
+    SELECT :person, 0
+    UNION
+    SELECT cr_target.person_id, frontier.depth + 1
+      FROM frontier
+      JOIN claim_role cr_origin ON cr_origin.person_id = frontier.person_id
       JOIN claim c
         ON c.id = cr_origin.claim_id AND c.tombstoned_at IS NULL
       JOIN claim_role cr_target
@@ -317,38 +310,39 @@ WITH RECURSIVE walk(
        AND cr_target.person_id <> cr_origin.person_id
        AND ((cr_origin.role = :child_role AND cr_target.role IN ({parent_roles}))
             OR (cr_origin.role IN ({parent_roles}) AND cr_target.role = :child_role))
-     WHERE cr_origin.person_id = :person
+     WHERE frontier.depth < :max_depth
        AND {status_filter}
-    UNION ALL
-    SELECT walk.to_id,
-           cr_target.person_id,
-           c.id,
-           c.status,
-           c.score,
-           walk.depth + 1,
-           walk.visited || cr_target.person_id || '|',
-           CASE WHEN cr_origin.role = :child_role
-                THEN cr_origin.person_id ELSE cr_target.person_id END,
-           CASE WHEN cr_origin.role = :child_role
-                THEN cr_target.person_id ELSE cr_origin.person_id END,
-           CASE WHEN cr_origin.role = :child_role
-                THEN cr_target.role ELSE cr_origin.role END
-      FROM walk
-      JOIN claim_role cr_origin
-        ON cr_origin.person_id = walk.to_id
-      JOIN claim c
-        ON c.id = cr_origin.claim_id AND c.tombstoned_at IS NULL
-      JOIN claim_role cr_target
-        ON cr_target.claim_id = c.id
-       AND cr_target.person_id <> cr_origin.person_id
-       AND ((cr_origin.role = :child_role AND cr_target.role IN ({parent_roles}))
-            OR (cr_origin.role IN ({parent_roles}) AND cr_target.role = :child_role))
-     WHERE walk.depth < :max_depth
-       AND instr(walk.visited, '|' || cr_target.person_id || '|') = 0
-       AND {status_filter}
+),
+generation AS (
+    SELECT person_id, MIN(depth) AS depth
+      FROM frontier
+     GROUP BY person_id
 )
-SELECT claim_id, child_id, parent_id, status, score, depth, role
-  FROM walk
+SELECT c.id AS claim_id,
+       CASE WHEN cr_origin.role = :child_role
+            THEN cr_origin.person_id ELSE cr_target.person_id END AS child_id,
+       CASE WHEN cr_origin.role = :child_role
+            THEN cr_target.person_id ELSE cr_origin.person_id END AS parent_id,
+       c.status AS status,
+       c.score AS score,
+       generation.depth + 1 AS depth,
+       CASE WHEN cr_origin.role = :child_role
+            THEN cr_target.role ELSE cr_origin.role END AS role
+  FROM generation
+  JOIN claim_role cr_origin ON cr_origin.person_id = generation.person_id
+  JOIN claim c
+    ON c.id = cr_origin.claim_id AND c.tombstoned_at IS NULL
+  JOIN claim_role cr_target
+    ON cr_target.claim_id = c.id
+   AND cr_target.person_id <> cr_origin.person_id
+   AND ((cr_origin.role = :child_role AND cr_target.role IN ({parent_roles}))
+        OR (cr_origin.role IN ({parent_roles}) AND cr_target.role = :child_role))
+  JOIN generation target_generation
+    ON target_generation.person_id = cr_target.person_id
+ WHERE generation.depth < :max_depth
+   AND cr_target.person_id <> cr_origin.person_id
+   AND target_generation.depth >= generation.depth
+   AND {status_filter}
  ORDER BY depth, claim_id, parent_id
 """
 

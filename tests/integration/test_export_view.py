@@ -37,7 +37,7 @@ from genealogy_pro.domain.enums import (
 )
 from genealogy_pro.domain.ids import IdPrefix, new_id
 from genealogy_pro.gedcom.importer import ImportRequest, import_gedcom
-from genealogy_pro.storage import provenance_log
+from genealogy_pro.storage import fts, provenance_log
 from genealogy_pro.storage.engine import connect, foreign_key_check
 from genealogy_pro.storage.migrator import init_database
 from genealogy_pro.storage.repositories import (
@@ -394,6 +394,10 @@ def test_every_count_in_the_report_matches_the_rows_on_disk(db: sqlite3.Connecti
             "SELECT COUNT(*) FROM person WHERE tombstoned_at IS NOT NULL"
         ).fetchone()[0],
         "research questions": db.execute("SELECT COUNT(*) FROM research_question").fetchone()[0],
+        "the producer's photo display tags": db.execute(
+            "SELECT COUNT(*) FROM media_object"
+            " WHERE tombstoned_at IS NULL AND (url IS NOT NULL OR path IS NOT NULL)"
+        ).fetchone()[0],
     }
     for entry in result.losses:
         if entry.item in expected:
@@ -537,6 +541,34 @@ def test_a_living_person_flag_is_reported_as_a_loss(db: sqlite3.Connection) -> N
     assert entry.count == 1
     assert result.living_persons == 1
     assert "GEDCOM has no living flag" in render_export_report(result, None)
+
+
+def test_a_photo_written_from_the_model_reports_the_display_tags_it_cannot_carry(
+    db: sqlite3.Connection,
+) -> None:
+    """An OBJE record rebuilt from rows carries the file, its type and its _UID. The producer's
+    display tags never entered the research model, so a rebuilt export cannot reproduce them --
+    and SPEC §12 says that must be said out loud, not left for the researcher to discover by
+    comparing two files."""
+    corpus = Corpus(db)
+    corpus.person("Outeiro, Aurora", given="Aurora", surname="Outeiro")
+    MediaRepository(db).create(
+        MediaObject(
+            id=new_id(IdPrefix.MEDIA),
+            mime_type="image/jpeg",
+            url="https://images.example/photograph-7.jpg",
+        ),
+        reason="fixture",
+    )
+    result = build_export(db)
+    report = render_export_report(result, None)
+
+    entry = next(
+        entry for entry in result.losses if entry.item == "the producer's photo display tags"
+    )
+    assert entry.count == result.media == 1
+    assert "_PHOTO_RIN" in report and "_CUTOUT" in report
+    assert "%" not in report
 
 
 def test_a_parent_role_with_no_position_is_flagged_not_invented(db: sqlite3.Connection) -> None:
@@ -691,6 +723,78 @@ def test_witness_text_survives_the_escape_table_round_trip(tmp_path: Path) -> No
         second.close()
 
 
+def test_the_real_sample_keeps_every_married_surname_it_states(tmp_path: Path) -> None:
+    """SPEC §4: a `_MARNM` surname is a first-class name, not display metadata.
+
+    MyHeritage writes it as a level-2 line under `NAME`, which a level-1-only reader misses. This
+    runs the actual export: nine individuals state a married surname, and all nine must end up as
+    searchable variants on the person whose row carries the paternal one.
+    """
+    files = sorted(FIXTURE_DIR.glob("*.ged"))
+    if not files:
+        pytest.skip("the MyHeritage fixture is not present")
+
+    database = tmp_path / "marnm.db"
+    init_database(database)
+    conn = connect(database)
+    try:
+        import_gedcom(
+            conn,
+            ImportRequest(
+                data=files[0].read_bytes(),
+                file_name=files[0].name,
+                retrieved_at=MOMENT,
+            ),
+        )
+        rows = conn.execute(
+            "SELECT p.normalized_name, v.variant_name, v.kind FROM name_variant v"
+            " JOIN person p ON p.id = v.person_id ORDER BY v.variant_name, p.normalized_name"
+        ).fetchall()
+    finally:
+        conn.close()
+
+    assert len(rows) == 9, "the sample states nine married surnames; none may be dropped"
+    assert {row["kind"] for row in rows} == {"married"}
+    assert {row["variant_name"] for row in rows} == {
+        "Borrego",
+        "Giampietro",
+        "Lions",
+        "Lubieniecka",
+        "Lubieniecki",
+        "Miron",
+        "Piovano",
+        "Vernazza",
+    }
+
+
+def test_a_search_for_a_married_surname_finds_the_person(tmp_path: Path) -> None:
+    """The index exists so a woman is findable under either surname (SPEC §4, profile req. 2)."""
+    files = sorted(FIXTURE_DIR.glob("*.ged"))
+    if not files:
+        pytest.skip("the MyHeritage fixture is not present")
+
+    database = tmp_path / "marnm_search.db"
+    init_database(database)
+    conn = connect(database)
+    try:
+        import_gedcom(
+            conn,
+            ImportRequest(
+                data=files[0].read_bytes(),
+                file_name=files[0].name,
+                retrieved_at=MOMENT,
+            ),
+        )
+        hits = fts.search_people(conn, "Miron")
+        names = [hit.normalized_name for hit in hits]
+    finally:
+        conn.close()
+
+    assert any("Lubieniecki" in name for name in names), (
+        "Susana is indexed under her married surname while her row carries the paternal one"
+    )
+
+
 def test_import_export_reimport_of_a_real_file_keeps_the_people(tmp_path: Path) -> None:
     """SPEC §14 acceptance 6 against the fixture this project already reads."""
     files = sorted(FIXTURE_DIR.glob("*.ged"))
@@ -724,6 +828,54 @@ def test_import_export_reimport_of_a_real_file_keeps_the_people(tmp_path: Path) 
         assert foreign_key_check(second) == ()
     finally:
         second.close()
+
+
+def test_reimporting_our_own_export_into_the_same_database_duplicates_nothing(
+    tmp_path: Path,
+) -> None:
+    """The M1 checkpoint round-trip: the file we write can be read back by us without inventing
+    a second copy of anybody. Re-import lands on the same rows through the `_UID` keys the export
+    registered (SPEC §6 rule 6), so the people, their conclusions and their images are unchanged."""
+    files = sorted(FIXTURE_DIR.glob("*.ged"))
+    if not files:
+        pytest.skip("the MyHeritage fixture is not present")
+
+    database = tmp_path / "round_trip.db"
+    init_database(database)
+    conn = connect(database)
+    try:
+        import_gedcom(
+            conn,
+            ImportRequest(
+                data=files[0].read_bytes(),
+                file_name=files[0].name,
+                retrieved_at=MOMENT,
+            ),
+        )
+        first = write_export(conn, tmp_path / "out_a.ged")
+        second = write_export(conn, tmp_path / "out_b.ged")
+        assert first.data == second.data, "the same database must write the same file twice"
+
+        before = research_model(conn)
+        people_before = conn.execute("SELECT COUNT(*) FROM person").fetchone()[0]
+        claims_before = conn.execute("SELECT COUNT(*) FROM claim").fetchone()[0]
+        media_before = conn.execute("SELECT COUNT(*) FROM media_object").fetchone()[0]
+
+        again = import_gedcom(
+            conn,
+            ImportRequest(data=first.data, file_name="out_a.ged", retrieved_at=MOMENT),
+        )
+
+        assert again.errors == 0
+        assert again.counts["person"].created == 0
+        assert again.counts["person"].reused == people_before
+        assert conn.execute("SELECT COUNT(*) FROM person").fetchone()[0] == people_before
+        assert conn.execute("SELECT COUNT(*) FROM claim").fetchone()[0] == claims_before
+        assert conn.execute("SELECT COUNT(*) FROM media_object").fetchone()[0] == media_before
+        assert research_model(conn) == before, "the model round-trips; nothing was invented"
+        assert foreign_key_check(conn) == ()
+    finally:
+        conn.close()
 
 
 def test_identity_keys_are_registered_so_a_reimport_matches_instead_of_duplicating(

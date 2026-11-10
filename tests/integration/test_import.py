@@ -560,3 +560,31 @@ def test_summary_lists_only_the_kinds_that_moved_and_counts_each_severity() -> N
         "  claim: 0 created, 0 updated, 7 reused",
         "findings: 1 error(s), 1 warning(s); coverage gaps: 0 individual(s)",
     ]
+
+
+def test_an_import_refuses_to_roll_back_a_transaction_sqlite_already_closed(
+    db: sqlite3.Connection,
+) -> None:
+    """SPEC §6 rule 5: the writer rolls back only a transaction it still owns.
+
+    A trigger that ends the transaction from inside a statement (`RAISE(ROLLBACK)`) leaves the
+    importer's `ROLLBACK` nothing to roll back. The guard checks `in_transaction` first, so the
+    researcher sees the sqlite error that actually stopped the import rather than a second
+    exception about a transaction that is already gone.
+    """
+    db.execute(
+        "CREATE TRIGGER t_refuses BEFORE INSERT ON person "
+        "BEGIN SELECT RAISE(ROLLBACK, 'injected rollback mid-import'); END"
+    )
+    db.commit()
+
+    gedcom = b"0 HEAD\r\n1 CHAR UTF-8\r\n0 @I1@ INDI\r\n1 NAME Rollback, Test\r\n0 TRLR\r\n"
+
+    with pytest.raises(sqlite3.Error, match="injected rollback mid-import"):
+        import_gedcom(
+            db,
+            ImportRequest(data=gedcom, file_name="trigger.ged", retrieved_at=MOMENT),
+        )
+
+    assert count(db, "person") == 0
+    assert not db.in_transaction

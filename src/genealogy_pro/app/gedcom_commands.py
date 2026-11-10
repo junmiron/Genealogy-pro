@@ -17,13 +17,27 @@ from pathlib import Path
 from genealogy_pro.app.exit_codes import EXIT_FAILURE, EXIT_OK
 from genealogy_pro.app.export_view import render_export_report, write_export
 from genealogy_pro.gedcom.gaps import coverage_gaps, render_gap_preview
-from genealogy_pro.gedcom.importer import ImportRequest, import_gedcom, render_import_summary
+from genealogy_pro.gedcom.importer import (
+    ImportRequest,
+    ProgressStep,
+    import_gedcom,
+    render_import_summary,
+)
 from genealogy_pro.gedcom.parse.records import parse
 from genealogy_pro.gedcom.repair import FindingSeverity
 from genealogy_pro.gedcom.report import render_findings, render_repair_report
 from genealogy_pro.gedcom.tokenizer import tokenize
 from genealogy_pro.storage.engine import EngineError, connect
 from genealogy_pro.storage.repositories import RepositoryError
+
+
+def _report_progress(step: ProgressStep) -> None:
+    """Print one import chunk on stderr, keeping stdout for the report the researcher reads.
+
+    Progress is a status line, not part of the repair report: piping `gpro gedcom import` output to
+    a file should capture the report, not the heartbeat.
+    """
+    print(f"  {step.stage}: {step.done} of {step.total}", file=sys.stderr, flush=True)
 
 
 def handle_gedcom_inspect(args: argparse.Namespace) -> int:
@@ -78,6 +92,7 @@ def handle_gedcom_import(args: argparse.Namespace) -> int:
         result = import_gedcom(
             conn,
             ImportRequest(data=data, file_name=path.name, dry_run=bool(args.dry_run)),
+            progress=_report_progress,
         )
     except (EngineError, sqlite3.Error, RepositoryError) as exc:
         print(f"gpro gedcom import: {exc}", file=sys.stderr)

@@ -353,6 +353,17 @@ _LOSS_QUERIES: Final[tuple[tuple[str, str, str, str, str], ...]] = (
         "only _UID is written, and only by this tool; a key another site minted has no GEDCOM tag",
         "the original keys stay here, so that site's file still matches on the next import",
     ),
+    (
+        "media_object",
+        "tombstoned_at IS NULL AND (url IS NOT NULL OR path IS NOT NULL)",
+        "the producer's photo display tags",
+        "a media record rebuilt from the model carries the file, its type and its _UID only: "
+        "how the exporting site cropped, positioned, sized or linked an image (_PHOTO_RIN, "
+        "_MEDI, _POSITION, _CUTOUT, _FILESIZE, _PARENTPHOTO, _PERSONALPHOTO, _PARENTRIN) is "
+        "display metadata that never entered the research model (mapping doc §10)",
+        "the export you imported still holds them line for line; the media viewer here shows "
+        "the file, its type and its transcription",
+    ),
 )
 
 

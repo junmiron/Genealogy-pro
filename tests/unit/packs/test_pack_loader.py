@@ -239,7 +239,7 @@ def test_catalog_entries_arrive_as_engine_objects(tmp_path: Path) -> None:
 
 def test_packs_import_nothing_below_them() -> None:
     """Boundary (CAPABILITY-MAP): packs feed domain and normalization; nothing feeds on packs."""
-    packs_dir = Path(__file__).resolve().parents[2] / "src" / "genealogy_pro" / "packs"
+    packs_dir = Path(__file__).resolve().parents[3] / "src" / "genealogy_pro" / "packs"
     forbidden = ("storage", "evidence", "ai", "providers", "app", "capture", "gedcom")
     for file in packs_dir.glob("*.py"):
         for node in ast.walk(ast.parse(file.read_text(encoding="utf-8"))):
@@ -248,3 +248,151 @@ def test_packs_import_nothing_below_them() -> None:
                 assert not any(part in forbidden for part in parts), (
                     f"{file.name} imports {node.module}"
                 )
+
+
+# ---------------------------------------------------------------- every guard is driven
+
+# Each guard in the loader is a refusal a researcher can hit by hand-editing a YAML file. A
+# branch no test reaches is a branch that will fail differently than advertised the first time
+# someone types it.
+
+
+@pytest.mark.parametrize(
+    ("mutate", "needle"),
+    [
+        (lambda d: d.update(record_types=[{"id": "a", "tier": 1, "note": "typo"}]), "sub-field"),
+        (
+            lambda d: d.update(record_types=[{"id": "a", "tier": 1, "expected_fields": "date"}]),
+            "expected_fields",
+        ),
+        (lambda d: d.update(record_types=[{"id": "a", "tier": 1, "authority": 7}]), "authority"),
+        (
+            lambda d: d.update(record_types=[{"id": "a", "tier": 1, "from_year": True}]),
+            "from_year",
+        ),
+        (lambda d: d.update(naming={"surname_order": "paternal"}), "surname_order"),
+        (lambda d: d.update(name_variant_rules=["Bad Rule"]), "lowercase"),
+        (lambda d: d.update(corridors=["IT.bad -> it-IT.test"]), "pack id shape"),
+        (lambda d: d.update(hypocorisms=[["pepe", "\u0301"]]), "folds to nothing"),
+        (lambda d: d.update(months={1: "janeiro"}), "non-empty list of spellings"),
+        (lambda d: d.update(place_levels={"keywords": ["parroquia"]}), "word to level name"),
+        (lambda d: d.update(catalog=[{"label": "Roma", "level": ""}]), "a level is required"),
+        (
+            lambda d: d.update(
+                catalog=[{"label": "Roma", "level": "city", "parents": [{"parent_label": "Lazio"}]}]
+            ),
+            "level is required",
+        ),
+        (
+            lambda d: d.update(
+                catalog=[
+                    {
+                        "label": "Roma",
+                        "level": "city",
+                        "parents": [
+                            {"parent_label": "Lazio", "level": "region", "parent_authority_id": "x"}
+                        ],
+                    }
+                ]
+            ),
+            "parent_authority_id",
+        ),
+        (
+            lambda d: d.update(
+                catalog=[
+                    {
+                        "label": "Roma",
+                        "level": "city",
+                        "parents": [
+                            {"parent_label": "Lazio", "level": "region", "from_year": "1800"}
+                        ],
+                    }
+                ]
+            ),
+            "years must be integers",
+        ),
+    ],
+)
+def test_each_hand_edit_the_loader_guarded_is_refused_by_name(
+    tmp_path: Path, mutate: object, needle: str
+) -> None:
+    data = {k: (list(v) if isinstance(v, list) else v) for k, v in MINIMAL.items()}
+    mutate(data)  # type: ignore[operator]
+    with pytest.raises(PackValidationError, match=needle):
+        load_pack(write_pack(tmp_path, data))
+
+
+def test_an_empty_hypocorism_group_is_skipped_not_invented(tmp_path: Path) -> None:
+    """A group with no members declares nothing, so there is nothing to refuse."""
+    pack = load_pack(write_pack(tmp_path, {**MINIMAL, "hypocorisms": [[]]}))
+    assert pack.hypocorisms == ()
+
+
+def test_an_entry_with_no_chain_is_a_valid_entry_without_one(tmp_path: Path) -> None:
+    """A catalog entry may name a place and say nothing about its parents (Task 1.8)."""
+    data = {**MINIMAL, "catalog": [{"label": "Roma", "level": "city", "authority_id": "Q220"}]}
+    pack = load_pack(write_pack(tmp_path, data))
+    assert pack.catalog[0].parents == ()
+
+
+def test_a_parent_link_may_carry_no_authority(tmp_path: Path) -> None:
+    data = {
+        **MINIMAL,
+        "catalog": [
+            {
+                "label": "Roma",
+                "level": "city",
+                "parents": [{"parent_label": "Lazio", "level": "region", "from_year": 1800}],
+            }
+        ],
+    }
+    pack = load_pack(write_pack(tmp_path, data))
+    parent = pack.catalog[0].parents[0]
+    assert parent.parent_authority_id is None
+    assert parent.from_year == 1800
+
+
+def test_a_pack_with_no_months_leaves_the_vocabulary_alone(tmp_path: Path) -> None:
+    """Setting a pack that declares no month data must not change how dates read."""
+    pack = load_pack(write_pack(tmp_path, MINIMAL))
+    assert pack.months == {}
+    assert pack.month_vocabulary(DEFAULT_MONTH_VOCABULARY) is DEFAULT_MONTH_VOCABULARY
+
+
+def test_a_pack_with_no_place_levels_leaves_the_tiers_alone(tmp_path: Path) -> None:
+    pack = load_pack(write_pack(tmp_path, MINIMAL))
+    assert pack.place_keywords == {}
+    assert pack.place_abbreviations == {}
+    assert pack.place_vocabulary(DEFAULT_PLACE_LEVELS) is DEFAULT_PLACE_LEVELS
+
+
+def test_a_catalog_parent_may_carry_a_wikidata_id(tmp_path: Path) -> None:
+    """A jurisdiction chain is only checkable if it can name the parent authority. The loader
+    normalises the id it is given instead of dropping the entry (SPEC §7, migration 0004)."""
+    pack = load_pack(
+        write_pack(
+            tmp_path,
+            {
+                **MINIMAL,
+                "catalog": [
+                    {
+                        "label": "Cambados",
+                        "level": "municipality",
+                        "authority_id": "Q99837",
+                        "parents": [
+                            {
+                                "parent_label": "Pontevedra",
+                                "level": "province",
+                                "parent_authority_id": "q99837",
+                            },
+                            {"parent_label": "Galicia", "level": "community"},
+                        ],
+                    }
+                ],
+            },
+        )
+    )
+
+    entry = pack.catalog[0]
+    assert entry.authority_id == "Q99837"
+    assert [parent.parent_authority_id for parent in entry.parents] == ["Q99837", None]

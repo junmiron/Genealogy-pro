@@ -31,6 +31,7 @@ from genealogy_pro.capture.evidence import DEFAULT_EVIDENCE_TYPE
 from genealogy_pro.domain.entities import ProposedEvidence
 from genealogy_pro.domain.enums import ActorKind, ClaimStatus, ClaimType, ProposalStatus
 from genealogy_pro.domain.ids import IdPrefix, new_id
+from genealogy_pro.packs.loader import load_pack
 from genealogy_pro.review.intake import RECORD_EVENT_TYPES, IntakeContext, proposals_from_extraction
 from genealogy_pro.review.queue import NotAcceptableError, accept, queue
 from genealogy_pro.storage.engine import connect
@@ -226,6 +227,22 @@ def test_every_declared_record_type_maps_to_a_judgeable_claim() -> None:
     """
     for record_type, claim_type in RECORD_EVENT_TYPES.items():
         assert claim_type in DEFAULT_EVIDENCE_TYPE, f"{record_type} maps to {claim_type}"
+
+
+def test_the_corridor_queues_only_record_types_a_shipped_pack_declares() -> None:
+    """The queue's record map is a subset of what the packs actually say exists.
+
+    A pack that drops `parish_baptism` while the corridor still queues it would propose
+    suggestions whose record kind no region claims — the drift SPEC §7's "adding a country
+    is adding a pack, never a code change" is meant to prevent.
+    """
+    packs_root = Path(__file__).resolve().parents[2] / "packs"
+    declared = {
+        record.id
+        for sub in ("es-ES/galicia", "ar")
+        for record in load_pack(packs_root / sub).record_types
+    }
+    assert set(RECORD_EVENT_TYPES) <= declared, sorted(set(RECORD_EVENT_TYPES) - declared)
 
 
 def test_accepting_an_intake_proposal_reaches_the_scored_tree(db: sqlite3.Connection) -> None:

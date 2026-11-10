@@ -535,3 +535,28 @@ def test_contains_year_answers_unknown_rather_than_no_when_the_extent_is_unknown
     approximate = QualifiedDate(CalendarDate(1884), DateQualifier.ABOUT)
     assert contains_year(approximate, 1920) is TriState.UNKNOWN
     assert contains_year(UnparsedDate(raw="?", reason="unrecognised"), 1884) is TriState.UNKNOWN
+
+
+def test_an_unknown_side_of_a_span_is_skipped_not_treated_as_empty_empty() -> None:
+    """A dual date with one unreadable half still has the extent of the half we can read.
+
+    Returning nothing would make a partially legible record look dateless, and scoring would then
+    treat it as if it said nothing at all (SPEC §4).
+    """
+    span = extent_of(
+        DualDate(
+            first=QualifiedDate(CalendarDate(year=1884, month=3, day=11)),
+            second=QualifiedDate(CalendarDate(year=1885), DateQualifier.ABOUT),
+        )
+    )
+    assert span is not None
+    assert (span.start, span.end) == (ORD(1884, 3, 11), ORD(1884, 3, 11))
+
+    mirrored = extent_of(
+        DualDate(
+            first=QualifiedDate(CalendarDate(year=1885), DateQualifier.ABOUT),
+            second=QualifiedDate(CalendarDate(year=1884, month=3, day=11)),
+        )
+    )
+    assert mirrored is not None
+    assert (mirrored.start, mirrored.end) == (ORD(1884, 3, 11), ORD(1884, 3, 11))

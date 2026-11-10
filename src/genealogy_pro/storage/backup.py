@@ -504,14 +504,26 @@ def _parse_entry(item: object, archive: Path) -> TableArchive:
     return TableArchive(name=name, member=member, rows=rows, sha256=digest, columns=tuple(columns))
 
 
-def _verify_member(tar: tarfile.TarFile, entry: TableArchive) -> None:
-    """Hash a member in chunks: a table of transcripts should not have to fit in memory twice."""
+def _member_handle(tar: tarfile.TarFile, entry: TableArchive) -> IO[bytes]:
+    """Return a member's stream, refusing anything that is not archived rows.
+
+    One guard, used by both passes over the archive. A directory or link wearing a table member's
+    name yields no bytes from `extractfile`; hashing it would produce the digest of an empty file
+    and report a table with zero rows, so the refusal happens here rather than in the reader that
+    would otherwise count nothing and call that a restore (SPEC §12).
+    """
     try:
         handle = tar.extractfile(entry.member)
     except KeyError as exc:
         raise ArchiveFormatError(f"{entry.member} is not in the archive") from exc
     if handle is None:
         raise ArchiveFormatError(f"{entry.member} is a directory or link, not archived rows")
+    return handle
+
+
+def _verify_member(tar: tarfile.TarFile, entry: TableArchive) -> None:
+    """Hash a member in chunks: a table of transcripts should not have to fit in memory twice."""
+    handle = _member_handle(tar, entry)
 
     digest = hashlib.sha256()
     lines = 0
@@ -607,12 +619,7 @@ def _insert_table(conn: sqlite3.Connection, tar: tarfile.TarFile, entry: TableAr
     placeholders = ", ".join("?" * len(entry.columns))
     sql = f"INSERT INTO {_quote(entry.name)} ({column_list}) VALUES ({placeholders})"
 
-    try:
-        handle = tar.extractfile(entry.member)
-    except KeyError as exc:  # verified present moments earlier; keep the message specific
-        raise ArchiveFormatError(f"{entry.member}: not in the archive") from exc
-    if handle is None:
-        raise ArchiveFormatError(f"{entry.member}: is a directory or link, not archived rows")
+    handle = _member_handle(tar, entry)
 
     inserted = 0
 

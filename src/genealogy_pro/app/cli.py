@@ -15,12 +15,13 @@ Exit codes
 from __future__ import annotations
 
 import argparse
-import os
 import sys
 from collections.abc import Callable, Sequence
 from typing import Final
 
 from genealogy_pro import __version__
+from genealogy_pro.ai.lmstudio import DEFAULT_BASE_URL, ENV_BASE_URL, base_url_from_env
+from genealogy_pro.app.ai_commands import handle_ai_preflight
 from genealogy_pro.app.capture_commands import (
     handle_capture_evidence,
     handle_capture_media,
@@ -30,6 +31,7 @@ from genealogy_pro.app.conflict_commands import (
     handle_conflicts,
     handle_conflicts_scan,
 )
+from genealogy_pro.app.coverage_commands import DEFAULT_GAP_LIMIT, handle_coverage
 from genealogy_pro.app.db_commands import handle_db_backup, handle_db_init, handle_db_restore
 from genealogy_pro.app.exit_codes import (
     EXIT_FAILURE,
@@ -41,6 +43,12 @@ from genealogy_pro.app.gedcom_commands import (
     handle_gedcom_export,
     handle_gedcom_import,
     handle_gedcom_inspect,
+)
+from genealogy_pro.app.pack_commands import (
+    handle_pack_clear,
+    handle_pack_list,
+    handle_pack_set,
+    handle_pack_show,
 )
 from genealogy_pro.app.review_commands import (
     handle_review_accept,
@@ -59,8 +67,10 @@ from genealogy_pro.evidence.tree_view import DEFAULT_TREE_GENERATIONS, MAX_TREE_
 __all__ = ["EXIT_FAILURE", "EXIT_NOT_IMPLEMENTED", "EXIT_OK", "EXIT_USAGE_ERROR"]
 
 DEFAULT_DB_PATH: Final[str] = "data/genealogy.db"
-DEFAULT_LMSTUDIO_BASE_URL: Final[str] = "http://localhost:1234/v1"
-LMSTUDIO_BASE_URL_ENV: Final[str] = "GPRO_LMSTUDIO_BASE_URL"
+#: The server ROOT, not ``/v1``: preflight reads the native catalog beside ``/v1``, so a root with
+#: ``/v1`` baked in would probe ``/v1/v1/models``. lmstudio owns the canonical value.
+DEFAULT_LMSTUDIO_BASE_URL: Final[str] = DEFAULT_BASE_URL
+LMSTUDIO_BASE_URL_ENV: Final[str] = ENV_BASE_URL
 
 #: A command path is the full argv prefix identifying an operation, e.g. ``("db", "init")``.
 type CommandPath = tuple[str, ...]
@@ -88,6 +98,11 @@ COMMAND_PATHS: Final[frozenset[CommandPath]] = frozenset(
         ("chain",),
         ("conflicts",),
         ("conflicts", "scan"),
+        ("coverage",),
+        ("pack", "list"),
+        ("pack", "show"),
+        ("pack", "set"),
+        ("pack", "clear"),
         ("serve",),
     }
 )
@@ -110,14 +125,18 @@ HANDLERS: dict[CommandPath, Handler] = {
     ("chain",): handle_chain,
     ("conflicts",): handle_conflicts,
     ("conflicts", "scan"): handle_conflicts_scan,
+    ("coverage",): handle_coverage,
+    ("pack", "list"): handle_pack_list,
+    ("pack", "show"): handle_pack_show,
+    ("pack", "set"): handle_pack_set,
+    ("pack", "clear"): handle_pack_clear,
+    ("ai", "preflight"): handle_ai_preflight,
     ("serve",): handle_serve,
 }
 
-#: Not built yet -> the task in tasks/todo.md that will build it. Declared explicitly so a stub can
-#: never be mistaken for working software: running one prints to stderr and exits non-zero.
-STUBS: Final[dict[CommandPath, str]] = {
-    ("ai", "preflight"): "Task 1.9 (LM Studio bridge + preflight)",
-}
+#: Commands the parser accepts but no handler implements yet. Empty since Task 1.17: every verb in
+#: SPEC §8 is wired, so a stub can no longer be mistaken for working software.
+STUBS: Final[dict[CommandPath, str]] = {}
 
 
 def ensure_stream_utf8(stream: object) -> bool:
@@ -317,6 +336,78 @@ def _add_conflict_commands(
     scan.add_argument("--db", default=DEFAULT_DB_PATH, help="database file (default: %(default)s)")
 
 
+def _add_pack_commands(
+    subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
+) -> None:
+    """`pack`: which region a database reads, and what that region declares (SPEC §7)."""
+    pack = subparsers.add_parser(
+        "pack",
+        help="region packs: list them, inspect one, or bind one to a database",
+    )
+    pack_actions = pack.add_subparsers(dest="action", metavar="<action>", required=True)
+
+    pack_list = pack_actions.add_parser(
+        "list", help="every pack on disk and which one this database is using"
+    )
+    pack_list.add_argument(
+        "--db", default=DEFAULT_DB_PATH, help="database file (default: %(default)s)"
+    )
+    pack_list.add_argument(
+        "--packs-dir", help="packs directory (default: packs/, or $GPRO_PACKS_DIR)"
+    )
+
+    pack_show = pack_actions.add_parser("show", help="print one pack's validated declarations")
+    pack_show.add_argument(
+        "pack_id", help="pack id as the packs directory spells it (es-ES.galicia)"
+    )
+    pack_show.add_argument(
+        "--packs-dir", help="packs directory (default: packs/, or $GPRO_PACKS_DIR)"
+    )
+
+    pack_set = pack_actions.add_parser(
+        "set", help="bind a pack to a database so its vocabulary reads apply to it"
+    )
+    pack_set.add_argument("pack_id", help="pack id (es-ES/galicia)")
+    pack_set.add_argument(
+        "--db", default=DEFAULT_DB_PATH, help="database file (default: %(default)s)"
+    )
+    pack_set.add_argument(
+        "--packs-dir", help="packs directory (default: packs/, or $GPRO_PACKS_DIR)"
+    )
+
+    pack_clear = pack_actions.add_parser(
+        "clear", help="drop this database's pack and fall back to the shipped defaults"
+    )
+    pack_clear.add_argument(
+        "--db", default=DEFAULT_DB_PATH, help="database file (default: %(default)s)"
+    )
+
+
+def _add_coverage_command(
+    subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
+) -> None:
+    """The `coverage` verb: source coverage plus the ranked research gaps (Task 1.17)."""
+    coverage = subparsers.add_parser(
+        "coverage",
+        help=(
+            "source coverage and the ranked research gaps: who has a source the gate can "
+            "treat as proof, and the cheapest next step for each person who does not"
+        ),
+    )
+    coverage.add_argument(
+        "--db", default=DEFAULT_DB_PATH, help="database file (default: %(default)s)"
+    )
+    coverage.add_argument(
+        "--limit",
+        type=int,
+        default=DEFAULT_GAP_LIMIT,
+        help="gaps to print (0 prints all of them; default: %(default)s)",
+    )
+    coverage.add_argument(
+        "--json", action="store_true", help="emit the report as JSON instead of prose"
+    )
+
+
 def _add_gedcom_commands(
     subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
 ) -> None:
@@ -456,8 +547,14 @@ def build_parser() -> argparse.ArgumentParser:
     )
     ai_preflight.add_argument(
         "--base-url",
-        default=os.environ.get(LMSTUDIO_BASE_URL_ENV, DEFAULT_LMSTUDIO_BASE_URL),
+        default=base_url_from_env(),
         help=f"OpenAI-compatible base URL (default: %(default)s; ${LMSTUDIO_BASE_URL_ENV})",
+    )
+    ai_preflight.add_argument(
+        "--timeout",
+        type=float,
+        default=10.0,
+        help="seconds each probe waits before giving up (default: %(default)s)",
     )
 
     # --- gedcom ----------------------------------------------------------------
@@ -470,6 +567,10 @@ def build_parser() -> argparse.ArgumentParser:
     _add_read_commands(subparsers)
 
     _add_conflict_commands(subparsers)
+
+    _add_coverage_command(subparsers)
+
+    _add_pack_commands(subparsers)
 
     # --- serve -----------------------------------------------------------------
     serve = subparsers.add_parser("serve", help="run the API and web workspace on localhost")

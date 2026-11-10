@@ -215,6 +215,16 @@ def test_a_unique_match_resolves_with_its_qid_and_chain() -> None:
     )
 
 
+def test_a_place_written_without_an_enclosing_part_is_not_rejected_for_lacking_one() -> None:
+    """A bare parish name is common in a baptismal record. The enclosing check compares what the
+    record *said* against the catalog's parents; when the record said nothing, there is nothing to
+    contradict, and a unique match must not be demoted to a candidate for the review queue."""
+    resolver = CatalogPlaceResolver([RIBEIRA_CORUNA])
+    result = resolver.resolve("Ribeira")
+    assert isinstance(result, ResolvedPlace)
+    assert result.authority_id == "Q41183"
+
+
 def test_matching_ignores_accents_and_case_but_the_label_keeps_them() -> None:
     resolver = CatalogPlaceResolver([CatalogEntry(label="A Coruña", level="province")])
     result = resolver.resolve("a coruna")

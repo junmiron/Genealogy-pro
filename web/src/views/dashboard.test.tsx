@@ -1,0 +1,40 @@
+/** The dashboard invents nothing before the server answers (Task 1.17; SPEC §11, §14 acceptance 1a).
+
+`renderToString` does not run `useEffect`, so this is the state a first paint really shows: no
+coverage report yet. What matters is that the empty state is honest — it never shows a person count
+as a headline, never shows a percentage, and never shows a gap list the server has not produced.
+The moment a report does arrive, the panel's own tests cover how it is worded; this test covers what
+the view does *not* say when it has nothing to say.
+*/
+
+import { renderToString } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+
+import { Dashboard } from "./dashboard";
+
+describe("dashboard before the coverage report exists", () => {
+  const html = renderToString(<Dashboard />);
+
+  it("says it is reading rather than reporting", () => {
+    expect(html).toContain("Reading the database");
+  });
+
+  it("shows no coverage numbers it has not read", () => {
+    expect(html).not.toContain("source coverage:");
+    expect(html).not.toContain("Cheapest next steps");
+    expect(html).not.toContain("no source behind a conclusion");
+  });
+
+  it("never leads with a person count", () => {
+    // SPEC §14 acceptance 1a: the headline is coverage, not how many people are in the tree.
+    expect(html).not.match(/<h1>\s*\d+\s*people/i);
+  });
+
+  it("prints no percentage anywhere", () => {
+    expect(html).not.toContain("%");
+  });
+
+  it("makes no decision on the researcher's behalf", () => {
+    expect(html).not.toContain("<button");
+  });
+});

@@ -657,3 +657,69 @@ def test_media_find_by_url_matches_a_record_without_a_uid(db: sqlite3.Connection
 
     assert repo.find_by_url(media.url or "") == media.id
     assert repo.find_by_url("https://example.invalid/other.jpg") is None
+
+
+# ------------------------------------------------------------------ guards that exist because a
+# caller can be wrong, not because SQLite is
+#
+# SPEC §6 rule 5: writes go through guarded transactions. A guard nobody ever drives is a comment,
+# not a guarantee, so each refusal below is exercised and the database checked afterwards.
+
+
+def test_a_meta_row_with_a_blank_key_is_refused(db: sqlite3.Connection) -> None:
+    """The meta table carries the active pack binding (migration 0009); a keyless row is unreadable
+    noise that the next reader would have to guess at."""
+    repo = MetaRepository(db)
+
+    with pytest.raises(RepositoryError, match="needs a key"):
+        repo.set("", "value")
+
+    assert db.execute("SELECT count(*) FROM meta").fetchone()[0] == 0
+
+
+def test_a_meta_value_may_be_blank(db: sqlite3.Connection) -> None:
+    """A blank value is a legitimate state: `pack clear` writes one to say nothing is bound."""
+    MetaRepository(db).set("active_pack", "")
+
+    assert MetaRepository(db).get("active_pack") == ""
+
+
+def test_a_blank_name_variant_is_refused(db: sqlite3.Connection) -> None:
+    """An empty variant would match every name, which is how a bad pack quietly merges strangers."""
+    person = make_person(db)
+    repo = NameVariantRepository(db)
+
+    with pytest.raises(RepositoryError, match="blank"):
+        repo.ensure(person.id, "   ")
+
+    assert db.execute("SELECT count(*) FROM name_variant").fetchone()[0] == 0
+
+
+def test_a_claim_role_naming_another_claim_is_refused(db: sqlite3.Connection) -> None:
+    """A role edge whose claim id is not the claim being written would attribute a statement to
+    the wrong record, and the audit chain would be describing a different conclusion."""
+    person = make_person(db)
+    provider = make_provider(db)
+    source = make_source(db, provider.id)
+    claim = Claim(
+        id=new_id(IdPrefix.CLAIM),
+        claim_type=ClaimType.BIRTH,
+        subject_person_id=person.id,
+    )
+    other = Claim(
+        id=new_id(IdPrefix.CLAIM),
+        claim_type=ClaimType.DEATH,
+        subject_person_id=person.id,
+    )
+
+    evidence = make_evidence(db, source.id, "1 DEATH 1901")
+
+    with pytest.raises(RepositoryError, match="names claim"):
+        ClaimRepository(db).create(
+            claim,
+            [evidence.id],
+            attachments=ClaimAttachments(roles=(ClaimRole(other.id, person.id, "child"),)),
+        )
+
+    assert db.execute("SELECT count(*) FROM claim").fetchone()[0] == 0
+    assert db.execute("SELECT count(*) FROM claim_role").fetchone()[0] == 0

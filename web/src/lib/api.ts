@@ -220,6 +220,25 @@ export type Conflict = {
   preferred_side: number | null;
 };
 
+/** Source coverage, as `/api/coverage` sends it (Task 1.17; SPEC §14 acceptance 1a). `headline` is
+ * the server's own sentence — the panel prints it rather than rebuilding it — and `gaps` uses the
+ * fixed vocabulary from the mapping doc: no_source, no_birth_date, no_death_record, no_place. */
+export type CoverageGap = {
+  person_id: string;
+  label: string;
+  gaps: string[];
+  advice: string[];
+};
+
+export type Coverage = {
+  headline: string;
+  total_people: number;
+  people_with_any_source: number;
+  people_with_authority_source: number;
+  people_with_gaps: number;
+  gaps: CoverageGap[];
+};
+
 export type SweepReport = {
   claims_swept: number;
   statements: number;
@@ -312,6 +331,12 @@ export async function fetchChain(claimId: string): Promise<Chain> {
 
 /** The sweep is a write, so it is a verb the researcher chooses (ADR-021) — the panel never runs it
  * on page load, because an unasked sweep that files rows is a side effect nobody authorised. */
+/** The dashboard's headline number. Read-only: the panel asks for the report, it does not compute
+ * one, and the counts come from live rows rather than a snapshot written at import time. */
+export async function fetchCoverage(limit = 20): Promise<Coverage> {
+  return (await request(`/api/coverage?limit=${limit}`)) as Coverage;
+}
+
 export async function scanConflicts(personId?: string): Promise<SweepReport> {
   const query = personId ? `?person=${encodeURIComponent(personId)}` : "";
   return (await request(`/api/conflicts/scan${query}`, { method: "POST" })) as SweepReport;

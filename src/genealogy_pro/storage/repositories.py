@@ -66,7 +66,6 @@ from genealogy_pro.domain.enums import (
     ConfidenceBand,
     ConflictSeverity,
     EvidenceType,
-    LineageRole,
     ProposalStatus,
     ProvenanceAction,
     ProviderKind,
@@ -1333,7 +1332,15 @@ class ClaimRepository(_Writer):
         )
 
     def roles_for(self, claim_ids: Sequence[str]) -> dict[str, tuple[ClaimRole, ...]]:
-        """Who each conclusion names, in one statement instead of one query per claim."""
+        """Who each conclusion names, in one statement instead of one query per claim.
+
+        The role is returned as written. `claim_role.role` is free TEXT on purpose (SPEC §10):
+        a marriage conclusion names a `husband` and a `wife`, which are real positions in a
+        family record but not lineage roles, and coercing every role through `LineageRole` here
+        would refuse a genuine marriage claim instead of reporting it. Lineage queries filter to
+        the lineage vocabulary in SQL, so the vocabulary guard belongs where the traversal needs
+        it, not in the general read.
+        """
         wanted = list(dict.fromkeys(claim_ids))
         grouped: dict[str, list[ClaimRole]] = {}
         for start in range(0, len(wanted), _SUPPORT_CHUNK):
@@ -1345,7 +1352,7 @@ class ClaimRepository(_Writer):
                     ClaimRole(
                         claim_id=str(row["claim_id"]),
                         person_id=str(row["person_id"]),
-                        role=read_vocabulary(LineageRole, row["role"], "role", row["claim_id"]),
+                        role=str(row["role"]),
                     )
                 )
         return {claim_id: tuple(grouped.get(claim_id, ())) for claim_id in wanted}

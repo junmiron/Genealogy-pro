@@ -33,11 +33,23 @@ class EngineError(RuntimeError):
     """Raised when SQLite cannot provide the guarantees this application is built on."""
 
 
-def connect(path: str | Path, *, timeout_ms: int = DEFAULT_BUSY_TIMEOUT_MS) -> sqlite3.Connection:
+def connect(
+    path: str | Path,
+    *,
+    timeout_ms: int = DEFAULT_BUSY_TIMEOUT_MS,
+    same_thread: bool = True,
+) -> sqlite3.Connection:
     """Open ``path`` with integrity pragmas applied and verified.
 
     Transactions are explicit (``isolation_level=None``): forgetting to begin one must not silently
     invent a transaction boundary around half a write.
+
+    ``same_thread`` is Python's guard against one connection being touched from two threads at
+    once. Leave it on: it is the cheapest way to catch a connection escaping its owner. The app
+    shell passes ``same_thread=False`` because FastAPI resolves a route's dependency in one worker
+    of its thread pool and runs the route body in another, and a per-request connection legitimately
+    crosses that boundary (see :mod:`genealogy_pro.app.deps`). SQLite serialises access to a
+    single connection, so the crossing is safe; what the guard would catch is a *shared* one.
 
     Raises:
         EngineError: WAL could not be enabled, or foreign keys did not switch on. Both mean the file
@@ -48,7 +60,7 @@ def connect(path: str | Path, *, timeout_ms: int = DEFAULT_BUSY_TIMEOUT_MS) -> s
     if str(target) != ":memory:":
         target.parent.mkdir(parents=True, exist_ok=True)
 
-    conn = sqlite3.connect(target, isolation_level=None)
+    conn = sqlite3.connect(target, isolation_level=None, check_same_thread=same_thread)
     conn.row_factory = sqlite3.Row
     configure(conn, timeout_ms=timeout_ms)
     return conn
@@ -63,12 +75,18 @@ def configure(conn: sqlite3.Connection, *, timeout_ms: int = DEFAULT_BUSY_TIMEOU
             "mode that cannot support readers during an import"
         )
 
+    # Foreign keys first, and verified before anything else: SQLite silently ignores this
+    # pragma while a transaction is open, so a connection handed over mid-write would carry
+    # every integrity rule inert and look healthy.
+    conn.execute("PRAGMA foreign_keys=ON")
+    if not foreign_keys_enabled(conn):
+        raise EngineError(
+            "foreign keys could not be enabled; integrity rules would be inert "
+            "(SQLite ignores this pragma inside an open transaction)"
+        )
+
     conn.execute("PRAGMA synchronous=FULL")
     conn.execute(f"PRAGMA busy_timeout={int(timeout_ms)}")
-    conn.execute("PRAGMA foreign_keys=ON")
-
-    if not foreign_keys_enabled(conn):
-        raise EngineError("foreign keys could not be enabled; integrity rules would be inert")
 
 
 # --------------------------------------------------------------------------- introspection

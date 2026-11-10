@@ -115,6 +115,30 @@ def test_a_married_surname_becomes_a_variant_and_never_a_second_person(ids: IdFa
     assert variants["I1"] == variants["I3"] == ()
 
 
+def test_a_married_surname_nested_under_name_is_read_as_a_variant(ids: IdFactory) -> None:
+    """MyHeritage writes `_MARNM` below `NAME`, not as its own level-1 tag.
+
+    The real sample nests it: `1 NAME Susana Maria /Lubieniecki/` then `2 _MARNM Miron`. A reader
+    that only looks for level-1 tags loses every married surname in the file, and SPEC §4 requires
+    both surnames to stay searchable.
+    """
+    mapped = _mapped("0 @I1@ INDI\n1 _UID a\n1 NAME Susana /Lubieniecki/\n2 _MARNM Miron", ids)
+    (person,) = mapped.people
+
+    assert [(v.variant_name, v.kind) for v in person.name_variants] == [("Miron", "married")]
+
+
+def test_a_married_surname_stated_both_ways_is_recorded_once(ids: IdFactory) -> None:
+    """A file that carries `_MARNM` under the name and as a top-level tag yields one variant."""
+    mapped = _mapped(
+        "0 @I1@ INDI\n1 _UID a\n1 NAME Susana /Lubieniecki/\n2 _MARNM Miron\n1 _MARNM Miron",
+        ids,
+    )
+    (person,) = mapped.people
+
+    assert [(v.variant_name, v.kind) for v in person.name_variants] == [("Miron", "married")]
+
+
 def test_event_claims_keep_the_raw_date_and_place_as_hypotheses(ids: IdFactory) -> None:
     mapped = _mapped(FIXTURE.read_text(encoding="utf-8-sig"), ids)
     births = _claims_of(mapped, ClaimType.BIRTH)

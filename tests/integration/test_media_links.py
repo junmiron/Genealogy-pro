@@ -341,3 +341,16 @@ def test_link_parties_cannot_be_erased_underneath_a_link(
     table, key = ("media_object", media_id) if owner == "media" else ("person", person_id)
     with pytest.raises(sqlite3.IntegrityError):
         db.execute(f"DELETE FROM {table} WHERE id = ?", (key,))
+
+
+def test_tombstone_refuses_to_close_a_link_that_never_existed(
+    db: sqlite3.Connection,
+) -> None:
+    """A typo in a link id must be a refusal, not a silent success. Retiring what was never there
+    would make the audit chain claim an action that never happened (SPEC §6 rule 4)."""
+    repo = MediaLinkRepository(db)
+
+    with pytest.raises(RecordNotFoundError, match="media link"):
+        repo.tombstone("ML-00000000-0000-0000-0000-000000000000", reason="typo in the id")
+
+    assert db.execute("SELECT count(*) FROM media_link").fetchone()[0] == 0

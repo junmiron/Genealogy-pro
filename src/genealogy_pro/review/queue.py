@@ -16,6 +16,7 @@ from genealogy_pro.capture.evidence import DEFAULT_EVIDENCE_TYPE
 from genealogy_pro.domain.entities import Claim, Evidence, Person, ProposedEvidence, Source
 from genealogy_pro.domain.enums import ClaimStatus, ClaimType, ProposalStatus
 from genealogy_pro.domain.ids import IdPrefix, new_id
+from genealogy_pro.evidence.rescoring import rescore_claim
 from genealogy_pro.storage.repositories import (
     ClaimRepository,
     EvidenceRepository,
@@ -219,6 +220,10 @@ def accept(
             reason=f"accepted from proposal {proposal_id}: {note}",
             at=at,
         )
+        #: Scoring happens here, not later. An accepted suggestion becomes a conclusion the tree
+        # can draw and the gate can judge; leaving it unscored would make the queue's output
+        # invisible to every read surface (SPEC §5, §14 acceptance 3).
+        rescore_claim(conn, claim.id, reason="scored at review acceptance", at=at)
         ProposalRepository(conn).decide(
             proposal_id,
             status=ProposalStatus.ACCEPTED,

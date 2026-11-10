@@ -139,6 +139,9 @@ class UnprovenLink:
     detail: str
     evidence_ids: tuple[str, ...]
     claim_ids: tuple[str, ...]
+    #: The rivalry this gap belongs to, if any. A link too weak to draw is still an asserted
+    #: parent, and an asserted rival is part of the disagreement (SPEC §4).
+    conflict_reasons: tuple[str, ...] = ()
 
     @property
     def evidence_count(self) -> int:
@@ -273,7 +276,9 @@ def _dashed_link(gap: UnshownLink, evidence_ids: Mapping[str, tuple[str, ...]] |
     """A gap link rendered as an edge, on request: dashed, and never carrying a band it lacks.
 
     `slot` stays unknown. Projection already refused to place this candidate; guessing a position
-    to make the drawing tidier would put back the assumption the gap report exists to expose.
+    to make the drawing tidier would put back the assumption the gap report exists to expose. The
+    conflict reasons travel with the gap, so two weak rival mothers still read as a contest rather
+    than as two unrelated dotted lines (SPEC §4, §14 item 3).
     """
     return TreeLink(
         child_id=gap.child_id,
@@ -283,7 +288,7 @@ def _dashed_link(gap: UnshownLink, evidence_ids: Mapping[str, tuple[str, ...]] |
         score=gap.score,
         evidence_ids=_evidence_ids(gap.claim_ids, evidence_ids),
         claim_ids=gap.claim_ids,
-        conflict_reasons=(),
+        conflict_reasons=gap.conflict_reasons,
         dashed=True,
     )
 
@@ -417,6 +422,7 @@ def _unproven_link(
         detail=gap.detail,
         evidence_ids=_evidence_ids(gap.claim_ids, evidence_ids),
         claim_ids=gap.claim_ids,
+        conflict_reasons=gap.conflict_reasons,
     )
 
 

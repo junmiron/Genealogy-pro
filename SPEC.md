@@ -247,6 +247,18 @@ uv run gpro ai preflight                   # probe LM Studio, report models/capa
 uv run gpro gedcom inspect <file>          # parse report: records, unknown tags, repair plan
 uv run gpro gedcom import  <file> --dry-run
 uv run gpro gedcom export  <file>          # write the database out as 5.5.1 (--dry-run to preview)
+uv run gpro pack list                      # packs on disk + the one this database is bound to
+uv run gpro pack set es-ES.galicia --db fam.db   # bind a region pack (validated before binding)
+uv run gpro pack clear --db fam.db         # back to shipped defaults
+
+# Read the research (all of these also exist as HTTP routes, SPEC §9)
+uv run gpro tree <person-id>               # the family line, gaps drawn dashed
+uv run gpro person <person-id>            # identity, events, evidence, gaps, next steps
+uv run gpro chain <claim-id>              # a conclusion's whole reasoning path
+uv run gpro conflicts                     # open disagreements, both sides
+uv run gpro conflicts scan                # file the disagreements the corpus already contains
+uv run gpro coverage                      # who is sourced, who is not, and the next step
+uv run gpro review queue                  # machine proposals awaiting a human
 ```
 
 ---
@@ -260,24 +272,28 @@ D:/Code/Genealogy-pro/
 ├── src/genealogy_pro/
 │   ├── domain/            # entities, ids (uuid v7), value objects, invariants      [domain-model]
 │   ├── normalization/     # dates.py names.py places.py                             [normalization]
-│   ├── storage/           # engine.py migrations/ repositories/ provenance_log.py
-│   │                      # backup.py graph_store_sqlite.py fts.py vec.py          [storage-sqlite]
-│   ├── evidence/          # policy.py scoring.py validation.py contradictions.py
-│   │                      # projection.py            ← NO imports from ai/ or providers/  [evidence-engine]
-│   ├── gedcom/            # tokenizer.py parse/ serialize/ repair/ dedupe.py       [gedcom]
-│   ├── capture/           # intake.py media.py citations.py                        [capture-manual]
-│   ├── packs/             # loader.py schema.py        (+ repo-root packs/)         [region-packs]
-│   ├── ai/                # lmstudio.py preflight.py budgeting.py prompts/
-│   │                      # transcription.py extraction.py fixtures.py             [lmstudio-bridge, transcription-extraction]
-│   ├── providers/         # base.py registry.py cache.py ratelimit.py              [archive-connectors]
-│   ├── identity/ fan/ migration/ graphrag/ planner/ reports/ privacy/
-│   ├── mcp_server/        # read-only tool definitions                             [mcp-server]
-│   └── app/               # main.py routes/ deps.py config.py errors.py logging.py  [app-shell-ui backend]
+│   ├── storage/           # engine.py migrations/ repositories.py provenance_log.py
+│   │                      # backup.py graph_store_sqlite.py fts.py migrator.py codec.py
+│   │                      # pack_binding.py            ← which region pack this db uses  [storage-sqlite]
+│   ├── evidence/          # policy.py scoring.py rescoring.py validation.py contradictions.py
+│   │                      # projection.py chain.py timeline.py tree_view.py coverage.py
+│   │                      # conflict_scan.py   ← NO imports from ai/ or providers/       [evidence-engine]
+│   ├── gedcom/            # tokenizer.py parse/ serialize/ repair/ mapping.py importer.py
+│   │                      # report.py gaps.py escape.py                                [gedcom]
+│   ├── capture/           # evidence.py media.py                                     [capture-manual]
+│   ├── review/            # intake.py queue.py            ← the only AI write door      [transcription-extraction]
+│   ├── packs/             # loader.py registry.py       (+ repo-root packs/)           [region-packs]
+│   ├── ai/                # lmstudio.py transcription.py extraction.py guard.py       [lmstudio-bridge, transcription-extraction]
+│   ├── providers/         # base.py registry.py cache.py ratelimit.py    (M3)         [archive-connectors]
+│   ├── identity/ fan/ migration/ graphrag/ planner/ reports/ privacy/    (M3–M5)
+│   ├── mcp_server/        # read-only tool definitions                       (M6)     [mcp-server]
+│   └── app/               # cli.py main.py routes/ deps.py errors.py exit_codes.py
+│                          # schemas.py + one *_view.py / *_commands.py per surface     [app-shell-ui backend]
 ├── packs/es-ES/galicia/ · packs/ar/            # declarative region data
-├── web/                   # Vite + React + TS SPA: src/{routes,components,views,lib,state}
+├── web/                   # Vite + React + TS SPA: src/{components, views, lib}
 ├── data/                  # RUNTIME — gitignored: genealogy.db, media/, exports/, backups/
 ├── tests/
-│   ├── unit/  integration/  e2e/
+│   ├── unit/  integration/          # e2e/ arrives with the Playwright path (M2)
 │   └── fixtures/          # gedcom/ (incl. myheritage_sample/), llm/ (recorded replays), images/
 └── docs/                  # DESIGN-REVIEW.md · adrs/ · packs.md · ui.md
 ```
@@ -391,7 +407,7 @@ Every bug fix starts with a failing test reproducing it. A test is never deleted
 
 | Operation | Target |
 |---|---|
-| Deterministic read (person, timeline, tree ≤500 nodes) | p95 < 200 ms |
+| Deterministic read (person, timeline, tree ≤500 nodes, provenance chain) | p95 < 200 ms |
 | Evidence scoring for one claim | < 10 ms |
 | GEDCOM import of a 10 MB / ~30k-record file | < 60 s with progress + repair report |
 | Graph traversal (ancestors to depth 8) | p95 < 400 ms |

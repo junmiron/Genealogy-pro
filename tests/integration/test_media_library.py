@@ -222,6 +222,49 @@ def test_attaching_a_hash_another_row_holds_is_refused(db: sqlite3.Connection) -
         media.attach_local(second.id, path="q", sha256="c" * 64, at=STAMP)
 
 
+def test_a_brand_new_file_captured_with_a_url_keeps_that_url(
+    db: sqlite3.Connection, library: Path, tmp_path: Path
+) -> None:
+    """A file nobody imported yet still carries where it came from.
+
+    The URL row path above covers the row that already existed; this is the other half:
+    bytes arrive for the first time and the address the researcher named rides with them.
+    """
+    url = "https://www.familysearch.org/ark:/61903/1:1:NEW123"
+    added = add_file(db, source_file(tmp_path), library, CaptureOptions(url=url), at=STAMP)
+
+    assert added.created is True
+    row = media_rows(db)[0]
+    assert row["url"] == url
+    assert row["sha256"] == added.sha256
+    assert len(media_rows(db)) == 1
+
+
+# ---------------------------------------------------------------- the transaction guard
+
+
+def test_capture_refuses_a_transaction_it_does_not_own(
+    db: sqlite3.Connection, library: Path, tmp_path: Path
+) -> None:
+    """Capture opens its own `BEGIN IMMEDIATE`; inheriting someone else's would commit
+    a media row out from under the caller who opened it, so it declines instead.
+
+    The bytes are already in the library when the guard fires — files are not
+    transactional, research rows are — and the same capture succeeds after the rollback.
+    """
+    db.execute("BEGIN IMMEDIATE")
+    with pytest.raises(RepositoryError, match="its own transaction"):
+        add_file(db, source_file(tmp_path), library, at=STAMP)
+    db.execute("ROLLBACK")
+
+    assert media_rows(db) == []
+    assert not db.in_transaction
+
+    added = add_file(db, source_file(tmp_path), library, at=STAMP)
+    assert len(media_rows(db)) == 1
+    assert added.created is True
+
+
 # ---------------------------------------------------------------- mime guesses
 
 

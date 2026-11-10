@@ -453,3 +453,67 @@ button.secondary {
   cursor: pointer;
   padding: 6px 10px;
 }
+
+/* Task 1.17: the dashboard's coverage report. The headline is the server's sentence; the only
+ * emphasis here is that a gap is missing, never that a person is "weak". No numbers are tinted,
+ * because there are no scores on this panel — only counts of what is not there. */
+.dashboard {
+  margin-top: 20px;
+}
+
+.coverage {
+  margin-top: 20px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 14px 16px;
+}
+
+.coverage h2 {
+  margin: 0 0 6px;
+  font-size: 1.05rem;
+}
+
+.coverage-count {
+  margin: 0 0 8px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.coverage-gaps {
+  margin: 6px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.coverage-gap {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.coverage-gap p {
+  margin: 0;
+  font-weight: 600;
+}
+
+.coverage-advice {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+
+.coverage-advice li {
+  font-size: 0.86rem;
+  color: var(--muted);
+}
+
+.coverage-more {
+  margin: 8px 0 0;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.dashboard-error {
+  margin: 10px 0;
+  color: var(--warn);
+}
