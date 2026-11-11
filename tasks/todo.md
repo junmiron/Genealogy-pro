@@ -534,7 +534,7 @@ Legend: `[ ]` open · `[x]` done · ⚠ high risk — do early
 - [x] **The verdict carries its author.** `privacy living` prints stored, derived and effective; `privacy decide` writes a human verdict with a reason into the audit trail, and `privacy derive` never speaks over it (SPEC §6 rule 1).
 - [x] **GDPR Art. 15 and Art. 17 work.** The dossier returns 23 records across 11 sections including retired rows; erasure retires dependents before the person in one transaction and refuses to delete.
 - [x] **Playwright walks capture → review → tree → report.** 4 paths in real Chromium against real uvicorn over a real SQLite file, in CI's `browser` job.
-- [x] **Closing gate** `.scratch/gfinal.txt`: 486.2s — GREEN. 2478 backend tests, 2694/2694 branches (100.00%), 100.00% lines; frontend 18 files / 166 tests; 4 browser paths; acceptance 41/41 (M1) and 22/22 (M2).
+- [x] **Closing gate** `.scratch/g203.txt`: 472.7s — GREEN. 2480 backend tests, 2694/2694 branches (100.00%), 100.00% lines; frontend 18 files / 166 tests; 4 browser paths; acceptance 41/41 (M1) and 22/22 (M2).
 - [x] **Housekeeping from the retrospective closed**: `.gitattributes` (commit `362d808`, content byte-identical apart from CR), `py.typed`, the 66 uncovered defensive lines, acceptance SKIP/BLOCKED labels, and the targeted gate. Still open, and blocked on the machine, not the design: the LM Studio fixture (`scripts/record_llm_fixtures.py`) needs the server running — the probe returns `CURL_EXIT=7`.
 - **Deferred with a reason:** OS-keyring credentials to M3 (nothing stores a secret yet); pack record-type tiers to M3 (a policy change, SPEC §12 requires sign-off); timeline, migration and FAN reports to M5, because they need the modules that do not exist yet.
 

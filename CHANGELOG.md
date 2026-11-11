@@ -14,7 +14,10 @@ identity key survive; events, dates, places, quoted text and married-name varian
 anyone flagged living, and the `HEAD` of the file says the rule was applied. A human verdict
 (`privacy decide`) is final — the heuristic writes only where no verdict exists (SPEC §6 rule
 1). Erasure is a tombstone with an audit trail, never a `DELETE`, and dependents retire before the
-person so nothing live points at a retired row (SPEC §6 rule 4).
+person so nothing live points at a retired row (SPEC §6 rule 4). `gpro ai draft` counts as an exit
+too: a living subject's quotations are withheld from the package POSTed to the model server and from
+the `--out` file it saves, while the source title and citation stay so the argument can still be
+checked.
 
 **Fixed.** Four things that were wrong before they were shipped, each now driven by a test:
 `_database_name` read column 1 of `PRAGMA database_list` — the connection name, always `main` —
@@ -29,7 +32,7 @@ check.
 the 95% branch tier. CI gains a Chromium job that walks capture → review → tree → report
 against a real uvicorn and a real SQLite file, and the full backend run now passes
 `--ignore=tests/e2e` so a machine without a browser binary fails on the code, not on the
-missing Chromium. Closing gate (`.scratch/gfinal.txt`, 486.2s, GREEN): 2478 backend tests,
+missing Chromium. Closing gate (`.scratch/g203.txt`, 472.7s, GREEN): 2480 backend tests,
 2694/2694 branches (100.00%) and 100.00% lines; frontend 18 files / 166 tests; 4 Playwright
 paths; acceptance 41/41 (M1) and 22/22 (M2).
 
