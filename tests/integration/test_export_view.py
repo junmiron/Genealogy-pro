@@ -595,6 +595,33 @@ def test_a_marriage_whose_spouse_is_living_is_redacted_and_named(db: sqlite3.Con
     )
 
 
+def test_a_person_the_rule_cannot_place_is_written_in_full_and_named_as_such(
+    db: sqlite3.Connection,
+) -> None:
+    """AD-13 redacts a verdict, never a silence.
+
+    `living = unknown` is a state of research (SPEC §4), not a finding that someone is dead: the
+    records simply cannot date them. Withholding their dates would make the export a guesser, which
+    is the same failure SPEC §6 rule 2 forbids for a model. So the file keeps them, and the report
+    names them, so a researcher can see exactly what the rule could not decide.
+    """
+    corpus = Corpus(db)
+    corpus.person("Seoane, Unknown", given="Unknown", surname="Seoane", living=TriState.UNKNOWN)
+    medieval = corpus.person(
+        "Outeiro, Antecedente",
+        given="Antecedente",
+        surname="Outeiro",
+        living=TriState.UNKNOWN,
+    )
+    corpus.event(ClaimType.BIRTH, medieval, date="1620")
+
+    result = build_export(db)
+    assert result.living_persons == 0
+    assert result.undecidable_persons == 2
+    assert b"1620" in result.data, "a birth the rule cannot place is not withheld"
+    assert "could not place" in render_export_report(result, None)
+
+
 def test_a_photo_written_from_the_model_reports_the_display_tags_it_cannot_carry(
     db: sqlite3.Connection,
 ) -> None:

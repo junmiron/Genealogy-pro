@@ -496,7 +496,7 @@ Legend: `[ ]` open · `[x]` done · ⚠ high risk — do early
   - **Evidence:** `tests/unit/privacy/test_redact.py` (10 tests, including a round-trip through the real tokenizer).
 - [x] **Task 2.3** Living-person redaction on every export surface, CLI and browser.
   - `gpro gedcom export` redacts by default; `--include-living` writes the full record and the file says the rule was bent. `GET /api/export/gedcom` does the same and reports the count in `X-Redacted-Persons`. The `HEAD` carries the database name read from `PRAGMA database_list` and the AD-13 rule note (SPEC §12). The report counts redacted people and families instead of printing a line per withheld field.
-  - **Evidence:** `test_export_view.py` (42 tests), `test_export_command.py` (7), `test_export_api.py` (6), `test_export_round_trip.py` (2), `test_privacy_report_failure_paths.py` (29); acceptance items 2, 2a, 2b, 2c, 2d, 2e.
+  - **Evidence:** `test_export_view.py` (43 tests), `test_export_command.py` (7), `test_export_api.py` (6), `test_export_round_trip.py` (2), `test_privacy_report_failure_paths.py` (29); acceptance items 2, 2a, 2b, 2c, 2d, 2e.
 - [x] **Task 2.4** `app/data_export.py` — GDPR Art. 15 subject access.
   - `gpro privacy export <person> --format json|csv` and `GET /api/persons/{id}/dossier`: every row about the subject across eleven tables, live and retired, with the audit trail attached and the Art. 17 caveat spelled out. Malformed ids are refused before a query, so a typo never returns an empty dossier that reads like "we hold nothing".
   - **Evidence:** `tests/integration/test_privacy_cli.py` (30 tests), `tests/integration/test_export_api.py` (6); acceptance items 3, 3a, 3b, 3c.

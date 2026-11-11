@@ -16,6 +16,12 @@ The rule (SPEC §4): a death conclusion with a year closes a life. Otherwise, a 
 Absence of a death record is never read as evidence of death, and a person with no birth year and
 no death record is not guessed either way.
 
+Only a decided `yes` redacts. `undecidable` is exported in full and counted in the export report as
+"person(s) the living rule could not place" — withholding detail from someone the records cannot
+date would make the file a guesser, which is the failure SPEC §6 rule 2 forbids for a model. If you
+want the rule to decide them, `gpro privacy derive --year 2026` writes the inference into the row
+with the reason beside it, and the export then obeys it.
+
 ```bash
 uv run gpro privacy living --year 2026              # read-only report
 uv run gpro privacy decide PER-... --yes --note "she telephoned me"
