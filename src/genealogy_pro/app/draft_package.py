@@ -27,6 +27,7 @@ from genealogy_pro.ai.narrative import (
 from genealogy_pro.domain.enums import SourceTier
 from genealogy_pro.domain.graph import SupportedBy
 from genealogy_pro.evidence.chain import ProvenanceChain, claim_word
+from genealogy_pro.privacy.redact import QUOTATION_WITHHELD
 
 
 def _claim_leg(chain: ProvenanceChain) -> PackageLeg:
@@ -40,24 +41,30 @@ def _claim_leg(chain: ProvenanceChain) -> PackageLeg:
     return PackageLeg(kind="claim", ref=chain.claim_id, text=text)
 
 
-def _witness_leg(witness: SupportedBy, chain: ProvenanceChain) -> PackageLeg:
-    """One extract, with the document behind it and the quotation itself."""
+def _witness_leg(witness: SupportedBy, chain: ProvenanceChain, redacted: bool) -> PackageLeg:
+    """One extract, with the document behind it and the quotation itself.
+
+    A living subject's quotation is replaced with the rule's own words (AD-13). The document is
+    still named, so the argument remains checkable against a source a researcher can go and read;
+    what leaves the machine is the citation, not the personal detail inside it.
+    """
     parts = [
         f"{witness.source_title} ({witness.citation})",
         f"tier {witness.tier.name.lower()}",
         f"confidence {witness.confidence if witness.confidence is not None else 'unstated'}",
     ]
-    if witness.record_date:
+    if witness.record_date and not redacted:
         parts.append(f"record dated {witness.record_date}")
     if witness.repository_reference:
         parts.append(f"held at {witness.repository_reference}")
     originals = chain.original_labels(witness)
     if originals:
         parts.append("descends from " + ", ".join(originals))
+    quote = QUOTATION_WITHHELD if redacted else witness.extracted_text
     return PackageLeg(
         kind="witness",
         ref=witness.evidence_id,
-        text=f"{'; '.join(parts)}\nQuote: {witness.extracted_text}",
+        text=f"{'; '.join(parts)}\nQuote: {quote}",
     )
 
 
@@ -73,9 +80,9 @@ def _ordered_witnesses(chain: ProvenanceChain) -> Sequence[SupportedBy]:
     )
 
 
-def _legs(chain: ProvenanceChain) -> list[PackageLeg]:
+def _legs(chain: ProvenanceChain, redacted: bool) -> list[PackageLeg]:
     legs = [_claim_leg(chain)]
-    legs.extend(_witness_leg(witness, chain) for witness in _ordered_witnesses(chain))
+    legs.extend(_witness_leg(witness, chain, redacted) for witness in _ordered_witnesses(chain))
     for conflict in sorted(chain.open_conflicts(), key=lambda item: item.id):
         sides = " | ".join(f"side {side.side}: {side.assertion}" for side in conflict.sides)
         legs.append(
@@ -100,13 +107,19 @@ def _legs(chain: ProvenanceChain) -> list[PackageLeg]:
                 PackageLeg(
                     kind="transcript",
                     ref=segment.segment_id,
-                    text=f"{media.locator or media.media_id}: {segment.text}",
+                    text=(
+                        f"{media.locator or media.media_id}: {QUOTATION_WITHHELD}"
+                        if redacted
+                        else f"{media.locator or media.media_id}: {segment.text}"
+                    ),
                 )
             )
     return legs
 
 
-def build_package(chain: ProvenanceChain, budget: TokenBudget) -> DraftPackage:
+def build_package(
+    chain: ProvenanceChain, budget: TokenBudget, *, redacted: bool = False
+) -> DraftPackage:
     """The chain as a priority-ordered, budget-sized package (SPEC §6 rule 4).
 
     The claim line is the thesis and is never dropped; everything after it competes for the window
@@ -121,7 +134,7 @@ def build_package(chain: ProvenanceChain, budget: TokenBudget) -> DraftPackage:
             f"conclusion {chain.claim_id} has no extract quoted for it, so there is nothing to "
             "argue from - attach an extract, and the chain will say what it is missing"
         )
-    legs = _legs(chain)
+    legs = _legs(chain, redacted)
     kept: list[PackageLeg] = legs[:1]
     used = estimate_tokens(kept[0].text)
     for leg in legs[1:]:

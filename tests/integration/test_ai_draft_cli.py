@@ -373,6 +373,56 @@ def test_a_saved_draft_is_the_same_text_the_researcher_read(
     assert f"saved to {out_file}" in out
 
 
+def test_a_draft_about_a_living_person_sends_the_model_no_personal_detail(
+    gateway, capsys, tmp_path
+) -> None:
+    """AD-13 has to reach the request body, not just the file on the desk.
+
+    `gpro ai draft` is an export surface twice over: it writes a file a researcher may email, and it
+    POSTs the evidence package to a model server that may be remote. Redacting only the writer would
+    leave the quotation travelling out through the prompt, which is the same leak with a different
+    exit.
+    """
+    db_path = tmp_path / "living.db"
+    init_database(db_path)
+    conn = connect(db_path)
+    conclusion = build_conclusion(conn)
+    conn.execute("UPDATE person SET living = 'yes' WHERE id = ?", (conclusion.child,))
+    conn.commit()
+    conn.close()
+
+    out_file = tmp_path / "argument.md"
+    code, _, err = run(
+        capsys,
+        [
+            "ai",
+            "draft",
+            conclusion.claim_id,
+            "--db",
+            str(db_path),
+            "--backend",
+            "strata",
+            "--base-url",
+            gateway,
+            "--out",
+            str(out_file),
+        ],
+    )
+    assert code == EXIT_OK, err
+
+    #: prompts[0] is the vision probe that proves the backend can see; the draft is the real ask.
+    prompt = _Gateway.prompts[-1]
+    assert "fillo de Jacinto" not in prompt, "the verbatim extract left the machine"
+    assert "nacida el 3 de enero" not in prompt
+    assert "Quotation withheld" in prompt, "the package says why the quote is not there"
+    assert "Parish register of Santiago" in prompt, (
+        "the source is still named, so it can be checked"
+    )
+
+    saved = out_file.read_text(encoding="utf-8")
+    assert "fillo de Jacinto" not in saved
+
+
 def test_a_draft_the_filesystem_refuses_to_write_reports_the_path(
     proven_claim, gateway, capsys, tmp_path
 ) -> None:

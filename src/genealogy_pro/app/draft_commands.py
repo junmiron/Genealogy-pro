@@ -41,6 +41,7 @@ from genealogy_pro.ai.narrative import (
 from genealogy_pro.app.chain_view import load_chain
 from genealogy_pro.app.draft_package import build_package
 from genealogy_pro.app.exit_codes import EXIT_FAILURE, EXIT_OK
+from genealogy_pro.app.privacy_view import judgement_for
 from genealogy_pro.evidence.chain import ProvenanceChain
 from genealogy_pro.storage.engine import EngineError
 
@@ -120,6 +121,17 @@ def _chain_or_refuse(conn: sqlite3.Connection, claim_id: str) -> ProvenanceChain
     return chain
 
 
+def _subject_is_living(conn: sqlite3.Connection, chain: ProvenanceChain) -> bool:
+    """Whether the conclusion's subject is flagged living, and therefore redacted (AD-13).
+
+    The verdict comes from the stored row, the same query an export runs. A draft is a file the
+    researcher may email and a prompt the model server may be remote, so living detail has to be
+    withheld here too — not only in the GEDCOM writer (SPEC §14 M2: every export surface).
+    """
+    judgement = judgement_for(conn, chain.subject_person_id)
+    return bool(judgement and judgement.redact)
+
+
 def _draft_with_cancel(run: Callable[[threading.Event], Draft]) -> Draft:
     """Ask for the argument, and let Ctrl-C stop the asking.
 
@@ -172,7 +184,7 @@ def handle_ai_draft(args: argparse.Namespace) -> int:
                 lambda cancel: draft_proof_argument(
                     ChatClient(HttpTransport(), report.base_url),
                     model=model_id,
-                    package=build_package(chain, budget),
+                    package=build_package(chain, budget, redacted=_subject_is_living(conn, chain)),
                     budget=budget,
                     settings=DraftSettings(timeout=args.timeout, cancel=cancel),
                 )

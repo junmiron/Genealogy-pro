@@ -33,6 +33,14 @@ from genealogy_pro.gedcom.serialize.writer import (
 )
 from genealogy_pro.privacy.living import LivingJudgement
 
+#: What any surface prints in place of a quotation AD-13 withholds. Named once, in the
+#: privacy layer, so a report, a draft package and a GEDCOM file cannot drift into three
+#: different explanations of the same decision.
+QUOTATION_WITHHELD: Final[str] = (
+    "Quotation withheld: this person is flagged living (AD-13). The document is named so the "
+    "source can still be looked up; `gpro gedcom export --include-living` writes the detail."
+)
+
 #: The note the writer puts on a redacted record. Written in the file itself, so the redaction is
 #: visible to whoever receives it and not only to the tool that made it.
 WITHHELD_NOTE: Final[str] = (

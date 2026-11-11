@@ -14,6 +14,7 @@ from __future__ import annotations
 from typing import Final
 
 from genealogy_pro.evidence.chain import ProvenanceChain
+from genealogy_pro.privacy.redact import QUOTATION_WITHHELD
 from genealogy_pro.reports.document import BAND_WORDS, ReportDocument, ReportRow, ReportSection
 
 #: The report's own footer, naming the standard rather than a number. A reader who wants the policy
@@ -22,14 +23,6 @@ FOOTER: Final[str] = (
     "Confidence here is a point total against a named policy, never a percentage and never a "
     "probability. A conclusion is proven only if it meets SPEC §5's conditions, and the ones it "
     "failed are listed on this page."
-)
-
-
-#: What a redacted report prints in place of a quotation. Named once so the row and the caveat
-# cannot drift apart.
-QUOTATION_WITHHELD: Final[str] = (
-    "Quotation withheld: this person is flagged living (AD-13). The document is named so the "
-    "source can still be looked up; `gpro gedcom export --include-living` writes the detail."
 )
 
 

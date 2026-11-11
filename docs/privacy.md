@@ -72,6 +72,7 @@ uv run gpro gedcom export full.ged --include-living
 | `GET /api/persons/{id}/report` | yes | `tests/integration/test_report_api.py` |
 | `gpro report argument <claim>` | yes — living witnesses' quotations replaced, document still named | `tests/integration/test_report_cli.py` |
 | `gpro privacy export <person>` | **no, by design** | see below |
+| `gpro ai draft <claim> --out draft.md` | yes — a living subject's quotations are withheld from the prompt sent to the model server *and* from the saved file | `tests/integration/test_ai_draft_cli.py` |
 
 ## What is deliberately not redacted, and why
 
