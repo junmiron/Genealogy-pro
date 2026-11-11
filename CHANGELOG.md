@@ -29,7 +29,7 @@ check.
 the 95% branch tier. CI gains a Chromium job that walks capture → review → tree → report
 against a real uvicorn and a real SQLite file, and the full backend run now passes
 `--ignore=tests/e2e` so a machine without a browser binary fails on the code, not on the
-missing Chromium. Closing gate (`.scratch/g200.txt`, 1267.5s, GREEN): 2478 backend tests,
+missing Chromium. Closing gate (`.scratch/gfinal.txt`, 486.2s, GREEN): 2478 backend tests,
 2694/2694 branches (100.00%) and 100.00% lines; frontend 18 files / 166 tests; 4 Playwright
 paths; acceptance 41/41 (M1) and 22/22 (M2).
 
