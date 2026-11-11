@@ -1,2 +1,20 @@
+# Line endings: the repository stores LF and every checkout gets LF.
+#
+# Developed on Windows, read on Linux CI. Without a rule the same file can differ between the two
+# by nothing but a carriage return, which turns a one-line change into a 500-line diff — it did,
+# on web/src/styles.css. `text=auto eol=lf` normalises on commit and on checkout, so a diff is
+# always the change someone made.
+* text=auto eol=lf
+
+# Binary payloads are not text: normalising them would corrupt the bytes.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gz binary
+*.zip binary
+*.db binary
+
 # Byte-exact GEDCOM fixtures: the round-trip fidelity tests depend on the envelope bytes (BOM, CRLF).
+# This rule must stay *after* the blanket one, and it must say `-text`, because "eol=lf" applied
+# to a fixture whose whole point is a CRLF envelope would silently defeat the test.
 tests/fixtures/gedcom/anonymised/*.ged -text
