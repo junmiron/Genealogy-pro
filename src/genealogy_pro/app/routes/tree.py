@@ -16,8 +16,10 @@ from fastapi import APIRouter, Depends, Query
 
 from genealogy_pro.app.deps import get_connection
 from genealogy_pro.app.person_page import load_person_page
+from genealogy_pro.app.privacy_view import judgement_for
 from genealogy_pro.app.routes.conflicts import to_conflict_model
 from genealogy_pro.app.schemas import (
+    LivingStatusModel,
     PersonModel,
     PersonPageModel,
     TimelineEntryModel,
@@ -38,6 +40,8 @@ from genealogy_pro.evidence.tree_view import (
     TreeView,
     UnprovenLink,
 )
+from genealogy_pro.privacy.living import LivingJudgement
+from genealogy_pro.storage.repositories import RecordNotFoundError
 
 Database = Annotated[sqlite3.Connection, Depends(get_connection)]
 
@@ -97,6 +101,20 @@ def _tree(tree: TreeView) -> TreeModel:
         omitted_nodes=tree.omitted_nodes,
         discovered_nodes=tree.discovered_nodes,
         retired_endpoints=list(tree.retired_endpoints),
+    )
+
+
+def _living(judgement: LivingJudgement) -> LivingStatusModel:
+    """The verdict in the shape the screen can print, reason included.
+
+    A bare boolean would hide the only part a researcher can argue with. `undecidable` is a
+    published answer, not a gap: the tool says it does not know, and says why (SPEC 4).
+    """
+    words = {"yes": "living", "no": "not living", "unknown": "undecidable"}
+    return LivingStatusModel(
+        status=words[judgement.effective.value],
+        source="the record" if judgement.overridden else "the heuristic",
+        reason=judgement.reason,
     )
 
 
@@ -170,11 +188,17 @@ def build_tree_router() -> APIRouter:
         include_unproven: bool = Query(default=False),
     ) -> PersonPageModel:
         """Identity, tree and chronology for one person, in one call."""
+        # The verdict first: it is the cheapest live-person check there is, and a person with no
+        # row has no status to report and no page to show.
+        judgement = judgement_for(conn, person_id)
+        if judgement is None:
+            raise RecordNotFoundError(f"no live person {person_id}; there is no page to show")
         page = load_person_page(
             conn, person_id, TreeRead(generations=generations, include_unproven=include_unproven)
         )
         return PersonPageModel(
             person=_person(page.person),
+            living=_living(judgement),
             tree=_tree(page.tree),
             timeline=_timeline(page.timeline),
             conflicts=[to_conflict_model(conflict) for conflict in page.conflicts],

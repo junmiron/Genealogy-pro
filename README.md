@@ -36,6 +36,7 @@ Progress ledger:
 | [docs/adrs/](docs/adrs/) | Architecture decision records — why each contested choice was made and what it costs |
 | [docs/packs.md](docs/packs.md) | Region-pack contract: what a pack may declare, which declarations the engine actually reads, how to add one |
 | [docs/ui.md](docs/ui.md) | The `gpro serve` workspace: routes, connection handling, and the rule that the browser never decides |
+| [docs/privacy.md](docs/privacy.md) | Living-person redaction: what is withheld on every surface, how erasure works, and what is deliberately not redacted |
 | [docs/DESIGN-REVIEW.md](docs/DESIGN-REVIEW.md) | Review of the v3 design and the reason each change was made |
 
 ## Design in three lines
@@ -70,6 +71,14 @@ uv run gpro conflicts scan                 # compare every live conclusion and f
 uv run gpro coverage                       # who is sourced, who is not, and the next step    — implemented
 uv run gpro pack list                      # packs on disk and the one this database uses      — implemented
 uv run gpro pack set es-ES.galicia         # bind a region pack to this database               — implemented
+uv run gpro privacy living                 # who is flagged living, and who decided that        — implemented
+uv run gpro privacy decide <person> --yes  # record a human verdict, with --note as the reason   — implemented
+uv run gpro privacy derive --year 2026     # write the inference where no decision exists       — implemented
+uv run gpro privacy export <person>        # GDPR Art. 15 dossier: JSON or CSV, retired rows too — implemented
+uv run gpro privacy erase <person>         # retire a person and everything about them (dry-run
+uv run gpro privacy erase <person> --help  # first, always)                                    — implemented
+uv run gpro report person <person>         # printable research report (HTML, print CSS)        — implemented
+uv run gpro report argument <claim>        # the proof argument for one conclusion              — implemented
 uv run gpro ai preflight                   # probe the model server; degrades visibly if off  — implemented
 uv run gpro ai transcribe page.jpg         # transcribe a page and queue what it yields       — implemented
 uv run gpro ai draft <claim>                  # proof argument for one conclusion, guarded        — implemented
@@ -118,6 +127,30 @@ GEDCOM cannot hold is named in the report rather than dropped in silence: the au
 bands, filed contradictions, hypotheses, place resolution, media ownership, name variants that are
 not a married surname, lineage claims with more than two parents, and living-person flags (SPEC §12).
 
+**Who is living, and what that costs an export.** `gpro privacy living` reports the verdict with its
+author: a person's stored decision, or the heuristic's inference, never a bare boolean. `gpro privacy
+derive --year 2026` writes an inference into the rows where no decision exists (dry run by default).
+`gpro gedcom export` then redacts on what the rows say (ADR-031): dates, events, places and quoted
+text for flagged living people are withheld, the `HEAD` says so, and the report counts the files
+instead of dumping a line per person. `--include-living` writes the full record and names the rule it
+bent. `gpro privacy export <person>` is the GDPR Art. 15 answer — every row about the subject, live
+and retired, across eleven tables, as JSON or CSV with the audit trail attached. `gpro privacy erase
+<person>` is Art. 17: it retires the person and every live conclusion, name variant, contradiction,
+media link and queued proposal about them in one transaction, so a dependent row is never live while
+its subject is not (SPEC §6 rule 4, ADR-032). A tombstone leaves the rows in place and the
+relationships intact; there is no un-erase, and `--dry-run` is not a courtesy — it is how you check
+the scope before committing it.
+
+**Reports you can hand to someone.** `gpro report person <person>` and `gpro report argument <claim>`
+write HTML with print CSS: no background images, no dark text on a dark background, a page footer
+that carries the corpus, the reference year and the rule that confidence is never a percentage. The
+PDF is the browser's job (ADR-033), which is why no PDF library enters the build. Living people are
+redacted in the chronology exactly as they are in a GEDCOM. The proof argument is assembled from the
+chain `gpro chain` already computed — it does not re-score anything (ADR-019) — and refuses to write
+a file for a retired claim. The same pages are served at `GET /api/persons/{id}/report` and
+`GET /api/claims/{id}/argument`, and the chain panel and the person page link to them. The rules
+in full, surface by surface, are in [docs/privacy.md](docs/privacy.md).
+
 The review queue is the one place a machine may write. `gpro review queue` lists what is pending;
 `gpro review accept` and `gpro review reject` record a human decision and nothing else — an accepted
 suggestion becomes evidence plus a `HYPOTHESIS` claim, which the proof gate still has to pass.
@@ -136,15 +169,18 @@ verdict rather than folded into it. A conflict never prints a severity number ei
 ```bash
 uv run python scripts/gate.py --slice ai          # one corridor, seconds
 uv run python scripts/gate.py --full --frontend   # everything CI runs
+uv run python scripts/gate.py --full --frontend --browser --acceptance   # the closing gate
 uv run python scripts/m1_acceptance.py            # SPEC §14, against a real DB
 ```
 
 `scripts/gate.py` runs lint, types, tests and the SPEC §11 branch tiers in one command and prints
 GREEN or RED with the failing gate named. `--full` collects branch coverage into
-`.scratch/coverage.json`; a slice does not, because iterating against 2300 tests is not a feedback
-loop. The acceptance runner distinguishes three verdicts: `PASS`/`FAIL` are real results, `SKIP`
-means an item needs a model server that is not running, and `BLOCKED` means something stopped an
-item that should have run. Skips do not fail the run; blocks and failures exit non-zero.
+`.scratch/coverage.json` and skips `tests/e2e`, which needs a Chromium binary; `--browser` builds
+the SPA and runs those paths. A slice collects no coverage, because iterating against 2478 tests
+is not a feedback loop. The acceptance runner distinguishes three verdicts: `PASS`/`FAIL` are real
+results, `SKIP` means an item needs a model server that is not running, and `BLOCKED` means
+something stopped an item that should have run. Skips do not fail the run; blocks and failures exit
+non-zero.
 
 ## Focus
 

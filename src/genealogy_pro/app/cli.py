@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import sys
 from collections.abc import Callable, Sequence
+from datetime import date
 from typing import Final
 
 from genealogy_pro import __version__
@@ -51,6 +52,17 @@ from genealogy_pro.app.pack_commands import (
     handle_pack_list,
     handle_pack_set,
     handle_pack_show,
+)
+from genealogy_pro.app.privacy_commands import (
+    handle_privacy_decide,
+    handle_privacy_derive,
+    handle_privacy_erase,
+    handle_privacy_export,
+    handle_privacy_living,
+)
+from genealogy_pro.app.report_commands import (
+    handle_report_argument,
+    handle_report_person,
 )
 from genealogy_pro.app.review_commands import (
     handle_review_accept,
@@ -111,10 +123,17 @@ COMMAND_PATHS: Final[frozenset[CommandPath]] = frozenset(
         ("conflicts",),
         ("conflicts", "scan"),
         ("coverage",),
+        ("privacy", "living"),
+        ("privacy", "decide"),
+        ("privacy", "derive"),
+        ("privacy", "erase"),
+        ("privacy", "export"),
         ("pack", "list"),
         ("pack", "show"),
         ("pack", "set"),
         ("pack", "clear"),
+        ("report", "person"),
+        ("report", "argument"),
         ("serve",),
     }
 )
@@ -138,10 +157,17 @@ HANDLERS: dict[CommandPath, Handler] = {
     ("conflicts",): handle_conflicts,
     ("conflicts", "scan"): handle_conflicts_scan,
     ("coverage",): handle_coverage,
+    ("privacy", "living"): handle_privacy_living,
+    ("privacy", "decide"): handle_privacy_decide,
+    ("privacy", "derive"): handle_privacy_derive,
+    ("privacy", "erase"): handle_privacy_erase,
+    ("privacy", "export"): handle_privacy_export,
     ("pack", "list"): handle_pack_list,
     ("pack", "show"): handle_pack_show,
     ("pack", "set"): handle_pack_set,
     ("pack", "clear"): handle_pack_clear,
+    ("report", "person"): handle_report_person,
+    ("report", "argument"): handle_report_argument,
     ("ai", "preflight"): handle_ai_preflight,
     ("ai", "transcribe"): handle_ai_transcribe,
     ("ai", "draft"): handle_ai_draft,
@@ -512,6 +538,142 @@ def _add_coverage_command(
     )
 
 
+def _add_privacy_commands(
+    subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
+) -> None:
+    """The `privacy` group: who is living, and what may leave the machine (Task 2.1, AD-13)."""
+    privacy = subparsers.add_parser(
+        "privacy",
+        help=(
+            "living persons: what the records say, what the rule derives, and what an export "
+            "withholds"
+        ),
+    )
+    actions = privacy.add_subparsers(dest="action", metavar="<action>", required=True)
+
+    living = actions.add_parser(
+        "living", help="report each person's living verdict and the record behind it"
+    )
+    living.add_argument(
+        "--year",
+        type=int,
+        default=date.today().year,
+        help="the year the rule measures against (default: this year)",
+    )
+    living.add_argument("--include-retired", action="store_true", help="report retired people too")
+    living.add_argument("--json", action="store_true", help="emit the report as JSON")
+    living.add_argument(
+        "--db", default=DEFAULT_DB_PATH, help="database file (default: %(default)s)"
+    )
+
+    decide = actions.add_parser(
+        "decide",
+        help="record a person's own verdict on whether someone is living",
+    )
+    decide.add_argument("person_id", help="person id (PER-...)")
+    verdict = decide.add_mutually_exclusive_group(required=True)
+    verdict.add_argument("--yes", action="store_true", help="this person is living")
+    verdict.add_argument("--no", action="store_true", help="this person is not living")
+    decide.add_argument("--note", help="why the decision was made; written to the audit trail")
+    decide.add_argument(
+        "--db", default=DEFAULT_DB_PATH, help="database file (default: %(default)s)"
+    )
+
+    derive = actions.add_parser(
+        "derive",
+        help="write the derived living flag for people nobody has decided about",
+    )
+    derive.add_argument(
+        "--year",
+        type=int,
+        default=date.today().year,
+        help="the year the rule measures against (default: %(default)s)",
+    )
+    derive.add_argument(
+        "--include-retired", action="store_true", help="derive for retired people too"
+    )
+    derive.add_argument(
+        "--dry-run", action="store_true", help="print what would be written, write nothing"
+    )
+    derive.add_argument(
+        "--db", default=DEFAULT_DB_PATH, help="database file (default: %(default)s)"
+    )
+
+    export = actions.add_parser(
+        "export",
+        help="GDPR data export: every row the database holds about one person",
+    )
+    export.add_argument("person_id", help="person id (PER-...)")
+    export.add_argument(
+        "--format",
+        choices=("json", "csv"),
+        default="json",
+        help="output shape (default: %(default)s)",
+    )
+    export.add_argument("--out", help="write to this file instead of printing to the terminal")
+    export.add_argument(
+        "--db", default=DEFAULT_DB_PATH, help="database file (default: %(default)s)"
+    )
+
+    erase = actions.add_parser(
+        "erase",
+        help="retire a person and every live conclusion about them (GDPR erasure, AD-13)",
+    )
+    erase.add_argument("person_id", help="person id (PER-...)")
+    erase.add_argument(
+        "--reason",
+        default="erasure requested by the data subject",
+        help="written to the audit trail beside every retired row",
+    )
+    erase.add_argument(
+        "--dry-run", action="store_true", help="report the scope of the erasure, write nothing"
+    )
+    erase.add_argument("--db", default=DEFAULT_DB_PATH, help="database file (default: %(default)s)")
+
+
+def _add_report_commands(
+    subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
+) -> None:
+    """The `report` group: a printable research report and one conclusion's proof argument."""
+    report = subparsers.add_parser(
+        "report",
+        help=(
+            "printable HTML: a research report for one person, or the proof argument for one "
+            "conclusion"
+        ),
+    )
+    actions = report.add_subparsers(dest="action", metavar="<action>", required=True)
+
+    person_report = actions.add_parser(
+        "person", help="chronology, verdicts, disagreements and next steps for one person"
+    )
+    person_report.add_argument("person_id", help="person id (PER-...)")
+    person_report.add_argument(
+        "--year",
+        type=int,
+        default=date.today().year,
+        help="the year the living rule measures against (default: %(default)s)",
+    )
+    person_report.add_argument(
+        "--out", help="write the page to this file instead of printing it to the terminal"
+    )
+    person_report.add_argument(
+        "--db", default=DEFAULT_DB_PATH, help="database file (default: %(default)s)"
+    )
+
+    argument_report = actions.add_parser(
+        "argument",
+        help="one conclusion as a proof argument: claim, witnesses, conflicts, arithmetic, gaps",
+    )
+    argument_report.add_argument("claim_id", help="conclusion id (CLM-...)")
+    argument_report.add_argument(
+        "--out", help="write the page to this file instead of printing it to the terminal"
+    )
+    argument_report.add_argument(
+        "--db", default=DEFAULT_DB_PATH, help="database file (default: %(default)s)"
+    )
+
+
 def _add_gedcom_commands(
     subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
 ) -> None:
@@ -542,6 +704,11 @@ def _add_gedcom_commands(
     )
     gedcom_export.add_argument(
         "--dry-run", action="store_true", help="report what the file would hold, write nothing"
+    )
+    gedcom_export.add_argument(
+        "--include-living",
+        action="store_true",
+        help="export people flagged living with their dates and places (redaction is the default)",
     )
 
 
@@ -656,6 +823,9 @@ def build_parser() -> argparse.ArgumentParser:
     _add_conflict_commands(subparsers)
 
     _add_coverage_command(subparsers)
+    _add_privacy_commands(subparsers)
+
+    _add_report_commands(subparsers)
 
     _add_pack_commands(subparsers)
 

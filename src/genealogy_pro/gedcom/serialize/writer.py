@@ -69,7 +69,13 @@ class EventBlock:
 
 @dataclass(frozen=True, slots=True)
 class PersonRecord:
-    """One `INDI` record."""
+    """One `INDI` record.
+
+    `note` is the only free-text line this writer adds on its own, and it exists for one reason:
+    a redacted person (AD-13) has to say so in the file, not in the terminal. A record that lost its
+    dates and places without a note is a record that lost them by accident, and whoever receives the
+    file cannot tell which it was.
+    """
 
     record: str
     uid: str
@@ -79,6 +85,7 @@ class PersonRecord:
     sex: str | None = None
     events: tuple[EventBlock, ...] = ()
     married_names: tuple[str, ...] = ()
+    note: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,6 +103,9 @@ class FamilyRecord:
     children: tuple[str, ...] = ()
     marriages: tuple[EventBlock, ...] = ()
     citations: tuple[Citation, ...] = ()
+    #: A family whose members are living loses its marriage dates too (AD-13), and the family says
+    #: so in the file, for the same reason a redacted person does.
+    note: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,6 +138,11 @@ class ExportDocument:
     media: tuple[MediaRecord, ...] = ()
     language: str = LANGUAGE
     producer: str = PRODUCER
+    #: The file SPEC §12 asks for: the export names the database it came from, and the rule that
+    #: was applied to it. Both are facts about the file, not a clock, so the bytes stay identical
+    #: for the same database and the same options.
+    database: str = ""
+    rule_note: str = ""
 
     def record_count(self) -> int:
         """Level-0 records in the file, trailer included: what a re-import will census."""
@@ -279,6 +294,8 @@ def _person_lines(writer: _LineWriter, person: PersonRecord) -> tuple[GedcomLine
         lines.extend(writer.wrapped(2, "SURN", person.surname))
     if person.sex:
         lines.append(writer.line(1, "SEX", person.sex))
+    if person.note:
+        lines.extend(writer.wrapped(1, "NOTE", person.note))
     for event in person.events:
         lines.extend(_event_lines(writer, event))
     for married in person.married_names:
@@ -296,6 +313,8 @@ def _family_lines(writer: _LineWriter, family: FamilyRecord) -> tuple[GedcomLine
         lines.append(writer.link(1, "CHIL", child))
     for marriage in family.marriages:
         lines.extend(_event_lines(writer, marriage))
+    if family.note:
+        lines.extend(writer.wrapped(1, "NOTE", family.note))
     for citation in family.citations:
         lines.extend(_citation_lines(writer, 1, citation))
     return tuple(lines)
@@ -337,7 +356,7 @@ def render_document(document: ExportDocument) -> bytes:
     is rendered.
     """
     writer = _LineWriter()
-    head = (
+    head: list[GedcomLine] = [
         writer.line(0, "HEAD"),
         writer.line(1, "GEDC"),
         writer.line(2, "VERS", VERSION),
@@ -345,9 +364,12 @@ def render_document(document: ExportDocument) -> bytes:
         writer.line(1, "CHAR", CHARSET),
         writer.line(1, "LANG", document.language),
         writer.line(1, "SOUR", document.producer),
-        writer.line(2, "NAME", f"{document.producer} GEDCOM export"),
-    )
-    entries: list[tuple[str, tuple[GedcomLine, ...], str | None]] = [("HEAD", head, None)]
+        writer.line(2, "NAME", document.database or f"{document.producer} GEDCOM export"),
+    ]
+    if document.rule_note:
+        head.append(writer.line(1, "NOTE", document.rule_note))
+    head_tuple = tuple(head)
+    entries: list[tuple[str, tuple[GedcomLine, ...], str | None]] = [("HEAD", head_tuple, None)]
     for person in document.persons:
         entries.append(("INDI", _person_lines(writer, person), f"@{person.record}@"))
     for family in document.families:

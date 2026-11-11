@@ -30,7 +30,12 @@ uv run gpro serve --db data/genealogy.db --port 8766 --reload
 | `GET /api/tree/{id}`, `GET /api/person/{id}` | `app/tree_view.py`, `app/person_page.py` | tree + chronology in one call |
 | `GET /api/conflicts` | `app/conflict_view.py` | filed disagreements, each side with its documents |
 | `GET /api/coverage?limit=20` | `app/coverage_view.py` | headline counts + ranked gaps |
+
 | `GET /api/ai/status?backend=lmstudio|strata` | `ai/backends.py` via `app/routes/ai.py` | what the model server demonstrated, cached; a down server is a 200 with a reason, never an error |
+| `GET /api/persons/{id}/report` | `app/report_view.py` via `app/routes/report.py` | the printable person report: HTML with print CSS, no percentage |
+| `GET /api/claims/{id}/argument` | `app/report_view.py` via `app/routes/report.py` | the proof argument for one conclusion, redacted for living people |
+| `GET /api/export/gedcom` | `app/export_view.py` via `app/routes/export.py` | GEDCOM download, living-person redaction on by default; `?include_living=true` writes the full record and names the rule it bent |
+| `GET /api/persons/{id}/dossier` | `app/data_export.py` via `app/routes/export.py` | GDPR Art. 15 subject access: every live and retired row about that person, plus the audit trail |
 
 Two structural rules hold across all of them:
 

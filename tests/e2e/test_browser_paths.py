@@ -1,0 +1,214 @@
+"""The browser path (Task 2.3; SPEC §11 Playwright tier, SPEC §14 acceptance 1).
+
+Capture → review → tree → report, walked in a real Chromium against a real uvicorn over a real
+SQLite file. The capture is made through the core rather than the browser on purpose: SPEC §9 says
+the UI may mutate only a review decision or a filed disagreement, so a test that typed a fact into a
+form would be exercising a door the specification does not allow.
+
+No model runs. The queued suggestion comes from `review.intake` with a canned extraction — the same
+corridor a real transcription feeds — so the queue holds a row with a provenance trail instead of a
+stub.
+"""
+
+from __future__ import annotations
+
+import socket
+import subprocess
+import threading
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+import uvicorn
+from fastapi import FastAPI
+from playwright.sync_api import Browser, Page, sync_playwright
+
+from genealogy_pro.ai.extraction import ExtractedDate, ExtractedRecord
+from genealogy_pro.app.main import create_app
+from genealogy_pro.capture.evidence import EvidenceOptions, add_evidence
+from genealogy_pro.domain.entities import Person
+from genealogy_pro.domain.enums import ClaimType, SourceTier, TriState
+from genealogy_pro.domain.ids import IdPrefix, new_id
+from genealogy_pro.review.intake import IntakeContext, proposals_from_extraction
+from genealogy_pro.storage.engine import connect
+from genealogy_pro.storage.migrator import init_database
+from genealogy_pro.storage.repositories import PersonRepository, ProposalRepository
+
+ROOT: Path = Path(__file__).resolve().parents[2]
+DIST: Path = ROOT / "web" / "dist"
+QUOTATION: str = "Aurora, fillo de Jacinto Outeiro, nacida el 3 de enero de 1884"
+CITATION: str = "Parish register of Santiago, folio 12, entry 84"
+REASON: str = "read the page against the civil index; the register's own date matches"
+
+
+def _free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+@pytest.fixture(scope="module")
+def dist() -> Path:
+    """The built SPA.
+
+    Missing means built here, never skipped: a UI gate that skips the UI proves nothing.
+    """
+    if not (DIST / "index.html").exists():
+        subprocess.run(["npm", "run", "build"], cwd=ROOT / "web", check=True)
+    return DIST
+
+
+@pytest.fixture
+def world(tmp_path: Path) -> Iterator[tuple[Path, str, str]]:
+    """One person, one captured conclusion, one machine suggestion waiting for a human."""
+    db = tmp_path / "browser.db"
+    init_database(db)
+    conn = connect(db)
+    person_id = (
+        PersonRepository(conn)
+        .create(
+            Person(
+                id=new_id(IdPrefix.PERSON),
+                normalized_name="outeiro, aurora",
+                given_name="Aurora",
+                surname="Outeiro",
+                living=TriState.NO,
+                death_year=1940,
+            ),
+            reason="fixture",
+        )
+        .entity_id
+    )
+    captured = add_evidence(
+        conn,
+        EvidenceOptions(
+            person_id=person_id,
+            claim_type=ClaimType.BIRTH,
+            extracted_text=QUOTATION,
+            citation=CITATION,
+            title="Parish register of Santiago",
+            value="1884-01-03",
+            date="1884-01-03",
+            tier=SourceTier.PRIMARY,
+        ),
+    )
+    report = proposals_from_extraction(
+        ExtractedRecord(
+            dates=(ExtractedDate(value="1884-01-03", quote="nacida el 3 de enero de 1884"),),
+            persons=(),
+            places=(),
+            relationships=(),
+            witnesses=(),
+            occupations=(),
+        ),
+        IntakeContext(
+            source_id=captured.source_id,
+            subject_person_id=person_id,
+            record_type="parish_baptism",
+            model_id="stub-vision-1",
+            prompt_hash="0" * 64,
+            confidence=88,
+        ),
+    )
+    for proposal in report.proposals:
+        ProposalRepository(conn).record(proposal)
+    conn.commit()
+    conn.close()
+    yield db, person_id, captured.claim_id
+
+
+@pytest.fixture
+def browser(world: tuple[Path, str, str]) -> Iterator[tuple[Page, str, str, str]]:
+    """A running server, and a page already open on the dashboard."""
+    db, person_id, claim_id = world
+    port = _free_port()
+    base = f"http://127.0.0.1:{port}"
+    app: FastAPI = create_app(db, web_dir=DIST)
+    runner = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error"))
+    thread = threading.Thread(target=runner.run, daemon=True)
+    thread.start()
+    while not runner.started:
+        threading.Event().wait(0.05)
+
+    with sync_playwright() as playwright:
+        driven: Browser = playwright.chromium.launch()
+        page = driven.new_page()
+        page.goto(base, wait_until="networkidle")
+        try:
+            yield page, base, person_id, claim_id
+        finally:
+            driven.close()
+            runner.should_exit = True
+            thread.join(timeout=5)
+
+
+def test_the_dashboard_reports_coverage_in_counts(browser: tuple[Page, str, str, str]) -> None:
+    """SPEC §14 acceptance 1a: coverage is a count, never a percentage."""
+    page, _, _, _ = browser
+    page.wait_for_selector(".coverage", timeout=8000)
+    text = page.inner_text(".coverage")
+    assert "%" not in text
+    assert "people" in text.lower()
+
+
+def test_a_review_decision_in_the_browser_is_the_server_s_decision(
+    browser: tuple[Page, str, str, str],
+) -> None:
+    """The card refuses a reasonless click; the server is what records the choice (SPEC §4)."""
+    page, base, person_id, _ = browser
+    page.wait_for_selector(".proposal", timeout=8000)
+    accept = page.locator('button:has-text("Accept as evidence")')
+    assert accept.is_disabled(), "no reason typed, no decision"
+    page.fill(".reason textarea", REASON)
+    accept.click()
+    page.wait_for_selector(".decided", timeout=8000)
+    echo = page.inner_text(".decided")
+    assert "accepted" in echo.lower()
+    assert REASON in echo
+
+    # A decision is database state, not page state: reading the queue again finds it empty.
+    again = page.request.get(f"{base}/api/review/queue?person={person_id}")
+    assert again.json() == [], (
+        "the accepted proposal left the queue in the database, not just the DOM"
+    )
+
+
+def test_the_tree_and_the_printed_report_agree(browser: tuple[Page, str, str, str]) -> None:
+    """One computation, two renderings: the screen and the printed page say the same thing."""
+    page, base, person_id, claim_id = browser
+    page.fill('input[aria-label="person id"]', person_id)
+    page.click('button[type="submit"]')
+    page.wait_for_selector(".timeline", timeout=8000)
+    assert "1884" in page.inner_text(".timeline"), "the captured date is on the chronology"
+    assert "%" not in page.inner_text(".person-page")
+
+    # SPEC 4: the screen states the living verdict and who made it, in words, not a boolean.
+    verdict = page.inner_text(".living-status")
+    assert "Not living" in verdict
+    assert "a person decided" in verdict, "the page says who made the call, not just what it says"
+
+    html = page.request.get(f"{base}/api/persons/{person_id}/report").text()
+    assert "@media print" in html, "SPEC §14 acceptance 1: the report is printable"
+    assert person_id in html
+    body = html.split("</style>", 1)[1]
+    assert "%" not in body
+    assert "never a percentage" in body
+
+    argument_html = page.request.get(f"{base}/api/claims/{claim_id}/argument").text()
+    assert "How the score was built" in argument_html
+    assert "What is missing" in argument_html, "a gap is named, never scored away"
+
+
+def test_the_browser_download_is_the_redacted_export(browser: tuple[Page, str, str, str]) -> None:
+    """SPEC §14 acceptance 3: the export surface the browser reaches obeys AD-13 as well."""
+    page, base, person_id, _ = browser
+    download = page.request.get(f"{base}/api/export/gedcom")
+    assert "content-disposition" in download.headers
+    head = download.text().split("\n", 12)[0:12]
+    assert "AD-13" in "\n".join(head), "SPEC 12: the file states the rule applied to it"
+
+    payload = page.request.get(f"{base}/api/persons/{person_id}/dossier?fmt=json").json()
+    assert "Art. 15" in payload["request"], "GDPR Art. 15: the answer names the right it serves"
+    assert {"person", "claims", "provenance"} <= set(payload["sections"]), (
+        "the export names every table holding data about the subject, not just the person row"
+    )

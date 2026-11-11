@@ -269,10 +269,27 @@ class TimelineModel(BaseModel):
     witness_count: int
 
 
+class LivingStatusModel(BaseModel):
+    """What the tool knows about whether a person is living, and how it knows it (AD-13).
+
+    `status` is the word a reader uses: `living`, `not living`, `undecidable`. `source` says who
+    made the call. The UI never gets a bare boolean, because a redaction a researcher cannot
+    question is a redaction they cannot trust.
+    """
+
+    status: str
+
+    source: str
+
+    reason: str
+
+
 class PersonPageModel(BaseModel):
     """Everything one page shows about one person, disagreements included (§14, accept 5)."""
 
     person: PersonModel
+
+    living: LivingStatusModel
 
     tree: TreeModel
 

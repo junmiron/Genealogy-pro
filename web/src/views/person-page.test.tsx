@@ -42,4 +42,10 @@ describe("person page before any read", () => {
   it("prints no percentage anywhere on the page", () => {
     expect(html).not.toContain("%");
   });
+
+  it("offers a report only after a person has been read", () => {
+    // Nothing is loaded yet, so there is nothing to print: a link to a report for an empty id
+    // would be a page that claims a person the server never returned.
+    expect(html).not.toContain("/report");
+  });
 });

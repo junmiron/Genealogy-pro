@@ -268,6 +268,14 @@ export type SweepReport = {
   notes: string[];
 };
 
+export type LivingStatus = {
+  /** `living`, `not living` or `undecidable` — the server's own word, never a number. */
+  status: string;
+  /** Who made the call: `the record` or `the heuristic`. */
+  source: string;
+  reason: string;
+};
+
 export type PersonPage = {
   person: {
     id: string;
@@ -277,6 +285,7 @@ export type PersonPage = {
     death_year: number | null;
     sex: string | null;
   };
+  living: LivingStatus;
   tree: Tree;
   timeline: Timeline;
   conflicts: Conflict[];

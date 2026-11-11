@@ -84,6 +84,13 @@ describe("a chain on screen", () => {
     expect(html).not.toContain("%");
   });
 
+  it("links to the printed argument instead of rendering one in the browser", () => {
+    // SPEC §9: the report page is server-rendered. The panel links to it; it does not build one,
+    // so there is exactly one renderer for a conclusion (ADR-019).
+    expect(html).toContain('href="/api/claims/CLM-1/argument"');
+    expect(html).toContain("Print this argument");
+  });
+
   it("renders the reasoning path as an ordered list, oldest first", () => {
     expect(html).toContain("<ol>");
     expect(html.indexOf("created by user") > -1);

@@ -543,6 +543,58 @@ def test_a_living_person_flag_is_reported_as_a_loss(db: sqlite3.Connection) -> N
     assert "GEDCOM has no living flag" in render_export_report(result, None)
 
 
+def test_an_export_asked_not_to_redact_says_so_in_the_report(db: sqlite3.Connection) -> None:
+    """`--include-living` is allowed, and the report has to state that it was used (AD-13)."""
+    corpus = Corpus(db)
+    corpus.person("Lions, Hugo", given="Hugo", surname="Lions", living=TriState.YES)
+
+    full = build_export(db, redact_living=False)
+    report = render_export_report(full, None)
+    assert "flagged living are in this file in full" in report
+    assert "forbids committing a file like this" in report, "the report names the rule it bends"
+
+    clean = build_export(db)
+    assert "in full" not in render_export_report(clean, None)
+
+
+def test_more_than_ten_redactions_are_counted_not_dumped(db: sqlite3.Connection) -> None:
+    """The report stays readable: eleven withheld people is a number, not eleven lines.
+
+    The flag is stored on the row rather than inferred, because an export that redacted on today's
+    date would not be the same file next month (SPEC 12).
+    """
+    corpus = Corpus(db)
+    for index in range(11):
+        person_id = corpus.person(
+            f"Person, {index}", given=str(index), surname=f"Person{index}", living=TriState.YES
+        )
+        corpus.event(ClaimType.BIRTH, person_id, date="1960")
+
+    result = build_export(db)
+    assert len(result.redactions) == 11
+    report = render_export_report(result, None)
+    assert "... and 1 more" in report, "the eleventh is summarised, not spelled out"
+    assert report.count("withheld") == 11
+
+
+def test_a_marriage_whose_spouse_is_living_is_redacted_and_named(db: sqlite3.Connection) -> None:
+    """AD-13 reaches the family record too: a living spouse's wedding date leaves the file."""
+    corpus = Corpus(db)
+    father = corpus.person("Seoane, Jacinto", given="Jacinto", surname="Seoane")
+    mother = corpus.person("Outeiro, Rosa", given="Rosa", surname="Outeiro", living=TriState.YES)
+    child = corpus.person("Outeiro, Aurora", given="Aurora", surname="Outeiro")
+    corpus.event(ClaimType.MARRIAGE, father, date="1879", place="Pontevedra")
+    corpus.parentage(child, father, mother)
+
+    result = build_export(db)
+    assert result.redacted_families == 1
+    report = render_export_report(result, None)
+    assert "1 family record(s) also lost their marriage date" in report
+    assert b"AD-13: dates, events, places and quotations" in result.data, (
+        "the HEAD says what the file did"
+    )
+
+
 def test_a_photo_written_from_the_model_reports_the_display_tags_it_cannot_carry(
     db: sqlite3.Connection,
 ) -> None:

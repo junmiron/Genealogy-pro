@@ -288,19 +288,24 @@ D:/Code/Genealogy-pro/
 │   ├── ai/                # backends.py lmstudio.py strata.py transcription.py extraction.py
 │   │                      # narrative.py guard.py   ← reads domain only, never evidence/  [model-bridge, transcription-extraction]
 │   ├── providers/         # base.py registry.py cache.py ratelimit.py    (M3)         [archive-connectors]
-│   ├── identity/ fan/ migration/ graphrag/ planner/ reports/ privacy/    (M3–M5)
+│   ├── privacy/           # living.py redact.py        ← AD-13, one rule, one place    [privacy-export]
+│   ├── reports/           # document.py argument.py    ← HTML + print CSS, no PDF lib  [reports]
+│   ├── identity/ fan/ migration/ graphrag/ planner/                      (M3–M5)
 │   ├── mcp_server/        # read-only tool definitions                       (M6)     [mcp-server]
-│   └── app/               # cli.py main.py routes/{ai,chain,conflicts,coverage,review,tree}
+│   └── app/               # cli.py main.py routes/{ai,chain,conflicts,coverage,review,tree,report,export}
 │                          # deps.py errors.py exit_codes.py
 │                          # schemas.py + one *_view.py / *_commands.py per surface     [app-shell-ui backend]
 │                          # ai_commands.py transcribe_commands.py draft_commands.py draft_package.py
+│                          # privacy_view.py privacy_commands.py data_export.py erasure.py
+│                          # report_view.py report_commands.py
 ├── packs/es-ES/galicia/ · packs/ar/            # declarative region data
 ├── web/                   # Vite + React + TS SPA: src/{components, views, lib}
 ├── data/                  # RUNTIME — gitignored: genealogy.db, media/, exports/, backups/
 ├── tests/
-│   ├── unit/  integration/          # e2e/ arrives with the Playwright path (M2)
-│   └── fixtures/          # gedcom/ (incl. myheritage_sample/), llm/ (recorded replays), images/
-└── docs/                  # DESIGN-REVIEW.md · adrs/ · packs.md · ui.md
+│   ├── unit/  integration/  e2e/    # e2e is the Playwright path: capture → review → tree → report
+│   └── fixtures/          # gedcom/ (incl. myheritage_sample/), llm/ (recorded replays), images/,
+│                          # reports/ (golden HTML the renderer must match byte for byte)
+└── docs/                  # DESIGN-REVIEW.md · adrs/ · packs.md · ui.md · privacy.md
 ```
 
 Module ids from [CAPABILITY-MAP.md](CAPABILITY-MAP.md) map 1:1 to directories; a module's tests live at the mirrored path under `tests/`.
@@ -361,7 +366,7 @@ TypeScript: `eslint` + `prettier`, strict `tsconfig`, functional components with
 | Integration | Repository + provenance log invariants; migration up/down; backup/restore identity; FTS5/vector retrieval against seeded fixtures |
 | Contract | Provider interface conformance per adapter (fixture-driven); the chat client against a stubbed OpenAI-compatible server, including timeouts, malformed JSON, a cut-off answer and a refusal with no vision encoder |
 | Invariant suite | Seeded corpus asserting: no claim without evidence path; no `PROVEN` failing the §5 gate; no auto-merge ever recorded; every mutation has a `ProvenanceEvent`; explainability chain retrievable for 100% of conclusions |
-| Golden-file | Reports and proof arguments rendered from fixed data produce stable Markdown (diff = review signal) |
+| Golden-file | Reports and proof arguments rendered from fixed data produce stable HTML (diff = review signal) |
 
 **Risk-weighted coverage gates** (replacing v3's blanket 90%, which spent effort on plumbing while leaving risky code unspecified):
 
@@ -369,6 +374,7 @@ TypeScript: `eslint` + `prettier`, strict `tsconfig`, functional components with
 domain/*, normalization/*                                   ≥ 95% branch
 evidence/policy.py, evidence/scoring.py                     ≥ 95% branch
 gedcom/ (parse, serialize, repair)                          ≥ 95% branch
+privacy/, reports/                                          ≥ 95% branch
 storage/, capture/, packs/                                  ≥ 85% branch
 app/routes                                                  ≥ 75% branch
 providers/, ai/                                             ≥ 60% branch + mandatory contract tests

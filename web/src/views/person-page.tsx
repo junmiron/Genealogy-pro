@@ -9,6 +9,8 @@ that stays in the policy object on the server.
 import { useState } from "react";
 
 import { Chain, fetchChain, fetchPersonPage, PersonPage, scanConflicts, SweepReport } from "../lib/api";
+import { livingWords, redactionNote } from "../lib/living-wording";
+import { reportUrl } from "../lib/report-links";
 import { identityLine } from "../lib/tree-format";
 import { ChainPanel } from "../components/chain-panel";
 import { ConflictsPanel } from "../components/conflicts-panel";
@@ -130,6 +132,16 @@ export function PersonPageView() {
           <h2>{page.person.label}</h2>
           <p className="person-identity">{identityLine(page.person)}</p>
           <p className="person-id">{page.person.id}</p>
+          <p className="living-status">{livingWords(page.living)}</p>
+          {redactionNote(page.living) !== "" && (
+            <p className="living-note">{redactionNote(page.living)}</p>
+          )}
+          <p className="report-link">
+            <a href={reportUrl(page.person.id)} rel="noopener">
+              Print this person's report
+            </a>
+            — the same page `gpro report person {page.person.id}` writes
+          </p>
           <TreePanel tree={page.tree} onOpenChain={openChain} />
           <TimelinePanel timeline={page.timeline} onOpenChain={openChain} />
           <ConflictsPanel conflicts={page.conflicts} report={sweep} onScan={() => sweepRecords(page.person.id)} />

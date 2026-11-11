@@ -225,6 +225,29 @@ button.secondary {
   margin: 0 0 10px;
 }
 
+.living-status {
+  margin: 0 0 8px;
+  font-size: 0.9rem;
+}
+
+.living-note {
+  margin: 0 0 12px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.report-link {
+  margin: 0 0 12px;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.report-link a {
+  color: var(--accent);
+  text-decoration: none;
+  border-bottom: 1px solid var(--rule);
+}
+
 .tree-floor {
   color: var(--muted);
   font-size: 0.9rem;
@@ -518,36 +541,70 @@ button.secondary {
   color: var(--warn);
 }
 
+
 /* Task 1.21: the model-server panel. Nothing here is coloured by capability — a server that
+
  * cannot see images is a sentence, not a red flag, and the panel has no scores to tint. */
+
 .ai-status {
+
   margin-top: 20px;
+
   border: 1px solid var(--border);
+
   border-radius: 6px;
+
   padding: 14px 16px;
+
 }
+
+
 
 .ai-status h2 {
+
   margin: 0 0 6px;
+
   font-size: 1.05rem;
+
 }
+
+
 
 .ai-status-server,
+
 .ai-status-off,
+
 .ai-status-note,
+
 .ai-status-guidance,
+
 .ai-status-cached {
+
   margin: 0 0 8px;
+
   font-size: 0.86rem;
+
   color: var(--muted);
+
 }
+
+
 
 .ai-status-models {
+
   margin: 6px 0;
+
   padding-left: 18px;
+
 }
 
+
+
 .ai-status-models li {
+
   font-size: 0.86rem;
+
   color: var(--muted);
+
 }
+

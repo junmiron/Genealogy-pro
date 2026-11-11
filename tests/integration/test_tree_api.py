@@ -57,6 +57,43 @@ def test_the_api_returns_the_tree_the_library_built(client) -> None:
     assert body["discovered_nodes"] == library.discovered_nodes
 
 
+def test_the_person_page_states_the_living_verdict_and_who_made_it(client) -> None:
+    """A redaction the screen cannot explain is a redaction nobody can trust (AD-13, SPEC 4).
+
+    The page carries the verdict, its source and its reason. It never carries a bare boolean: the
+    reader has to be able to see whether a person decided it or a rule inferred it, and argue with
+    the rule.
+    """
+    http, _, root = client
+
+    living = http.get(f"/api/person/{root}").json()["living"]
+    assert living["status"] in {"living", "not living", "undecidable"}
+    assert living["source"] in {"the record", "the heuristic"}
+    assert living["reason"] != ""
+    assert "%" not in str(living)
+
+
+def test_a_person_flagged_living_is_told_as_living_not_guessed(client) -> None:
+    http, db_path, root = client
+    conn = connect(db_path)
+    conn.execute("UPDATE person SET living = 'yes' WHERE id = ?", (root,))
+    conn.commit()
+    conn.close()
+
+    living = http.get(f"/api/person/{root}").json()["living"]
+    assert living["status"] == "living"
+    assert living["source"] == "the record"
+    assert "the record says yes" in living["reason"]
+
+
+def test_a_missing_person_is_refused_before_any_status_is_invented(client) -> None:
+    """No row means no verdict, and no page: the route says so rather than defaulting to unknown."""
+    http, _, _ = client
+    response = http.get("/api/person/PER-00000000-0000-0000-0000-000000000000")
+    assert response.status_code == 404
+    assert "no live person" in response.json()["message"]
+
+
 def test_a_line_carries_its_band_its_score_and_its_witnesses_never_a_percentage(client) -> None:
     http, _, root = client
 

@@ -479,16 +479,67 @@ Legend: `[ ]` open · `[x]` done · ⚠ high risk — do early
   - **`src/genealogy_pro/py.typed` exists.** Mypy has been strict on `src` since Task 1.15, but the installed package did not declare it, so a consumer importing `genealogy_pro` got no type checking at all. One empty file, no schema change, no dependency.
   - **CI.** `.github/workflows/gates.yml` runs the backend gate and the frontend lint/test/build on every push. It deliberately does not run the acceptance runner: that needs a browser and a model server, which is a local ritual (ADR-027 keeps the AI corridors replaying recorded bytes so CI stays network-free).
   - **Evidence:** `.scratch/g185.txt` — **2338 backend tests pass, 0 failed; 2542/2542 branches (100.00%) and 100.00% lines**; `.scratch/m1accept47.txt` (41/41 with a live model) and `.scratch/m1accept48.txt` (41 items, 1 SKIP, exit 0 with no model); frontend 16 files / 158 tests, lint + `tsc --noEmit` + build clean (`.scratch/fe176.txt`).
-  - **Not done, and why:** the LM Studio fixture cannot be recorded while LM Studio is not running (probe of the default port returns nothing), and `scripts/record_llm_fixtures.py` is ready for it. `.gitattributes` line-ending policy needs your approval — it is a repo-wide policy change, and SPEC §12 asks first. Playwright is a new dependency, also pending your call.
+  - **Not done, and why:** the LM Studio fixture cannot be recorded while LM Studio is not running (probe of the default port returns nothing), and `scripts/record_llm_fixtures.py` is ready for it. `.gitattributes` and Playwright were approved by the user at M2 start and are now in the repo.
 
 ### Checkpoint — after Task 1.17
-- [x] MyHeritage round-trip verified against the real sample · [x] Re-import of the same file is a no-op; an updated file updates via `_UID` with zero duplicate people · [x] Coverage-gap report is the dashboard headline (source coverage, not person count) · [x] Handwritten note → reviewed evidence works, proven against a real page with a real vision model (Task 1.19/1.20) · [x] The model server off: capture/tree/provenance/contradictions/GEDCOM all functional · [ ] Human review before M2
+- [x] MyHeritage round-trip verified against the real sample · [x] Re-import of the same file is a no-op; an updated file updates via `_UID` with zero duplicate people · [x] Coverage-gap report is the dashboard headline (source coverage, not person count) · [x] Handwritten note → reviewed evidence works, proven against a real page with a real vision model (Task 1.19/1.20) · [x] The model server off: capture/tree/provenance/contradictions/GEDCOM all functional · [x] Human review before M2 (the four open calls — Playwright, the report renderer, `.gitattributes`, the keyring — were decided on 2026-11-11)
 
 ---
 
+## M2 — privacy + reports (bodies written at M2 start)
+
+- [x] **Task 2.1** `privacy/living.py` + `gpro privacy decide|derive|living` — living-person detection whose verdict carries its own author.
+  - `derive_living(snapshot, reference_year)` returns stored, derived and effective separately. A decision a person recorded is never overruled by a heuristic; the heuristic's output is never written into the row, so re-running it changes nothing and an export stays reproducible (SPEC §12). The reference year is a parameter, not `date.today()`. Absence of a death record is never read as evidence of death — the verdict is `undecidable`.
+  - **Evidence:** `tests/unit/privacy/test_living.py` (22 tests; `REFERENCE_YEAR: Final[int] = 2026` is pinned, so a run years from now compares against the same year); `docs/adrs/ADR-031-redaction-reads-the-stored-flag-not-the-calendar.md`.
+- [x] **Task 2.2** `privacy/redact.py` — AD-13 applied to the export document before any surface writes.
+  - Name, relationships and `_UID` survive; events, dates, places, quoted text and married-name variants do not. Withheld counts are computed from fields that were actually present, so the report never claims to have removed something that was never there. A redacted family keeps its `FAMILY_NOTE` so a redacted line is visible rather than silent.
+  - **Evidence:** `tests/unit/privacy/test_redact.py` (10 tests, including a round-trip through the real tokenizer).
+- [x] **Task 2.3** Living-person redaction on every export surface, CLI and browser.
+  - `gpro gedcom export` redacts by default; `--include-living` writes the full record and the file says the rule was bent. `GET /api/export/gedcom` does the same and reports the count in `X-Redacted-Persons`. The `HEAD` carries the database name read from `PRAGMA database_list` and the AD-13 rule note (SPEC §12). The report counts redacted people and families instead of printing a line per withheld field.
+  - **Evidence:** `test_export_view.py` (42 tests), `test_export_command.py` (7), `test_export_api.py` (6), `test_export_round_trip.py` (2), `test_privacy_report_failure_paths.py` (29); acceptance items 2, 2a, 2b, 2c, 2d, 2e.
+- [x] **Task 2.4** `app/data_export.py` — GDPR Art. 15 subject access.
+  - `gpro privacy export <person> --format json|csv` and `GET /api/persons/{id}/dossier`: every row about the subject across eleven tables, live and retired, with the audit trail attached and the Art. 17 caveat spelled out. Malformed ids are refused before a query, so a typo never returns an empty dossier that reads like "we hold nothing".
+  - **Evidence:** `tests/integration/test_privacy_cli.py` (30 tests), `tests/integration/test_export_api.py` (6); acceptance items 3, 3a, 3b, 3c.
+- [x] **Task 2.5** `app/erasure.py` — Art. 17 erasure as audited retirement.
+  - One transaction: dependents retired first, then the person, so no live row depends on a retired one (SPEC §6 rule 4). Nothing is deleted; every retirement writes a provenance entry with reason, actor and timestamp in the same transaction. `--dry-run` reports the scope. There is no un-erase command, and the code says so.
+  - **Evidence:** `tests/integration/test_privacy_cli.py` (asserts the audit count is zero before the transaction opens, that a mid-transaction failure rolls back, and that a caller-owned transaction is not committed by the tool); `docs/adrs/ADR-032-gdpr-erasure-is-a-tombstone-not-a-delete.md`; acceptance items 4, 4a, 4b, 4c.
+- [x] **Task 2.6** `reports/document.py` + `reports/argument.py` — printable reports, no PDF library.
+  - HTML with print CSS: no background images, `color: #000`, page footer carries the corpus, the reference year and the rule that confidence is never a percentage. The PDF is the browser's job (ADR-033). The proof argument is assembled from the chain `gpro chain` already computed and re-scores nothing (ADR-019); it refuses to write a file for a retired claim.
+  - **Evidence:** `tests/unit/reports/test_document.py` (8 tests: escaping, print CSS, determinism, no percentage), `tests/unit/reports/test_argument.py` (10 tests + a golden-file comparison against `tests/fixtures/reports/proof_argument_golden.html`); SPEC §11's coverage table gained a `privacy/, reports/` tier at ≥ 95%.
+- [x] **Task 2.7** Living status on the person page, stated rather than assumed.
+  - `GET /api/person/{id}` returns `status`, `source` and `reason`; the UI has no branch that recomputes it. The screen's sentence is pinned in `web/src/lib/living-wording.test.ts` without a browser.
+  - **Evidence:** `tests/integration/test_tree_api.py` (status is one of three words, the source is named, the reason is non-empty, no `%`), `web/src/lib/living-wording.test.ts` (the frontend suite: 18 files, 166 tests).
+- [x] **Task 2.8** Playwright: capture → review → tree → report in real Chromium.
+  - Four paths: capture queues a proposal whose extraction is visible; accepting it writes `provenance_log` and the queue empties; the tree renders the drawn line and the chronology carries the date; the report is fetched through the browser's own network stack and contains no percentage; the GEDCOM download and the GDPR dossier are read from the bytes the browser receives.
+  - **Evidence:** `tests/e2e/test_browser_paths.py`; `scripts/gate.py --browser`; Chromium 158.0.8127.18 launched locally.
+- [x] **Task 2.9** `scripts/m2_acceptance.py` — SPEC §14 M2 driven through the shipped binary and the shipped app.
+  - 22 items: printable report, no percentage, proof argument sections, living detail withheld and named inside the file, the HEAD names the database, the redacted file re-imports, `--include-living` states the rule it bent, the browser download matches the terminal, the dossier covers every table, CSV arrives, a bad id is refused, erasure reports scope then tombstones, nothing live renders from a retired person, the subject can still see what the controller holds, Playwright passes.
+  - **Evidence:** gate run `.scratch/g199.txt` (backend 2694/2694 branches 100.00%, 100.00% lines; frontend 18 files / 166 tests; Playwright paths; M1 acceptance 41/41; M2 acceptance 22/22).
+
+- [x] **Task 2.10** The report is a link the server resolves, not something the browser builds.
+  - `web/src/lib/report-links.ts` builds only the URL; the person page and the chain panel point at
+    `/api/persons/{id}/report` and `/api/claims/{id}/argument`. No report text is assembled in the
+    frontend, so a screen cannot disagree with the file a researcher prints (ADR-019).
+  - **Evidence:** `web/src/lib/report-links.test.ts` (the URL shape, including that an id with
+    characters needing escape reaches the server intact); `tests/integration/test_report_api.py`
+    (9 tests) proves the same routes render; `tests/e2e/test_browser_paths.py` fetches them through
+    Chromium.
+
+### Checkpoint — M2 closed (2026-11-11)
+
+- [x] **Report prints.** `gpro report person <id> --out report.html` writes 4,181 characters of HTML with print CSS; the browser makes the PDF (ADR-033). `gpro report argument <claim>` writes the proof argument against a checked-in golden page (`tests/fixtures/reports/proof_argument_golden.html`, 3,119 bytes).
+- [x] **No percentage anywhere.** `report person`'s body after `</style>` contains no `%`; the frontend suite pins the same rule for the living sentence.
+- [x] **Living detail is withheld on every surface that writes a file.** Real corpus run: 35 people, 13 flagged living, 69 events and 6 family dates withheld, the `HEAD` names the database (`m2smoke.db`) and the rule (`AD-13`), and the redacted file re-imports as a no-op.
+- [x] **The verdict carries its author.** `privacy living` prints stored, derived and effective; `privacy decide` writes a human verdict with a reason into the audit trail, and `privacy derive` never speaks over it (SPEC §6 rule 1).
+- [x] **GDPR Art. 15 and Art. 17 work.** The dossier returns 23 records across 11 sections including retired rows; erasure retires dependents before the person in one transaction and refuses to delete.
+- [x] **Playwright walks capture → review → tree → report.** 4 paths in real Chromium against real uvicorn over a real SQLite file, in CI's `browser` job.
+- [x] **Closing gate** `.scratch/g200.txt`: 1267.5s — GREEN. 2478 backend tests, 2694/2694 branches (100.00%), 100.00% lines; frontend 18 files / 166 tests; 4 browser paths; acceptance 41/41 (M1) and 22/22 (M2).
+- [x] **Housekeeping from the retrospective closed**: `.gitattributes` (commit `362d808`, content byte-identical apart from CR), `py.typed`, the 66 uncovered defensive lines, acceptance SKIP/BLOCKED labels, and the targeted gate. Still open, and blocked on the machine, not the design: the LM Studio fixture (`scripts/record_llm_fixtures.py`) needs the server running — the probe returns `CURL_EXIT=7`.
+- **Deferred with a reason:** OS-keyring credentials to M3 (nothing stores a secret yet); pack record-type tiers to M3 (a policy change, SPEC §12 requires sign-off); timeline, migration and FAN reports to M5, because they need the modules that do not exist yet.
+
 ## Later milestones (module-level index; expanded when reached)
 
-- [ ] **M2** `privacy-export` (living-person redaction on every export surface, GDPR export, keyring credentials) → `reports` (research report, proof argument, HTML/PDF) + Playwright path capture→review→tree→report
+- [x] **M2** `privacy-export` (living-person redaction on every export surface, GDPR Art. 15 export, Art. 17 erasure; keyring credentials deferred to M3) → `reports` (research report and proof argument as HTML with print CSS, PDF by the browser) + Playwright path capture→review→tree→report. **M3 carries** the keyring and the record-type-tier policy decision.
 - [ ] **M3** `archive-connectors` with ≥1 free source passing contract tests + documented ToS check → `identity-resolution` merge-candidate queue with review UI (zero auto-merges asserted)
 - [ ] **M4** `graphrag-retrieval` (hybrid, token-budgeted, `omitted_evidence` disclosure, refuse-to-answer gate) → `research-planner` (deterministic task plans, gap reports)
 - [ ] **M5** `fan-analysis` (witness/godparent clusters, repetition scoring) → `migration-analysis` (Galicia→Argentina corridor, chain migration)

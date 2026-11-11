@@ -20,6 +20,10 @@ Four rules shape what gets written:
   of parents name different couples, so they stay different records (SPEC §4). A `parent` role that
   states no position has nowhere honest to go in a format with only `HUSB` and `WIFE`: it takes the
   first free slot and is counted in the report rather than presented as a stated fact.
+* **A living person travels as a name and a link, nothing else.** `privacy/redact.py` strips the
+  dates, places and quoted evidence from anyone the record flags living (AD-13), and the report says
+  who and how much. The flag is read from the row, never inferred from today's date: an export that
+  redacted a person because of the calendar would be a different file next month.
 * **Identity is explicit.** Every person, source and image carries `_UID` equal to its database id,
   and those keys are registered under the producing provider in `external_ref`, because a re-import
   can anchor only on a producer key (mapping doc §4). Without that registration, re-importing an
@@ -29,14 +33,16 @@ Four rules shape what gets written:
 
 from __future__ import annotations
 
+import dataclasses
 import sqlite3
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
+from genealogy_pro.app.privacy_view import export_judgements
 from genealogy_pro.domain.entities import Provider
-from genealogy_pro.domain.enums import ClaimStatus, ClaimType, LineageRole, ProviderKind
+from genealogy_pro.domain.enums import ClaimStatus, ClaimType, LineageRole, ProviderKind, TriState
 from genealogy_pro.domain.ids import IdPrefix, new_id
 from genealogy_pro.gedcom.serialize.writer import (
     PRODUCER,
@@ -49,6 +55,7 @@ from genealogy_pro.gedcom.serialize.writer import (
     SourceRecord,
     render_document,
 )
+from genealogy_pro.privacy.redact import Redaction, redact_document
 from genealogy_pro.storage.repositories import ExternalRefRepository, ProviderRepository
 
 #: Claim types written as event blocks on a person. The order is fixed, so the same database always
@@ -396,6 +403,12 @@ class ExportResult:
     lineage_without_a_family: int
     families_without_marriage: int
     living_persons: int
+    #: People whose detail this file withheld, with what was withheld (AD-13).
+    redactions: tuple[Redaction, ...]
+    #: Families stripped of their marriage detail because a member is living.
+    redacted_families: int
+    #: People the living rule could not place: exported in full, and named in the report.
+    undecidable_persons: int
     identity_keys: int
     losses: tuple[LossEntry, ...]
 
@@ -760,11 +773,49 @@ def _losses(conn: sqlite3.Connection) -> tuple[LossEntry, ...]:
     )
 
 
-def build_export(conn: sqlite3.Connection, *, producer: str = PRODUCER) -> ExportResult:
-    """Assemble the live corpus as a document plus its loss report. Writes nothing."""
+def _database_name(conn: sqlite3.Connection) -> str:
+    """The file this export came from, for the HEAD the specification asks for (SPEC 12).
+
+    Read from SQLite itself rather than passed in: a caller cannot forget to pass it, and the
+    name is a property of the connection, not of the invocation.
+    """
+    row = conn.execute("PRAGMA database_list").fetchone()
+    #: column 2 is the file path; column 1 is the connection name, which is
+    #: always "main" and tells a reader nothing.
+    return Path(str(row[2])).name if row and row[2] else "unnamed database"
+
+
+def build_export(
+    conn: sqlite3.Connection,
+    *,
+    producer: str = PRODUCER,
+    redact_living: bool = True,
+) -> ExportResult:
+    """Assemble the live corpus as a document plus its loss report. Writes nothing.
+
+    `redact_living` is on by default because AD-13 makes redaction the behaviour, not the option:
+    the file a researcher emails to a relative is the one that must not carry living people's dates.
+    A caller who wants the full record -- an archive snapshot, a round-trip test -- says so.
+    """
     corpus = read_corpus(conn)
     document, couples, orphan_lineages = build_document(corpus, producer)
+    document = dataclasses.replace(
+        document,
+        database=_database_name(conn),
+        rule_note=(
+            "AD-13: dates, events, places and quotations for people flagged living are "
+            "withheld from this file; `gpro gedcom export --include-living` writes them."
+            if redact_living
+            else "AD-13 redaction was not applied: living people are written in full."
+        ),
+    )
+    judgements = export_judgements(conn)
+    if redact_living:
+        document, redactions = redact_document(document, judgements)
+    else:
+        redactions = ()
     written_events = [block for person in document.persons for block in person.events]
+    redacted_families = sum(1 for family in document.families if family.note)
     return ExportResult(
         document=document,
         data=render_document(document),
@@ -781,6 +832,11 @@ def build_export(conn: sqlite3.Connection, *, producer: str = PRODUCER) -> Expor
         lineage_without_a_family=orphan_lineages,
         families_without_marriage=sum(1 for family in document.families if not family.marriages),
         living_persons=sum(1 for person in corpus.persons if person["living"] == "yes"),
+        redactions=redactions,
+        redacted_families=redacted_families,
+        undecidable_persons=sum(
+            1 for judgement in judgements if judgement.effective is TriState.UNKNOWN
+        ),
         identity_keys=len(identity_keys(document)),
         losses=_losses(conn),
     )
@@ -825,6 +881,7 @@ def write_export(
     *,
     producer: str = PRODUCER,
     dry_run: bool = False,
+    redact_living: bool = True,
 ) -> ExportResult:
     """Build, register identity keys and write the file -- or build only, for a dry run.
 
@@ -836,7 +893,7 @@ def write_export(
     transaction the registration joins it, so it commits or rolls back with the caller -- and since
     the bytes are already on disk, a caller who rolls back has to re-export.
     """
-    result = build_export(conn, producer=producer)
+    result = build_export(conn, producer=producer, redact_living=redact_living)
     if dry_run:
         return result
     owns = not conn.in_transaction
@@ -853,6 +910,37 @@ def write_export(
     if owns:
         conn.commit()
     return result
+
+
+def _privacy_lines(result: ExportResult) -> list[str]:
+    """What the redaction did, or what it was asked not to do (AD-13).
+
+    Kept apart from the format losses because it is a different kind of admission: a loss says the
+    format cannot carry a field, a redaction says the tool chose not to write one it could have.
+    """
+    if not result.redactions:
+        if result.living_persons:
+            return [
+                f"  {result.living_persons} person(s) flagged living are in this file in full: the"
+                " export was asked not to redact, and SPEC §12 forbids committing a file like this"
+            ]
+        return []
+
+    lines = [
+        f"  {len(result.redactions)} person(s) flagged living: dates, places and quoted evidence"
+        " are withheld from this file (AD-13). `--include-living` writes them"
+    ]
+    for redaction in result.redactions[:10]:
+        detail = f"{redaction.events} event(s), {redaction.citations} citation(s)"
+        lines.append(f"    {redaction.label}: {detail} withheld")
+    if len(result.redactions) > 10:
+        lines.append(f"    ... and {len(result.redactions) - 10} more")
+    if result.redacted_families:
+        lines.append(
+            f"  {result.redacted_families} family record(s) also lost their marriage date and"
+            " place, because a member is living"
+        )
+    return lines
 
 
 def render_export_report(result: ExportResult, destination: str | None) -> str:
@@ -894,10 +982,11 @@ def render_export_report(result: ExportResult, destination: str | None) -> str:
             " this file adds a marriage conclusion for each, because a GEDCOM family is always read"
             " as one (mapping doc §3)"
         )
-    if result.living_persons:
+    lines.extend(_privacy_lines(result))
+    if result.undecidable_persons:
         lines.append(
-            f"  {result.living_persons} person(s) flagged living: GEDCOM has no living flag, and"
-            " this file leaves your machine with them in it (SPEC §12)"
+            f"  {result.undecidable_persons} person(s) the living rule could not place: written in"
+            " full, and listed by `gpro privacy living`"
         )
     held_back = [entry for entry in result.losses if entry.count]
     if held_back:

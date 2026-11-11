@@ -19,6 +19,8 @@ from genealogy_pro.app.routes.ai import build_ai_router
 from genealogy_pro.app.routes.chain import build_chain_router
 from genealogy_pro.app.routes.conflicts import build_conflict_router
 from genealogy_pro.app.routes.coverage import build_coverage_router
+from genealogy_pro.app.routes.export import build_export_router
+from genealogy_pro.app.routes.report import build_report_router
 from genealogy_pro.app.routes.review import build_review_router
 from genealogy_pro.app.routes.tree import build_tree_router
 from genealogy_pro.storage.migrator import init_database
@@ -55,6 +57,8 @@ def create_app(db_path: Path, *, web_dir: Path | None = None) -> FastAPI:
     app.include_router(build_tree_router())
     app.include_router(build_conflict_router())
     app.include_router(build_coverage_router())
+    app.include_router(build_report_router())
+    app.include_router(build_export_router())
 
     if web_dir is not None:
         static = Path(web_dir)

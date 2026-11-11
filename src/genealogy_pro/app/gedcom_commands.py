@@ -134,7 +134,12 @@ def handle_gedcom_export(args: argparse.Namespace) -> int:
         return EXIT_FAILURE
 
     try:
-        result = write_export(conn, destination, dry_run=bool(args.dry_run))
+        result = write_export(
+            conn,
+            destination,
+            dry_run=bool(args.dry_run),
+            redact_living=not bool(args.include_living),
+        )
     except (EngineError, sqlite3.Error, RepositoryError, OSError) as exc:
         print(f"gpro gedcom export: {exc}", file=sys.stderr)
         return EXIT_FAILURE

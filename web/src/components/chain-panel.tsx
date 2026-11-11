@@ -8,6 +8,7 @@ inside it.
 */
 
 import type { Chain } from "../lib/api";
+import { argumentUrl } from "../lib/report-links";
 import {
   calculationLines,
   conditionLines,
@@ -24,6 +25,12 @@ export function ChainPanel({ chain }: { chain: Chain }) {
     <section className="chain">
       <h3>Why this conclusion holds</h3>
       <p className="chain-verdict">{verdictLine(chain)}</p>
+      <p className="report-link">
+        <a href={argumentUrl(chain.claim_id)} rel="noopener">
+          Print this argument
+        </a>
+        — the same page `gpro report argument {chain.claim_id}` writes
+      </p>
 
       <div className="chain-gate">
         <h4>The proof gate (SPEC §5)</h4>

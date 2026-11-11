@@ -2,9 +2,10 @@
 """One command that says whether the repo is green, and how long it takes.
 
 SPEC §11 names the gates; this runs them in the order a reviewer reads them: lint,
-types, tests, the branch-coverage tiers, then the acceptance runner. The full coverage
-gate takes minutes, so the default is a slice — the point of `--slice` is that iterating
-against a 2300-test suite is not a feedback loop, it is a parking lot.
+types, tests, the branch-coverage tiers. `--acceptance` adds SPEC §14 on top, and `--frontend`
+adds the web gate. The full coverage gate takes minutes, so the default is a slice — the point
+of `--slice` is that iterating against a 2300-test suite is not a feedback loop, it is a
+parking lot.
 
 Coverage is measured as coverage.py's `percent_branches_covered`, never the blended
 `percent_covered` (SPEC §11 "Measured how"). A tier with no branches reports n/a rather
@@ -41,6 +42,10 @@ TIERS: Final[tuple[tuple[str, tuple[str, ...], float], ...]] = (
         95.0,
     ),
     ("gedcom/ (parse, serialize, repair)", ("src/genealogy_pro/gedcom/",), 95.0),
+    #: Not in SPEC §11's table because §11 predates these modules. Redaction is a privacy
+    #: guarantee: an uncovered branch in it is a path no test has ever walked, which is exactly
+    #: the kind of thing a leak travels through. The floor is the top tier's, not a new one.
+    ("privacy/, reports/", ("src/genealogy_pro/privacy/", "src/genealogy_pro/reports/"), 95.0),
     (
         "storage/, capture/, packs/",
         ("src/genealogy_pro/storage/", "src/genealogy_pro/capture/", "src/genealogy_pro/packs/"),
@@ -89,13 +94,31 @@ SLICES: Final[dict[str, list[str]]] = {
         "tests/integration/test_api_concurrency.py",
     ],
     "packs": ["tests/unit/packs", "tests/integration/test_pack_wiring.py"],
+    "privacy": [
+        "tests/unit/privacy",
+        "tests/integration/test_privacy_cli.py",
+    ],
+    "reports": [
+        "tests/unit/reports",
+        "tests/integration/test_report_cli.py",
+        "tests/integration/test_report_api.py",
+    ],
     "layering": ["tests/unit/test_layering.py"],
+    "browser": ["tests/e2e"],
 }
-#: as a question ("is the AI corridor green?") rather than a path.
 
 
 def run(args: list[str], *, cwd: Path = ROOT) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(args, cwd=cwd, capture_output=True, text=True, timeout=1800, check=False)
+    """Run a gate command, resolving Windows' `.CMD` shims.
+
+    `subprocess.run` with a list does not apply PATHEXT, so a bare `npm` on Windows is a
+    FileNotFoundError rather than a missing gate. `shutil.which` is the honest resolution: if npm
+    is genuinely absent, it returns None and the command still fails loudly.
+    """
+    resolved = [str(shutil.which(args[0]) or args[0]), *args[1:]]
+    return subprocess.run(
+        resolved, cwd=cwd, capture_output=True, text=True, timeout=1800, check=False
+    )
 
 
 def report(label: str, result: subprocess.CompletedProcess[str]) -> bool:
@@ -155,12 +178,17 @@ def static_checks() -> list[str]:
 def backend_checks(slice_name: str | None, full: bool) -> list[str]:
     """Tests, and the SPEC §11 tier floors when coverage was collected."""
     if full:
+        # tests/e2e is excluded here on purpose: it needs a Chromium binary, which the CI
+        # backend job does not install. `--browser` is the gate that owns it, after
+        # `playwright install`. A full suite that silently runs a browser test on a machine
+        # with no browser is a RED gate that looks like a code failure.
         result = run(
             [
                 "uv",
                 "run",
                 "pytest",
                 "-q",
+                "--ignore=tests/e2e",
                 "--cov=src/genealogy_pro",
                 "--cov-branch",
                 f"--cov-report=json:{SCRATCH / 'coverage.json'}",
@@ -205,7 +233,16 @@ def main() -> int:
         "--full", action="store_true", help="Run the whole suite with branch coverage."
     )
     parser.add_argument("--frontend", action="store_true", help="Run the web lint/test/build gate.")
-    parser.add_argument("--acceptance", action="store_true", help="Run SPEC §14 acceptance checks.")
+    parser.add_argument(
+        "--acceptance",
+        action="store_true",
+        help="Run SPEC §14 acceptance, one script per milestone.",
+    )
+    parser.add_argument(
+        "--browser",
+        action="store_true",
+        help="Run the SPEC §11 Playwright path tests (needs Chromium; builds the SPA if needed).",
+    )
     parser.add_argument(
         "--skip-static",
         action="store_true",
@@ -228,10 +265,22 @@ def main() -> int:
     failures += backend_checks(args.slice, args.full)
     if args.frontend:
         failures += frontend_checks()
-    if args.acceptance and not report(
-        "SPEC §14 acceptance", run(["uv", "run", "python", "scripts/m1_acceptance.py"])
-    ):
-        failures.append("acceptance")
+    if args.browser:
+        # The e2e paths serve the SPA from web/dist, so the bundle has to exist before the
+        # browser opens it. Cheap when it is already there, mandatory when it is not.
+        if not report(
+            "frontend build (needed by the e2e paths)",
+            run(["npm", "run", "build"], cwd=ROOT / "web"),
+        ):
+            failures.append("frontend build for browser paths")
+        elif not report(
+            "browser paths (Playwright)", run(["uv", "run", "pytest", "-q", "tests/e2e"])
+        ):
+            failures.append("browser paths")
+    if args.acceptance:
+        for script in ("scripts/m1_acceptance.py", "scripts/m2_acceptance.py"):
+            if not report(f"SPEC §14 acceptance ({script})", run(["uv", "run", "python", script])):
+                failures.append(f"acceptance {script}")
 
     verdict = "GREEN" if not failures else "RED: " + ", ".join(failures)
     print(f"\n{time.time() - started:.1f}s — {verdict}")

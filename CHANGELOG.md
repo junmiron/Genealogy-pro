@@ -2,6 +2,37 @@
 
 Numbers here are gate outputs, not adjectives. Every line names what a command proved.
 
+## M2 — privacy-export and reports (2026-11-11)
+
+**New.** `gpro privacy living|decide|derive|export|erase`, `gpro report person|argument`,
+`GET /api/persons/{id}/report`, `GET /api/claims/{id}/argument`, `GET /api/export/gedcom`,
+`GET /api/persons/{id}/dossier` (ADR-031, ADR-032, ADR-033). A report is HTML with print CSS: the
+browser makes the PDF, so there is no renderer dependency to fight on Windows.
+
+**Privacy.** Living-person redaction is a module, not a flag. Names, relationships and the `_UID`
+identity key survive; events, dates, places, quoted text and married-name variants are dropped for
+anyone flagged living, and the `HEAD` of the file says the rule was applied. A human verdict
+(`privacy decide`) is final — the heuristic writes only where no verdict exists (SPEC §6 rule
+1). Erasure is a tombstone with an audit trail, never a `DELETE`, and dependents retire before the
+person so nothing live points at a retired row (SPEC §6 rule 4).
+
+**Fixed.** Four things that were wrong before they were shipped, each now driven by a test:
+`_database_name` read column 1 of `PRAGMA database_list` — the connection name, always `main` —
+instead of column 2, the file path, so every exported `HEAD` named the wrong source. The redaction
+report counted withheld fields a record never had, which made a report claim a removal that never
+happened. A proof argument with no audit trail invented a reference year; it now says there is no
+year to claim. `scripts/gate.py` could not run `npm` on Windows at all: `subprocess.run` with a list
+does not apply `PATHEXT`, so the frontend gate raised `FileNotFoundError` rather than failing a
+check.
+
+**Gates.** `scripts/gate.py` grows `--browser` and `--acceptance`; `privacy/` and `reports/` join
+the 95% branch tier. CI gains a Chromium job that walks capture → review → tree → report
+against a real uvicorn and a real SQLite file, and the full backend run now passes
+`--ignore=tests/e2e` so a machine without a browser binary fails on the code, not on the
+missing Chromium. Closing gate (`.scratch/g200.txt`, 1267.5s, GREEN): 2478 backend tests,
+2694/2694 branches (100.00%) and 100.00% lines; frontend 18 files / 166 tests; 4 Playwright
+paths; acceptance 41/41 (M1) and 22/22 (M2).
+
 ## M1 — first usable app (closed 2026-11-10)
 
 **Added**

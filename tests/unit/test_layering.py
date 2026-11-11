@@ -135,7 +135,10 @@ def test_evidence_is_only_eaten_by_the_layers_above_it() -> None:
         and "evidence" in set(_internal_layers(source))
     }
 
-    allowed = {"app", "capture", "gedcom", "review"}
+    #: `reports` joins the list because a report is a rendering of the chain the core already
+    # computed: it imports `evidence.chain` for the verdict and the legs, and computes no score of
+    # its own (ADR-019). A report that scored independently would be a second reasoning core.
+    allowed = {"app", "capture", "gedcom", "review", "reports"}
     assert consumers, "evidence/ is read by nobody, which means it is dead code"
     unexpected = sorted(consumers - allowed)
     assert not unexpected, f"unexpected consumers of the reasoning core: {unexpected}"
