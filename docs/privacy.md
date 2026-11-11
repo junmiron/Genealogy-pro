@@ -67,9 +67,18 @@ uv run gpro gedcom export full.ged --include-living
 | `gpro report argument <claim>` | yes — living witnesses' quotations replaced, document still named | `tests/integration/test_report_cli.py` |
 | `gpro privacy export <person>` | **no, by design** | see below |
 
-The dossier is the one surface that writes living detail. It is a request by the data subject for
-their own data (GDPR Art. 15), so redacting it would be withholding a person's own record from
-them. The tool says which surface is which, and the acceptance gate asserts both behaviours.
+## What is deliberately not redacted, and why
+
+| Surface | Redacted? | Reason |
+|---|---|---|
+| `gpro chain <claim>` | no | A terminal read of your own corpus, not a file leaving the machine. Redacting it would hide the very evidence the researcher is adjudicating. |
+| `gpro conflicts` | no | Same: an in-app view, and a contradiction you cannot read is a contradiction you cannot resolve. |
+| `gpro db backup` (JSONL) | no | A backup that drops fields is not a backup. AD-13 protects what is *shared*; the archive is what you restore from, and it is a local file under `data/`. |
+| `gpro privacy export <person>` | no | It is the data subject asking for their own record (GDPR Art. 15). Redacting the subject's own dossier would withhold their data from them. |
+
+The line is drawn at the file that leaves the machine, not at the screen that shows it. A GEDCOM
+you send to a cousin and a report you print at a family reunion carry living detail only if you
+say so; the tool you are looking at always shows you the truth about your own research.
 
 ## Erasure is a tombstone
 
