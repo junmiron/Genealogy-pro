@@ -19,10 +19,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shutil
 import subprocess
 import sys
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final
 
@@ -129,8 +131,21 @@ def run(args: list[str], *, cwd: Path = ROOT) -> subprocess.CompletedProcess[str
     )
 
 
+#: Every stage this run executed, in order, with its verdict. The run record is built from this,
+#: so a stage that never ran cannot be reported as having passed.
+STAGES: Final[list[tuple[str, bool]]] = []
+
+#: The tail of each stage's output, keyed by label, so the record can carry the numbers the
+#: log used to be the only place they existed. Acceptance stages keep their full stdout.
+STAGE_OUTPUT: Final[dict[str, str]] = {}
+
+RECORDS: Final[Path] = SCRATCH / "gate-records"
+
+
 def report(label: str, result: subprocess.CompletedProcess[str]) -> bool:
     ok = result.returncode == 0
+    STAGES.append((label, ok))
+    STAGE_OUTPUT[label] = (result.stdout or "")[-20000:]
     tail = (result.stdout if ok else result.stderr or result.stdout).strip().splitlines()
     print(f"{'OK  ' if ok else 'FAIL'}  {label}")
     for line in tail[-4:]:
@@ -195,7 +210,6 @@ def backend_checks(slice_name: str | None, full: bool) -> list[str]:
                 "uv",
                 "run",
                 "pytest",
-                "-q",
                 "--ignore=tests/e2e",
                 "--cov=src/genealogy_pro",
                 "--cov-branch",
@@ -215,7 +229,9 @@ def backend_checks(slice_name: str | None, full: bool) -> list[str]:
                 failures.append("coverage tiers")
         return failures
 
-    result = run(["uv", "run", "pytest", "-q", *SLICES[slice_name or "core"]])
+    # No `-q` here: `addopts` in pyproject.toml already carries it, and a second one puts pytest at
+    # quiet level 2, which never prints the "N passed" line — the one number the run record wants.
+    result = run(["uv", "run", "pytest", *SLICES[slice_name or "core"]])
     return [] if report(f"backend suite ({slice_name})", result) else ["backend suite"]
 
 
@@ -230,6 +246,115 @@ def frontend_checks() -> list[str]:
         if not report(label, run(cmd, cwd=ROOT / "web")):
             failures.append(label)
     return failures
+
+
+def write_record(started: float, failures: list[str]) -> Path:
+    """Write the machine-readable account of this run, under the scratch root the plan names.
+
+    `tasks/plan-gate-trust-2026-11-19.md` task 1.1: the ledger cites gate runs in prose, and a
+    citation to a run nobody can re-read is worth nothing. This file is what a citation points at:
+    the revision that was tested, the command that asked for it, every stage with its verdict, and
+    the counts the pre-record logs never printed. It is written whatever the verdict was, because a
+    RED run is evidence too.
+    """
+    RECORDS.mkdir(parents=True, exist_ok=True)
+    where = RECORDS / f"{datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')}.json"
+    stages = [{"name": name, "ok": ok} for name, ok in STAGES]
+    counts = _counts_from(STAGES)
+    record = {
+        "utc": datetime.now(UTC).isoformat(timespec="seconds"),
+        "seconds": round(time.time() - started, 1),
+        "argv": sys.argv[1:],
+        "revision": _git("rev-parse", "HEAD"),
+        "branch": _git("rev-parse", "--abbrev-ref", "HEAD"),
+        "dirty": bool(_git("status", "--porcelain")),
+        # The gate's own verdict, not a re-derivation from the stage list: `coverage tiers` lands in
+        # `failures` without ever passing through `report()`, so stages alone could call a RED run
+        # GREEN. A record that disagrees with the log line it accompanies is worse than no record.
+        "verdict": "GREEN" if not failures else "RED",
+        "failures": failures,
+        "stages": stages,
+        "counts": _coverage_counts(counts, started),
+    }
+    where.write_text(json.dumps(record, indent=2), encoding="utf-8")
+    print(f"record: {where.relative_to(ROOT).as_posix()}")
+    return where
+
+
+def _coverage_counts(counts: dict[str, object], started: float) -> dict[str, object]:
+    """Fold the tier numbers into the record, from this run's coverage file only.
+
+    The pre-record gate logs never printed test counts or tier figures, which is why ten ledger
+    lines are warnings today. `coverage.json` has always had them; the record is where they stop
+    being prose-only. The mtime test is what keeps a `--slice` run — which collects no coverage
+    at all — from adopting the tier numbers of some earlier full run and passing them off as its
+    own.
+    """
+    path = SCRATCH / "coverage.json"
+    if path.is_file() and path.stat().st_mtime >= started:
+        totals = json.loads(path.read_text(encoding="utf-8"))["totals"]
+        counts["branches"] = {
+            "covered": totals["covered_branches"],
+            "total": totals["num_branches"],
+            "percent": round(totals["percent_branches_covered"], 2),
+        }
+        counts["lines_percent"] = round(totals["percent_covered"], 2)
+    return counts
+
+
+def _git(*args: str) -> str:
+    probe = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, check=False)
+    return probe.stdout.strip() if probe.returncode == 0 else ""
+
+
+def _counts_from(stages: list[tuple[str, bool]]) -> dict[str, object]:
+    """Counts a reviewer should not have to re-derive by hand: items verified, tests, tiers.
+
+    The pre-record gate logs never printed any of this, which is why the ledger has ten lines the
+    checker can only warn about. From here on the numbers are in the record, so the warning clears.
+    """
+    counts: dict[str, object] = {}
+    for label, _ok in stages:
+        if "acceptance" not in label:
+            continue
+        # `SPEC §14 acceptance (scripts/m1_acceptance.py)` — the runner's own name is what a
+        # reader wants in the record, so take it from the pattern the labels have.
+        found_name = re.search(r"(m\d_acceptance)", label)
+        named = found_name.group(1) if found_name else label
+        output = STAGE_OUTPUT.get(label, "")
+        # No filter on the stage's verdict: a RED run's tally is the number a reader needs most. The
+        # runner prints what it verified even when the run as a whole failed, and hiding that would
+        # make a RED record less informative than a GREEN one.
+        found = re.search(r"(\d+) of (\d+)[^\n]{0,40}?items verified", output)
+        if found:
+            tally: dict[str, int] = {
+                "verified": int(found.group(1)),
+                "total": int(found.group(2)),
+            }
+            summary = next((line for line in output.splitlines() if "items verified" in line), "")
+            skipped = re.search(r"(\d+) skipped", summary)
+            failed = re.search(r"(\d+) failed", summary)
+            if skipped:
+                tally["skipped"] = int(skipped.group(1))
+            if failed:
+                tally["failed"] = int(failed.group(1))
+            counts[named] = tally
+    for label, _ok in stages:
+        if "backend suite" not in label:
+            continue
+        # A slice's pass count is not the suite's: name the key after the stage, so a citation to a
+        # `--slice` record cannot read as evidence about the full suite.
+        paren = re.search(r"backend suite \((.*)\)", label)
+        scope = paren.group(1).split(",")[0].strip() if paren else "core"
+        key = "backend_tests_passed" if scope == "full" else f"tests_passed_{scope}"
+        output = STAGE_OUTPUT.get(label, "")
+        passed = re.search(r"(\d+) passed", output)
+        if passed:
+            counts[key] = int(passed.group(1))
+        failed = re.search(r"(\d+) failed", output)
+        if failed:
+            counts[f"{key}_failed"] = int(failed.group(1))
+    return counts
 
 
 def main() -> int:
@@ -256,6 +381,12 @@ def main() -> int:
         action="store_true",
         help="Skip ruff and mypy (tests only). Useful mid-edit.",
     )
+    parser.add_argument(
+        "--skip-claims",
+        action="store_true",
+        help="Skip the ledger-citation stage: only for a run that is itself the proof of a"
+        " doc fix that has not landed yet.",
+    )
     args = parser.parse_args()
 
     if not args.slice and not args.full:
@@ -281,9 +412,7 @@ def main() -> int:
             run(["npm", "run", "build"], cwd=ROOT / "web"),
         ):
             failures.append("frontend build for browser paths")
-        elif not report(
-            "browser paths (Playwright)", run(["uv", "run", "pytest", "-q", "tests/e2e"])
-        ):
+        elif not report("browser paths (Playwright)", run(["uv", "run", "pytest", "tests/e2e"])):
             failures.append("browser paths")
     if args.acceptance:
         for script in (
@@ -291,10 +420,23 @@ def main() -> int:
             "scripts/m2_acceptance.py",
             "scripts/m4_acceptance.py",
         ):
-            if not report(f"SPEC §14 acceptance ({script})", run(["uv", "run", "python", script])):
+            outcome = run(["uv", "run", "python", script])
+            label = f"SPEC §14 acceptance ({script})"
+            if not report(label, outcome):
                 failures.append(f"acceptance {script}")
+            STAGE_OUTPUT[label] = outcome.stdout
+
+    # Last, and on by default: the ledger says what it says, and this is the stage that asks
+    # for the artifact behind each claim. `--skip-claims` exists for the one honest case — a
+    # gate run whose purpose is to be the proof of a document fix that has not landed yet.
+    if not args.skip_claims and not report(
+        "ledger gate claims (every citation re-read)",
+        run(["uv", "run", "python", "scripts/check_gate_claims.py"]),
+    ):
+        failures.append("ledger gate claims")
 
     verdict = "GREEN" if not failures else "RED: " + ", ".join(failures)
+    write_record(started, failures)
     print(f"\n{time.time() - started:.1f}s — {verdict}")
     return 0 if not failures else 1
 

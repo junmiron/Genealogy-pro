@@ -173,6 +173,11 @@ The real, still-open defect hiding under the false one: all three acceptance run
 
 ---
 
+### Phase 2 additions — found while closing Phase 1 (owner decision required, like all of Phase 2)
+
+- **2.5 Make the AI corridor independent of whichever model lane happens to be running.** The acceptance runner probes the real host, so `scripts/m1_acceptance.py`'s AI item FAILs — not skips — whenever a server answers `/v1/chat/completions` without vision: `40 of 41 acceptance items verified, 0 skipped (no model server), 0 blocked, 1 failed` (`.scratch/g209.txt`). Hermes' own session runs on that lane, so "stop the server before the gate" is not a fix. *Done when:* the runner's AI corridor points at an in-process stub on a private port (the backend suite's own approach) or the item names the lane it verified against, and the item's status is explainable from the run record alone.
+- **2.6 Decide the SPEC §13 traversal budget's measurement basis.** `.scratch/perf_p95_probe.txt`: 6 isolated runs, 5 passed, 1 failed at 406.67 ms against a 400 ms p95 bar; the failing run was the slowest wall-clock run (152.63 s against 50.7–74.9 s). *Done when:* either a warmed probe holds the 400 ms bar over 10 isolated runs with the numbers on disk, or the budget is restated with the machine profile it was measured on. Widening the bar inside a milestone close is off the table.
+
 ## Phase 3 — The browser tier owns interactive truth (finding 3's prevention)
 
 ### Task 3.1: One Playwright rule for multi-button forms
@@ -206,6 +211,58 @@ The real, still-open defect hiding under the false one: all three acceptance run
 | Phase 2 changes a runner's item count by accident and silently weakens acceptance | High — the tier we are trusting must not regress | Task 2.2 pins 41 / 22 / 17 against the `g205.txt` baseline; Task 2.3 asserts floors |
 | CI gets the heavy embedding model and the job crawls | Medium | Decision 3; the default is SKIP for model items with the count printed |
 | The e2e form discovery picks up forms with no handlers and passes vacuously | Medium | 3.1 asserts *differing* requests per button, not the presence of a handler |
+
+## Phase 1 — what shipped, 2026-11-19
+
+Three pieces, each with the deviation from this plan written where the deviation is.
+
+**1.1 — the run record.** `scripts/gate.py` now writes `.scratch/gate-records/<utc>Z.json` on every
+run, GREEN or RED: `revision`, `branch`, `dirty`, `argv`, `seconds`, a per-stage verdict list built
+inside `report()` (so a stage that never ran cannot appear as passed), and `counts` — the acceptance
+tallies read back from each runner's own summary line, the backend test count from the pytest
+summary, and the branch/line totals from `coverage.json` **only if that file is newer than this run
+started**, because a `--slice` run collects no coverage and must not adopt the tier numbers of some
+earlier full run. It prints `record: <path>`.
+
+**1.2 — the checker.** `scripts/check_gate_claims.py`. A verdict word plus a wall time must cite an
+artifact that exists and whose own verdict line agrees on both. An acceptance tally must appear in
+the cited artifact. A record must name a revision HEAD descends from (`git merge-base
+--is-ancestor`), which is what catches the stale-citation shape: a GREEN sentence about a tree this
+checkout is not built on. Records are judged too — each is read as its own `565.8s — GREEN` line.
+
+**1.3 — tests.** `tests/unit/test_gate_claim_checker.py`, 20 tests, one of which asserts the real
+`tasks/todo.md` and `CHANGELOG.md` pass today, and one that pins the citation grammar itself. That
+last one is not decoration: while building this the regex stopped matching `.scratch/g1.txt`, and
+every test that should have failed passed silently. A checker whose regex matches nothing is a gate
+that checks zero claims — the same failure mode as a `--slice` that names no file.
+
+**1.4 — wired in.** `gate.py` runs the checker as its last stage; `--skip-claims` exists for the one
+honest case (a run whose purpose is to be the proof of a doc fix that has not landed yet).
+Demonstrated on a planted line — `Closing gate \`.scratch/g205.txt\`: 999.9s — GREEN. 41/41 (m1), 99
+of 99 items verified.` — which the checker rejected as two unsupported claims (exit 1) while
+accepting the real `41/41` inside the same sentence.
+
+### Where the plan's letter was wrong, and why
+
+- **Numeric detail warns; it does not fail.** The plan implied every figure in the ledger would be
+  checked. The pre-record logs never printed `2480 backend tests` or `2542/2542 branches`, so a hard
+  rule would have reddened the gate over statements that are true but unconfirmable, and the noise
+  would have taught everyone to ignore the stage. Ten such lines are reported as warnings today, and
+  the record's `counts` is what clears them for every run from now on.
+- **`unverified:` waives a figure, not a line.** The plan treated it as a line-level escape. A
+  correction bullet legitimately holds both the false figure (quoted to be retracted) and three true
+  ones on a single line; waiving the line would have thrown away the true checks. The marker waives
+  the one number it follows, within 80 characters, and the summary counts the waivers.
+- **A run cannot cite itself.** As the last stage, the checker reads the ledger before this run's log
+  has its verdict line and before its record is written. So the ledger cites the previous completed
+  run, and each run validates the citation that preceded it. Write the close line after the run
+  finishes, or the gate goes RED on its own in-flight artifact.
+- **Why the old logs never had a test count.** `pyproject.toml`'s `addopts` already carries `-q`, and
+  every `gate.py` pytest call passed a second one: two `-q` puts pytest at quiet level 2, which
+  prints no `N passed` line at all. That is the whole reason the ledger's test counts were prose
+  invented from memory rather than numbers copied from a log. `gate.py` no longer adds its own `-q`,
+  and the record keys the count by stage — `backend_tests_passed` for the full suite,
+  `tests_passed_<slice>` for a slice — so a slice record can never be quoted as the suite's size.
 
 ## Decisions taken — owner, 2026-11-19
 
