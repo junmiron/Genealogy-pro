@@ -125,6 +125,109 @@ class DecisionModel(BaseModel):
     note: str
 
 
+class ArchiveSearchRequest(BaseModel):
+    """Typed search surface for the free archive provider registry."""
+
+    name: str = Field(min_length=1)
+    birth_year: int | None = None
+    death_year: int | None = None
+    event_place: str | None = None
+    birth_place: str | None = None
+    country_code: str | None = None
+    archive_code: str | None = None
+    record_type: str | None = None
+    offset: int = Field(default=0, ge=0)
+    limit: int = Field(default=25, ge=1, le=100)
+
+
+class ArchiveSearchHitModel(BaseModel):
+    """One normalized result from a registered public archive."""
+
+    provider_id: str
+    reference: str
+    person_name: str
+    role: str | None
+    event_type: str | None
+    event_date: str | None
+    event_place: str | None
+    source_type: str | None
+    url: str
+    archive: str
+
+
+class ArchiveSearchResultModel(BaseModel):
+    """The provider response and source references for a researcher to review."""
+
+    provider_id: str
+    total_found: int
+    hits: list[ArchiveSearchHitModel]
+    fetched_at: datetime
+
+
+class ArchiveProviderModel(BaseModel):
+    """Terms and capabilities for one provider available in v1."""
+
+    provider_id: str
+    display_name: str
+    search_fields: list[str]
+    supports_fetch: bool
+    requires_credentials: bool
+    provider_tier: str
+    terms_url: str
+    terms_checked_on: str
+    terms_notes: str
+
+
+class IdentityCandidateRequest(BaseModel):
+    """Source reference and observed deterministic signals for a proposed local-person match."""
+
+    person_a_id: str
+    person_b_id: str
+    provider_id: str = Field(min_length=1)
+    source_reference: str = Field(min_length=1)
+    signals: dict[str, float]
+    reason: str = Field(min_length=1)
+
+
+class IdentityCandidateModel(BaseModel):
+    """A source-backed identity suggestion shown in the merge review UI."""
+
+    id: str
+    person_a_id: str
+    person_b_id: str
+    provider_id: str
+    source_reference: str
+    score: int
+    band: str
+    signals: dict[str, float]
+    reason: str
+    status: str
+    created_at: datetime
+
+
+class IdentityQueueEntryModel(BaseModel):
+    """A candidate with both live people and the source record reference."""
+
+    candidate: IdentityCandidateModel
+    person_a: PersonModel
+    person_b: PersonModel
+
+
+class IdentityDecisionRequest(BaseModel):
+    """Human rationale for confirming/rejecting an identity suggestion."""
+
+    note: str = Field(min_length=1, description="why this identity decision was made")
+
+
+class IdentityDecisionModel(BaseModel):
+    """The human decision recorded; physical person merging is never automatic."""
+
+    candidate_id: str
+    outcome: str
+    note: str
+    people_merged: bool = False
+
+
 class AcceptRequest(BaseModel):
     """A reviewer's acceptance, with the corrections they made before endorsing it."""
 
@@ -606,3 +709,63 @@ class AiStatusModel(BaseModel):
     #: Whether this answer came from the probe or from the cached probe of an earlier request.
 
     cached: bool
+
+
+class GraphragQuery(BaseModel):
+    """Request payload for the GraphRAG query endpoint."""
+
+    question: str = Field(min_length=1)
+    max_results: int = Field(default=20, ge=1)
+    token_budget: int | None = Field(default=None, ge=1)
+    use_embeddings: bool = Field(default=True)
+
+
+class GraphragQueryResult(BaseModel):
+    """A single result item emitted by the retrieval engine."""
+
+    id: str
+    kind: str
+    title: str | None = None
+    citation: str | None = None
+    text: str = ""
+    score: float = 0.0
+
+
+class GraphragQueryResponse(BaseModel):
+    """Response payload for the GraphRAG query endpoint."""
+
+    question: str
+    results: list[GraphragQueryResult]
+    #: How many tokens the returned items actually cost, beside the budget they were cut to.
+    token_count: int
+    token_budget: int
+    omitted_evidence: dict[str, int | str | None]
+    refusal_reason: str | None = None
+
+
+class ResearchPlanRequest(BaseModel):
+    """Request payload for the research planner endpoint."""
+
+    question: str = Field(min_length=1)
+
+
+class ResearchTaskResponse(BaseModel):
+    """One task from a generated research plan."""
+
+    id: str
+    description: str
+    evidence_type: str | None = None
+    budget_hint: int = 512
+    priority: int = 50
+    status: str = "open"
+
+
+class ResearchPlanResponse(BaseModel):
+    """Response payload for the research planner endpoint."""
+
+    question: str
+    tasks: list[ResearchTaskResponse]
+    #: Evidence kinds a retrieval for this question actually returned, so the gap report's
+    #: "missing" list is a statement about the corpus rather than a tautology.
+    observed_evidence: list[str]
+    gap_report: dict[str, object] = Field(default_factory=dict)

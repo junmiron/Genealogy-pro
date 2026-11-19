@@ -416,6 +416,6 @@ def test_both_registered_backends_can_be_resolved_and_probed() -> None:
     for name, backend in BACKENDS.items():
         assert callable(backend.probe), f"{name} is registered with no probe"
     assert resolve_backend("STRATA").name == "strata", "backend names are case-insensitive"
-    assert resolve_backend(None).name == "lmstudio", "the default is still LM Studio"
+    assert resolve_backend(None).name == "strata", "the default is now Strata"
     with pytest.raises(AiRequestError, match="unknown AI backend"):
         resolve_backend("ollama")

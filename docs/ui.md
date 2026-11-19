@@ -23,6 +23,10 @@ uv run gpro serve --db data/genealogy.db --port 8766 --reload
 | Route | Backed by | Notes |
 |---|---|---|
 | `GET /api/health` | `app/main.py` | version + database path |
+| `GET /api/archive/providers` | `providers/registry.py` | registered sources and ToS/access metadata |
+| `POST /api/archive/{provider}/search`, `GET /api/archive/{provider}/record` | provider registry | normalized discovery only; no claim/evidence writes |
+| `POST /api/identity/merge-candidates`, `GET /api/identity/merge-candidates/queue` | `identity/queue.py` | score from observed signals; pending candidates only |
+| `POST /api/identity/merge-candidates/{id}/confirm`, `/reject` | `identity/queue.py` | human decision, provenance-recorded; never auto-merges people |
 | `GET /api/review/queue`, `GET /api/review/queue/{id}` | `review/queue.py` | read |
 | `POST /api/review/{id}/accept`, `POST /api/review/{id}/reject` | `review/queue.py` | the only review decisions |
 | `POST /api/conflicts/scan` | `app/conflict_view.py` | files the disagreements the corpus already contains |
@@ -65,8 +69,8 @@ shared between requests, and SQLite serialises its use — WAL and foreign-key p
 
 `web/src` is a small Vite/React/TypeScript SPA:
 
-- `main.tsx` — shell: dashboard, person page, review queue.
-- `views/` — `dashboard.tsx`, `person-page.tsx`, `review-queue.tsx`, each with its own test file
+- `main.tsx` — shell: dashboard, archive discovery, person page, transcription review and identity review queues.
+- `views/` — `dashboard.tsx`, `archive-discovery.tsx`, `person-page.tsx`, `review-queue.tsx`, `identity-queue.tsx`, each with its own test file
   (SPEC §11's `web/src/views` tier). Views fetch and render; they compute nothing, and the tests
   assert exactly that: before a read there is no tree, no gap list, no decision button and no
   percentage on screen.

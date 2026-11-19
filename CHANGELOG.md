@@ -2,6 +2,26 @@
 
 Numbers here are gate outputs, not adjectives. Every line names what a command proved.
 
+## M4 — hybrid retrieval and the research planner (2026-11-19)
+
+**Added.** `gpro retrieval query "<question>"`, `gpro retrieval index`, `gpro research plan "<question>"`, `POST /api/graphrag/query`, `POST /api/research/plan` (ADR-034). A question goes through two halves at once: FTS5 bm25 over source titles, citations and extract text, and a cosine pass over the rows carrying a 384-dim CPU vector (`paraphrase-multilingual-MiniLM-L12-v2`, the optional `retrieval` extra). They merge by row, at `0.4` lexical + `0.6` vector. The meaning half is not decorative: measured on the acceptance corpus, the English word `birth` — which appears nowhere in a Galician/Spanish archive — returns **0 items lexically and 2 reached only by meaning**.
+
+**Honesty is payload.** Every package carries `token_count`, `token_budget` and `omitted_evidence {count, reason}`. A budget of 589 against a 590-token answer keeps 10 items and states the one it left out. Below the evidence floor the system refuses: exit 0, `refusal_reason` in the JSON, and the near-miss items still listed, so the researcher sees what fell short instead of an empty screen. An empty result says `"no matches"` or `"below the score floor"`, never a bare zero that reads as "the archive holds nothing else".
+
+**Planner.** Deterministic rules, no model: numbered tasks, priorities, a session file beside the database so a plan resumes, and a gap report that compares the evidence kinds the plan asked for against the kinds a retrieval pass actually returned. `claim` and `proof_argument` stay missing until a human writes them down.
+
+**Fixed.** Three things that were wrong before they shipped, each now driven by a test. `gpro db backup` refused **every M4 database**: `source.embedding BLOB` tripped the JSONL bytes guard (35 backup/restore tests errored), which would have left a researcher's records with no copy at all in exchange for vectors the app can regenerate — vectors are now left out of the archive as derived, nullable data, and `gpro db restore` prints what it left out and names `gpro retrieval index` as the verb that puts them back. A generated plan kept offering "form a hypothesis about 'was'", because the keyword split treated every whitespace token as significant; it splits on word characters now, with auxiliary verbs as stop words. And `pyproject.toml` declared no `[project.scripts]`, so the `gpro` binary the README documents — and that the M1 and M2 acceptance scripts hard-require — was never installed: both gates had been exiting with "no gpro binary" instead of checking anything.
+
+**Gates.** `scripts/m4_acceptance.py` joins `scripts/gate.py --acceptance`: **17 of 17 items verified, 0 skipped** (`.scratch/m4accept.txt`), driven through the shipped binary and the real ASGI app over a corpus imported by `gpro gedcom import` and filed by `gpro capture evidence`. The Playwright tier gains a research path, which is what caught the submitter bug: `new FormData(form)` excludes submit buttons, so both buttons ran the planner and `Search the archive` was unreachable. Acceptance for M1 (41/41) and M2 (22/22) runs again on this machine now that the binary installs.
+
+## M3 — free archive discovery and identity review (2026-11-18)
+
+**Added.** Open Archives is registered as the first free public provider. `gpro archive providers|search|fetch` and `GET /api/archive/providers`, `POST /api/archive/{provider}/search`, `GET /api/archive/{provider}/record` expose its normalized records and reviewed access terms. The provider contract fixtures and ToS review are in `tests/fixtures/providers/openarchives/` and `docs/open-archives-provider.md`.
+
+`gpro merge suggest|queue|accept|reject` and `/api/identity/merge-candidates` provide a deterministic source-backed candidate workflow. The server computes SPEC §5's normalized signal score, rejects scores below 70, persists candidates in migration `0009_identity_merge_candidate.sql`, and appends every create/decision to the provenance chain. The React identity-review view records a reason for confirmation or rejection. Confirmation records the human decision; it does not merge or delete Person rows. API and repository tests assert that two distinct people remain two rows.
+
+**Targeted verification.** `tests/unit/identity`, `tests/unit/providers`, `tests/integration/test_identity_merge_api.py`, `test_discovery_api.py`, and `test_m3_cli.py` pass; `ruff check src tests scripts`, `ruff format --check src tests scripts`, `mypy src scripts`, and frontend lint/tests/build pass. The M3 full gate is recorded in `tasks/todo.md` after it completes.
+
 ## M2 — privacy-export and reports (2026-11-11)
 
 **New.** `gpro privacy living|decide|derive|export|erase`, `gpro report person|argument`,

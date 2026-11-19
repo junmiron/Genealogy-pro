@@ -31,9 +31,9 @@ def test_both_shipped_backends_are_registered() -> None:
     assert BACKENDS["strata"].default_base_url == strata.DEFAULT_BASE_URL
 
 
-def test_the_default_is_lm_studio_because_that_is_what_the_spec_assumed() -> None:
-    assert DEFAULT_BACKEND == "lmstudio"
-    assert backend_from_env({}).name == "lmstudio"
+def test_the_default_is_strata_as_now_configured() -> None:
+    assert DEFAULT_BACKEND == "strata"
+    assert backend_from_env({}).name == "strata"
 
 
 def test_the_environment_selects_the_backend_case_and_whitespace_insensitively() -> None:
@@ -42,7 +42,11 @@ def test_the_environment_selects_the_backend_case_and_whitespace_insensitively()
 
 
 def test_an_empty_backend_name_is_the_default_not_a_typo() -> None:
-    assert resolve_backend("") is resolve_backend(None) is resolve_backend("LMStudio")
+    # An empty name resolves to the default backend (now Strata); a named
+    # backend is looked up explicitly.
+    assert resolve_backend("") is resolve_backend(None)
+    assert resolve_backend("").name == "strata"
+    assert resolve_backend("LMStudio").name == "lmstudio"
 
 
 @pytest.mark.parametrize("spelling", ["ollama", "LM Studio", "gpt", "openai"])

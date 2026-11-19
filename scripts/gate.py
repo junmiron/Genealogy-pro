@@ -103,6 +103,14 @@ SLICES: Final[dict[str, list[str]]] = {
         "tests/integration/test_report_cli.py",
         "tests/integration/test_report_api.py",
     ],
+    # M4's risk is a wrong answer that reads like an honest one: scoring that drops a real match,
+    # a budget that hides what it cut, a plan that stops matching the question it came from.
+    "retrieval": [
+        "tests/unit/retrieval",
+        "tests/unit/planner",
+        "tests/integration/test_retrieval_engine.py",
+        "tests/integration/test_graphrag_api.py",
+    ],
     "layering": ["tests/unit/test_layering.py"],
     "browser": ["tests/e2e"],
 }
@@ -278,7 +286,11 @@ def main() -> int:
         ):
             failures.append("browser paths")
     if args.acceptance:
-        for script in ("scripts/m1_acceptance.py", "scripts/m2_acceptance.py"):
+        for script in (
+            "scripts/m1_acceptance.py",
+            "scripts/m2_acceptance.py",
+            "scripts/m4_acceptance.py",
+        ):
             if not report(f"SPEC §14 acceptance ({script})", run(["uv", "run", "python", script])):
                 failures.append(f"acceptance {script}")
 

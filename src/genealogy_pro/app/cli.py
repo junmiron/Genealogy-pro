@@ -24,6 +24,11 @@ from genealogy_pro import __version__
 from genealogy_pro.ai.backends import ENV_BACKEND
 from genealogy_pro.ai.lmstudio import DEFAULT_BASE_URL, ENV_BASE_URL
 from genealogy_pro.app.ai_commands import handle_ai_preflight
+from genealogy_pro.app.archive_commands import (
+    handle_archive_fetch,
+    handle_archive_providers,
+    handle_archive_search,
+)
 from genealogy_pro.app.capture_commands import (
     handle_capture_evidence,
     handle_capture_media,
@@ -47,6 +52,12 @@ from genealogy_pro.app.gedcom_commands import (
     handle_gedcom_import,
     handle_gedcom_inspect,
 )
+from genealogy_pro.app.merge_commands import (
+    handle_merge_accept,
+    handle_merge_queue,
+    handle_merge_reject,
+    handle_merge_suggest,
+)
 from genealogy_pro.app.pack_commands import (
     handle_pack_clear,
     handle_pack_list,
@@ -63,6 +74,11 @@ from genealogy_pro.app.privacy_commands import (
 from genealogy_pro.app.report_commands import (
     handle_report_argument,
     handle_report_person,
+)
+from genealogy_pro.app.research_commands import handle_research_plan
+from genealogy_pro.app.retrieval_commands import (
+    handle_retrieval_index,
+    handle_retrieval_query,
 )
 from genealogy_pro.app.review_commands import (
     handle_review_accept,
@@ -117,6 +133,13 @@ COMMAND_PATHS: Final[frozenset[CommandPath]] = frozenset(
         ("review", "queue"),
         ("review", "accept"),
         ("review", "reject"),
+        ("archive", "providers"),
+        ("archive", "search"),
+        ("archive", "fetch"),
+        ("merge", "queue"),
+        ("merge", "suggest"),
+        ("merge", "accept"),
+        ("merge", "reject"),
         ("tree",),
         ("person",),
         ("chain",),
@@ -132,6 +155,9 @@ COMMAND_PATHS: Final[frozenset[CommandPath]] = frozenset(
         ("pack", "show"),
         ("pack", "set"),
         ("pack", "clear"),
+        ("retrieval", "query"),
+        ("retrieval", "index"),
+        ("research", "plan"),
         ("report", "person"),
         ("report", "argument"),
         ("serve",),
@@ -151,6 +177,13 @@ HANDLERS: dict[CommandPath, Handler] = {
     ("review", "queue"): handle_review_queue,
     ("review", "accept"): handle_review_accept,
     ("review", "reject"): handle_review_reject,
+    ("archive", "providers"): handle_archive_providers,
+    ("archive", "search"): handle_archive_search,
+    ("archive", "fetch"): handle_archive_fetch,
+    ("merge", "queue"): handle_merge_queue,
+    ("merge", "suggest"): handle_merge_suggest,
+    ("merge", "accept"): handle_merge_accept,
+    ("merge", "reject"): handle_merge_reject,
     ("tree",): handle_tree,
     ("person",): handle_person,
     ("chain",): handle_chain,
@@ -166,6 +199,9 @@ HANDLERS: dict[CommandPath, Handler] = {
     ("pack", "show"): handle_pack_show,
     ("pack", "set"): handle_pack_set,
     ("pack", "clear"): handle_pack_clear,
+    ("retrieval", "query"): handle_retrieval_query,
+    ("retrieval", "index"): handle_retrieval_index,
+    ("research", "plan"): handle_research_plan,
     ("report", "person"): handle_report_person,
     ("report", "argument"): handle_report_argument,
     ("ai", "preflight"): handle_ai_preflight,
@@ -712,6 +748,147 @@ def _add_gedcom_commands(
     )
 
 
+def _add_archive_commands(
+    subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
+) -> None:
+    """The M3 public archive discovery commands."""
+    archive = subparsers.add_parser("archive", help="search and fetch records from free archives")
+    actions = archive.add_subparsers(dest="action", metavar="<action>", required=True)
+    actions.add_parser("providers", help="list providers and the terms checks governing them")
+
+    search = actions.add_parser("search", help="search a registered archive")
+    search.add_argument("name", help="person name as recorded")
+    search.add_argument("--provider", default="openarchieven")
+    search.add_argument("--birth-year", type=int)
+    search.add_argument("--death-year", type=int)
+    search.add_argument("--event-place")
+    search.add_argument("--birth-place")
+    search.add_argument("--country")
+    search.add_argument("--archive")
+    search.add_argument("--record-type")
+    search.add_argument("--offset", type=int, default=0)
+    search.add_argument("--limit", type=int, default=25)
+
+    fetch = actions.add_parser("fetch", help="fetch a record by its provider reference")
+    fetch.add_argument("provider")
+    fetch.add_argument("reference")
+
+
+def _add_retrieval_commands(
+    subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
+) -> None:
+    """The `retrieval` group: hybrid search and evidence retrieval."""
+    retrieval = subparsers.add_parser("retrieval", help="hybrid search and retrieval of evidence")
+    retrieval_actions = retrieval.add_subparsers(dest="action", metavar="<action>", required=True)
+
+    query = retrieval_actions.add_parser("query", help="run a hybrid search query")
+    query.add_argument("question", help="research question to query")
+    query.add_argument(
+        "--db",
+        default=DEFAULT_DB_PATH,
+        help="database file (default: %(default)s)",
+    )
+    query.add_argument(
+        "--max-results",
+        type=int,
+        default=20,
+        help="maximum number of results (default: %(default)s)",
+    )
+    query.add_argument(
+        "--token-budget",
+        type=int,
+        default=None,
+        help="token cap for the evidence package (default: the loaded model's context length)",
+    )
+    query.add_argument(
+        "--embeddings",
+        dest="use_embeddings",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="score with the vector half as well (default: on; --no-embeddings is lexical-only)",
+    )
+    query.set_defaults(handler=handle_retrieval_query)
+
+    index = retrieval_actions.add_parser(
+        "index",
+        help="fill the embedding vectors the search compares against (loads the CPU model)",
+    )
+    index.add_argument(
+        "--db",
+        default=DEFAULT_DB_PATH,
+        help="database file (default: %(default)s)",
+    )
+    index.add_argument(
+        "--limit",
+        type=int,
+        default=None,
+        help="index at most this many rows per table (default: every row without a vector)",
+    )
+    index.set_defaults(handler=handle_retrieval_index)
+
+
+def _add_research_commands(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """The `research` group: deterministic research planning."""
+    research = subparsers.add_parser("research", help="research planning commands")
+    research_actions = research.add_subparsers(dest="action", metavar="<action>", required=True)
+
+    plan = research_actions.add_parser("plan", help="generate a deterministic research plan")
+    plan.add_argument("question", help="research question")
+    plan.add_argument(
+        "--db",
+        default=DEFAULT_DB_PATH,
+        help="database file (default: %(default)s)",
+    )
+    plan.set_defaults(handler=handle_research_plan)
+
+
+def _add_merge_commands(
+    subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
+) -> None:
+    """The M3 identity merge-candidate queue and its human decisions."""
+    merge = subparsers.add_parser(
+        "merge", help="review source-backed identity candidates; no automatic person merging"
+    )
+    actions = merge.add_subparsers(dest="action", metavar="<action>", required=True)
+
+    queue = actions.add_parser("queue", help="list pending identity candidates")
+    queue.add_argument("--person", help="restrict to a candidate containing this person id")
+    queue.add_argument("--db", default=DEFAULT_DB_PATH, help="database file (default: %(default)s)")
+
+    suggest = actions.add_parser(
+        "suggest", help="queue a source-backed pair using deterministic observed signals"
+    )
+    suggest.add_argument("person_a", help="first person id")
+    suggest.add_argument("person_b", help="second person id")
+    suggest.add_argument("--provider", required=True, help="registered provider id")
+    suggest.add_argument("--reference", required=True, help="provider record reference")
+    suggest.add_argument(
+        "--signals",
+        required=True,
+        help="JSON object with signal names mapped to values in [0, 1]",
+    )
+    suggest.add_argument("--note", required=True, help="what source-backed comparison was observed")
+    suggest.add_argument(
+        "--db", default=DEFAULT_DB_PATH, help="database file (default: %(default)s)"
+    )
+
+    accept = actions.add_parser(
+        "accept", help="record a human confirmation; this does not merge Person rows"
+    )
+    accept.add_argument("id", help="candidate id (CND-…)")
+    accept.add_argument("--note", required=True, help="why this identity is confirmed")
+    accept.add_argument(
+        "--db", default=DEFAULT_DB_PATH, help="database file (default: %(default)s)"
+    )
+
+    reject = actions.add_parser("reject", help="reject a candidate; both people remain distinct")
+    reject.add_argument("id", help="candidate id (CND-…)")
+    reject.add_argument("--note", required=True, help="why this is not the same person")
+    reject.add_argument(
+        "--db", default=DEFAULT_DB_PATH, help="database file (default: %(default)s)"
+    )
+
+
 def _add_review_commands(
     subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
 ) -> None:
@@ -817,6 +994,10 @@ def build_parser() -> argparse.ArgumentParser:
     _add_capture(subparsers)
 
     _add_review_commands(subparsers)
+    _add_archive_commands(subparsers)
+    _add_merge_commands(subparsers)
+    _add_retrieval_commands(subparsers)
+    _add_research_commands(subparsers)
 
     _add_read_commands(subparsers)
 

@@ -173,11 +173,47 @@ def test_a_review_decision_in_the_browser_is_the_server_s_decision(
     )
 
 
+def test_the_research_surface_says_what_it_will_not_answer(
+    browser: tuple[Page, str, str, str],
+) -> None:
+    """ADR-034 acceptance 2, on the surface a researcher actually uses.
+
+    The corpus behind this page holds one source and one extract, which is below the number of
+    supporting items this system will answer on. The honest result is a refusal, and the page has
+    to say so in words — with the omissions counted beside it — rather than leaving the researcher
+    to read an empty screen as "there is nothing about her in the archive".
+
+    The page asks for embeddings, and the engine declines to load the model because the corpus has
+    no vectors to compare against: an answer that costs 400 MB of download to say "no" is not an
+    honest answer.
+    """
+    page, _, _, _ = browser
+    page.fill('.research input[name="question"]', "aurora outeiro baptism")
+    page.locator('.research button[value="search"]').click()
+    page.wait_for_selector(".research-refusal", timeout=20000)
+
+    answer = page.inner_text(".research-package")
+    assert "It will not answer" in answer, (
+        "the refusal must read as a refusal, not as an empty list"
+    )
+    assert "Left out by the budget" in answer, "what was not shown is stated even when it is zero"
+    assert "%" not in answer, "the no-percentage rule of SPEC §14 still holds on this surface"
+
+    # The same page turns the question into a plan, and the plan names what it still owes.
+    page.locator('.research button[value="plan"]').click()
+    page.wait_for_selector(".research-plan", timeout=20000)
+    plan_text = page.inner_text(".research-plan")
+    assert "Retrieve sources" in plan_text, "the rules put the document hunt first"
+    assert "Assemble a proof argument" in plan_text, "and the conclusion last"
+    assert "Still missing" in plan_text
+    assert "proof argument" in plan_text, "a conclusion nobody wrote down is a gap, not a score"
+
+
 def test_the_tree_and_the_printed_report_agree(browser: tuple[Page, str, str, str]) -> None:
     """One computation, two renderings: the screen and the printed page say the same thing."""
     page, base, person_id, claim_id = browser
     page.fill('input[aria-label="person id"]', person_id)
-    page.click('button[type="submit"]')
+    page.locator('form:has(input[aria-label="person id"]) button[type="submit"]').click()
     page.wait_for_selector(".timeline", timeout=8000)
     assert "1884" in page.inner_text(".timeline"), "the captured date is on the chronology"
     assert "%" not in page.inner_text(".person-page")

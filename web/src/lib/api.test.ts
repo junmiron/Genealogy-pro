@@ -9,7 +9,7 @@ decision was rejected.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { acceptProposal, fetchQueue, rejectProposal } from "./api";
+import { acceptProposal, fetchQueue, rejectProposal, searchArchive } from "./api";
 
 function stub(response: { ok: boolean; status: number; body: unknown }): void {
   vi.stubGlobal(
@@ -80,6 +80,12 @@ describe("a refusal is reported, not swallowed", () => {
     await expect(rejectProposal("PRS-1", "changed my mind")).rejects.toThrow("already accepted");
   });
 
+  it("surfaces FastAPI detail text when the endpoint rejects a request", async () => {
+    stub({ ok: false, status: 422, body: { detail: "birth-year filtering is unsupported" } });
+
+    await expect(fetchQueue()).rejects.toThrow("birth-year filtering is unsupported");
+  });
+
   it("falls back to the status when the body carries no message", async () => {
     stub({ ok: false, status: 500, body: null });
 
@@ -89,6 +95,26 @@ describe("a refusal is reported, not swallowed", () => {
   it("does not call an empty queue an error", async () => {
     stub({ ok: true, status: 200, body: [] });
     expect(await fetchQueue()).toEqual([]);
+  });
+});
+
+describe("archive discovery requests", () => {
+  it("sends only the normalized search fields to the selected provider", async () => {
+    let url = "";
+    let body = "";
+    vi.stubGlobal("fetch", async (target: string, init?: RequestInit) => {
+      url = target;
+      body = String(init?.body);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ provider_id: "openarchieven", total_found: 0, hits: [], fetched_at: "now" }),
+      };
+    });
+
+    await searchArchive("openarchieven", { name: "Aurora Núñez", event_place: "Cambados" });
+    expect(url).toBe("/api/archive/openarchieven/search");
+    expect(JSON.parse(body)).toEqual({ name: "Aurora Núñez", event_place: "Cambados" });
   });
 });
 

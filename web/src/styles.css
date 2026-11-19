@@ -608,3 +608,191 @@ button.secondary {
 
 }
 
+
+
+.archive-discovery form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  align-items: end;
+  gap: 10px;
+  margin: 14px 0;
+}
+
+.archive-discovery label,
+.identity-card label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.archive-discovery input,
+.identity-card textarea {
+  width: 100%;
+  min-width: 0;
+  font: inherit;
+  padding: 7px 8px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--ink);
+}
+
+.archive-hit,
+.identity-card {
+  margin: 12px 0;
+  padding: 14px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--card);
+}
+
+.archive-hit h3,
+.identity-card h3 {
+  margin: 0 0 6px;
+  font-size: 1.05rem;
+}
+
+.archive-hit code {
+  display: block;
+  overflow-wrap: anywhere;
+  margin-top: 8px;
+  color: var(--muted);
+}
+
+.identity-card dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.identity-card dt {
+  color: var(--muted);
+  font-size: 0.85rem;
+  text-transform: capitalize;
+}
+
+.identity-card dd {
+  margin: 2px 0 0;
+}
+
+.identity-card textarea {
+  min-height: 64px;
+  resize: vertical;
+}
+
+/* M4 retrieval (ADR-034). A refusal is styled as an answer, not as a fault: the engine is not
+   broken when it declines to conclude from thin evidence, and a red stripe would teach the
+   researcher to read honesty as a malfunction. */
+.research form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  align-items: end;
+  gap: 10px;
+  margin: 14px 0;
+}
+
+.research label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.research input[type="text"],
+.research input[type="number"],
+.research input:not([type]) {
+  width: 100%;
+  min-width: 0;
+  font: inherit;
+  padding: 7px 8px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: #fff;
+}
+
+.research-toggle {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.research-refusal {
+  border: 1px solid var(--rule);
+  border-left: 4px solid var(--muted);
+  border-radius: 6px;
+  padding: 10px 12px;
+  background: var(--card);
+}
+
+.research-item,
+.research-package,
+.research-plan {
+  margin: 12px 0;
+}
+
+.research-item {
+  padding: 14px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--card);
+}
+
+.research-item h3 {
+  margin: 0 0 6px;
+  font-size: 1.05rem;
+}
+
+.research-item blockquote {
+  margin: 8px 0;
+  padding-left: 12px;
+  border-left: 3px solid var(--rule);
+}
+
+.research-item code {
+  display: block;
+  overflow-wrap: anywhere;
+  margin-top: 8px;
+  color: var(--muted);
+}
+
+.plan-tasks {
+  margin: 10px 0 10px 20px;
+  padding: 0;
+}
+
+.plan-tasks li {
+  margin-bottom: 6px;
+}
+
+.plan-gaps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.plan-gaps dt {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.plan-gaps dd {
+  margin: 2px 0 0;
+}
+
+.decision-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+@media (max-width: 480px) {
+  .archive-discovery form {
+    grid-template-columns: 1fr;
+  }
+}

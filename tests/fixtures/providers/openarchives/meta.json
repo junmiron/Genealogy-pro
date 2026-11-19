@@ -1,0 +1,15 @@
+{
+  "captured_on": "2026-11-17",
+  "provider_id": "openarchieven",
+  "query": {
+    "name": "Jansen",
+    "number_show": "1",
+    "start": "0",
+    "lang": "en",
+    "eventplace": "'s-Gravenhage"
+  },
+  "archive": "ghn",
+  "identifier": "6df9eb7c-1386-86b8-48c8-699155afcdec",
+  "source": "https://api.openarchieven.nl/1.1",
+  "terms_url": "https://www.openarchieven.nl/disclaimer.php?lang=en"
+}

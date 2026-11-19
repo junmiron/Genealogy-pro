@@ -33,7 +33,7 @@ from genealogy_pro.storage.engine import (
     synchronous_level,
     table_names,
 )
-from genealogy_pro.storage.migrator import init_database
+from genealogy_pro.storage.migrator import default_migrations, init_database
 
 #: Every timestamp in the suite is fixed: a stored timestamp must be exactly what was written.
 STAMP = "2026-10-24T09:00:00+00:00"
@@ -66,6 +66,8 @@ RECORD_TABLES: frozenset[str] = frozenset(
         "contradiction",
         # a machine suggestion waiting for a human (Task 1.12, SPEC §6 rule 1)
         "proposed_evidence",
+        # an identity suggestion awaiting a human; never a Person merge (M3, SPEC §5)
+        "identity_merge_candidate",
         # both alternatives of a disagreement, kept as data so they can be re-scored (SPEC §4)
         "contradiction_side",
         "media_object",
@@ -115,9 +117,10 @@ SEARCH_INDEX_TABLES: frozenset[str] = frozenset(
 #: Everything `gpro db init` is expected to leave behind.
 EXPECTED_TABLES: frozenset[str] = RECORD_TABLES | SEARCH_INDEX_TABLES
 
-#: Migrations applied by `init_database`. Bump it when adding one — a test that passed while a
-#: migration went unapplied would let an unfinished schema change look healthy.
-MIGRATION_COUNT = 8
+#: Migrations applied by `init_database`, counted from the migrator rather than typed by hand. A
+#: literal here goes stale the day a migration lands, and a stale count reads as a snapshot that
+#: lost history rather than as a bookkeeping slip -- which is exactly how migration 0010 arrived.
+MIGRATION_COUNT = len(default_migrations())
 
 
 @pytest.fixture

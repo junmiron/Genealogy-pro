@@ -857,6 +857,94 @@ def test_a_column_that_could_hold_bytes_is_refused_before_writing(
     assert not (out / "nope.tar.gz").exists()
 
 
+def test_vectors_are_left_out_of_an_archive_that_carries_the_text_they_came_from(
+    seeded: Corpus, db: sqlite3.Connection, tmp_path: Path
+) -> None:
+    """M4 changed what a backup has to say about itself: a database with vectors is backupable.
+
+    The vectors are bytes, so JSONL cannot carry them, and refusing on sight would have made every
+    M4 database unbackupable -- the worst outcome a backup tool can deliver. They are also derived:
+    `gpro retrieval index` rebuilds them from the extracts and citations this archive does carry.
+    So the honest archive is the records without the vectors, and the honest restore note is that
+    the meaning half has to be rebuilt.
+    """
+    source_id = str(db.execute("SELECT id FROM source LIMIT 1").fetchone()[0])
+    db.execute("UPDATE source SET embedding = ? WHERE id = ?", (b"\x00\x01\x02\x03", source_id))
+    db.commit()
+
+    outcome = backup.create_backup(db, tmp_path / "archive", name="vectors.tar.gz")
+
+    target = tmp_path / "restored.db"
+    outcome_restore = backup.restore_backup(outcome.path, target)
+    restored = connect(outcome_restore.database)
+    try:
+        row = restored.execute(
+            "SELECT id, embedding FROM source WHERE id = ?", (source_id,)
+        ).fetchone()
+        assert row is not None, "the record survives; only its derived vector is absent"
+        assert row["embedding"] is None
+    finally:
+        restored.close()
+
+    # The restore reports the gap rather than leaving it to be discovered by a shorter answer.
+    assert outcome_restore.skipped_columns == ("evidence.embedding", "source.embedding")
+
+    # The archive states which columns it holds, so a restore is never blamed for a column it was
+    # never given -- and the text the vectors were computed from is what it does carry.
+    entry = next(
+        e
+        for e in json.loads(read_members(outcome.path)[MANIFEST_NAME])["tables"]
+        if e["name"] == "source"
+    )
+    assert "embedding" not in entry["columns"]
+    assert "citation" in entry["columns"] and "title" in entry["columns"]
+
+
+def test_the_restore_command_names_the_verb_that_puts_the_vectors_back(
+    seeded: Corpus, db: sqlite3.Connection, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A quiet restore is a lost afternoon.
+
+    The vectors are absent from every archive this module writes, so every restored database
+    answers worse until the index is rebuilt. A researcher who was not told assumes the archive
+    lost records, and the recovery from that assumption is re-importing a GEDCOM or starting a
+    second file. The command says what is missing and which verb fixes it, in the same breath as
+    the row count it already reports.
+    """
+    source_id = str(db.execute("SELECT id FROM source LIMIT 1").fetchone()[0])
+    db.execute("UPDATE source SET embedding = ? WHERE id = ?", (b"\x00\x01\x02\x03", source_id))
+    db.commit()
+
+    archive = backup.create_backup(db, tmp_path / "archive", name="say-it.tar.gz").path
+    restored_file = tmp_path / "restored.db"
+    assert main(["db", "restore", "--in", str(archive), "--db", str(restored_file)]) == EXIT_OK
+
+    printed = capsys.readouterr().out
+    assert "rows across" in printed, "the round trip is still reported as working"
+    assert "source.embedding" in printed and "evidence.embedding" in printed
+    assert "gpro retrieval index" in printed
+
+
+def test_a_required_bytes_column_is_still_refused(
+    seeded: Corpus, db: sqlite3.Connection, tmp_path: Path
+) -> None:
+    """The exemption is for rebuildable *optional* bytes; a NOT NULL vector would break mid-restore.
+
+    A schema that ever declares `embedding BLOB NOT NULL` would make an archive whose rows the
+    target table rejects -- the half-written database this guard exists to prevent. The name being
+    recognised is not enough; the column has to be droppable.
+    """
+    db.execute("CREATE TABLE vectors (id TEXT PRIMARY KEY, embedding BLOB NOT NULL)")
+    db.execute("INSERT INTO vectors (id, embedding) VALUES ('VEC-1', x'00ff')")
+    db.commit()
+
+    out = tmp_path / "archive"
+    with pytest.raises(backup.BackupError, match="embedding is declared BLOB"):
+        backup.create_backup(db, out, name="required.tar.gz")
+
+    assert not (out / "required.tar.gz").exists()
+
+
 def test_a_table_name_that_is_not_an_identifier_stops_the_backup(
     db: sqlite3.Connection, tmp_path: Path
 ) -> None:

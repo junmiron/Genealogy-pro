@@ -25,6 +25,65 @@ export type Proposal = {
   decided_at: string | null;
 };
 
+export type IdentityCandidate = {
+  id: string;
+  person_a_id: string;
+  person_b_id: string;
+  provider_id: string;
+  source_reference: string;
+  score: number;
+  band: string;
+  signals: Record<string, number>;
+  reason: string;
+  status: "pending" | "confirmed" | "rejected";
+  created_at: string;
+};
+
+export type IdentityQueueEntry = {
+  candidate: IdentityCandidate;
+  person_a: { id: string; label: string; normalized_name: string };
+  person_b: { id: string; label: string; normalized_name: string };
+};
+
+export type IdentityDecision = {
+  candidate_id: string;
+  outcome: "confirmed" | "rejected";
+  note: string;
+  people_merged: false;
+};
+
+export type ArchiveProvider = {
+  provider_id: string;
+  display_name: string;
+  search_fields: string[];
+  supports_fetch: boolean;
+  requires_credentials: boolean;
+  provider_tier: string;
+  terms_url: string;
+  terms_checked_on: string;
+  terms_notes: string;
+};
+
+export type ArchiveSearchHit = {
+  provider_id: string;
+  reference: string;
+  person_name: string;
+  role: string | null;
+  event_type: string | null;
+  event_date: string | null;
+  event_place: string | null;
+  source_type: string | null;
+  url: string;
+  archive: string;
+};
+
+export type ArchiveSearchResult = {
+  provider_id: string;
+  total_found: number;
+  hits: ArchiveSearchHit[];
+  fetched_at: string;
+};
+
 export type QueueEntry = {
   proposal: Proposal;
   person: { id: string; label: string; normalized_name: string };
@@ -308,7 +367,7 @@ async function request(path: string, init?: RequestInit): Promise<unknown> {
   if (!response.ok) {
     // The server's message is already written for a person to read; repeating a generic
     // "request failed" would hide the reason the queue refused the decision.
-    throw new ApiError(body?.message ?? `request to ${path} failed (${response.status})`);
+    throw new ApiError(body?.message ?? body?.detail ?? `request to ${path} failed (${response.status})`);
   }
   return body;
 }
@@ -334,6 +393,44 @@ export async function rejectProposal(id: string, note: string): Promise<Decision
     method: "POST",
     body: JSON.stringify({ note }),
   })) as Decision;
+}
+
+export async function fetchIdentityQueue(person?: string): Promise<IdentityQueueEntry[]> {
+  const query = person ? `?person=${encodeURIComponent(person)}` : "";
+  return (await request(`/api/identity/merge-candidates/queue${query}`)) as IdentityQueueEntry[];
+}
+
+export async function decideIdentityCandidate(
+  id: string,
+  outcome: "confirm" | "reject",
+  note: string
+): Promise<IdentityDecision> {
+  return (await request(`/api/identity/merge-candidates/${encodeURIComponent(id)}/${outcome}`, {
+    method: "POST",
+    body: JSON.stringify({ note }),
+  })) as IdentityDecision;
+}
+
+export async function fetchArchiveProviders(): Promise<ArchiveProvider[]> {
+  return (await request("/api/archive/providers")) as ArchiveProvider[];
+}
+
+export async function searchArchive(
+  provider: string,
+  query: {
+    name: string;
+    birth_year?: number;
+    event_place?: string;
+    birth_place?: string;
+    country_code?: string;
+    record_type?: string;
+    limit?: number;
+  }
+): Promise<ArchiveSearchResult> {
+  return (await request(`/api/archive/${encodeURIComponent(provider)}/search`, {
+    method: "POST",
+    body: JSON.stringify(query),
+  })) as ArchiveSearchResult;
 }
 
 /** Read-only views. The browser never decides what a line means; the server's projection does, and
@@ -369,6 +466,71 @@ export async function fetchCoverage(limit = 20): Promise<Coverage> {
 export async function scanConflicts(personId?: string): Promise<SweepReport> {
   const query = personId ? `?person=${encodeURIComponent(personId)}` : "";
   return (await request(`/api/conflicts/scan${query}`, { method: "POST" })) as SweepReport;
+}
+
+/** M4 retrieval (ADR-034). The package is the server's answer, not a list the browser assembles:
+ * the engine decided what fits the token budget, what it left out, and whether it will answer at
+ * all. `refusal_reason` is a normal result — an honest empty answer is different from a silent one
+ * (SPEC §6 rule 1), so the view shows it in the researcher's language instead of an error stripe. */
+export interface GraphragItem {
+  id: string;
+  kind: string;
+  title: string | null;
+  citation: string | null;
+  text: string;
+  score: number;
+}
+
+export interface GraphragPackage {
+  question: string;
+  results: GraphragItem[];
+  token_count: number;
+  token_budget: number;
+  omitted_evidence: { count: number; reason: string | null };
+  refusal_reason: string | null;
+}
+
+export interface RetrievalOptions {
+  max_results?: number;
+  token_budget?: number;
+  use_embeddings?: boolean;
+}
+
+export async function queryGraphrag(
+  question: string,
+  options: RetrievalOptions = {}
+): Promise<GraphragPackage> {
+  return (await request("/api/graphrag/query", {
+    method: "POST",
+    body: JSON.stringify({ question, ...options }),
+  })) as GraphragPackage;
+}
+
+/** The deterministic research plan (ADR-034). Same question, same database, same tasks — which is
+ * what lets a plan be resumed and argued with. `observed_evidence` is what a retrieval for this
+ * question actually returned, so `gap_report.missing` names the kinds the corpus still owes rather
+ * than the kinds the plan happens to mention. */
+export interface ResearchTaskRow {
+  id: string;
+  description: string;
+  evidence_type: string | null;
+  budget_hint: number;
+  priority: number;
+  status: string;
+}
+
+export interface ResearchPlan {
+  question: string;
+  tasks: ResearchTaskRow[];
+  observed_evidence: string[];
+  gap_report: { by_type: Record<string, number>; total: number; missing: string[] };
+}
+
+export async function planResearch(question: string): Promise<ResearchPlan> {
+  return (await request("/api/research/plan", {
+    method: "POST",
+    body: JSON.stringify({ question }),
+  })) as ResearchPlan;
 }
 
 

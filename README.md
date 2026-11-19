@@ -63,6 +63,12 @@ uv run gpro gedcom export out.ged        # write the tree back out (--dry-run to
 uv run gpro review queue                 # what a machine suggested, waiting for you  — implemented
 uv run gpro review accept <id> --note "..." [--value ...] [--date ...]               — implemented
 uv run gpro review reject <id> --note "..."                                          — implemented
+uv run gpro archive providers              # free provider + ToS metadata               — implemented
+uv run gpro archive search "Aurora Núñez"   # public archive discovery                   — implemented
+uv run gpro archive fetch <provider> <ref>  # normalized record + citation               — implemented
+uv run gpro merge suggest <a> <b> --provider openarchieven --reference <ref> \
+  --signals '{"parents":1,"name":1,"birth_year":1,"birth_place":1,"spouse":1}' --note "..."  # score-backed queue suggestion — implemented
+uv run gpro merge queue                    # human identity review queue                — implemented
 uv run gpro tree <person>                # lineage around one person, band + witnesses — implemented
 uv run gpro person <person>              # identity, tree, chronology in one read      — implemented
 uv run gpro chain <claim>                  # one conclusion's full provenance chain        — implemented
@@ -97,8 +103,9 @@ media objects and the place queue. Re-importing the same export is a no-op for e
 means no error findings; exit `4` means the file or database was unusable, or the import aborted or
 skipped a record.
 
-Not built yet, and reported as such: the 7.0 writer and the provider adapters. Unbuilt commands exit
-`3` and name the task that will build them, so a stub can never look like working software. The AI
+Not built yet, and reported as such: the GEDCOM 7.0 writer and additional archive adapters. The
+M3 Open Archives adapter has a documented ToS check and recorded contract fixtures; unbuilt commands
+exit `3` and name the task that will build them, so a stub can never look like working software. The AI
 surfaces are built but opt-in: `gpro ai preflight` probes the model server — `--backend
 lmstudio|strata`, or `GPRO_AI_BACKEND` — and says plainly what is unavailable, and capture, tree,
 provenance, contradictions and GEDCOM all work with no model at all. `gpro ai transcribe page.jpg`

@@ -46,6 +46,7 @@ class IdPrefix(StrEnum):
     MEDIA = "MED"
     MEDIA_LINK = "MLK"
     TRANSCRIPT = "TRS"
+    CANDIDATE = "CND"
     PROVENANCE_EVENT = "PVE"
     RESEARCH_QUESTION = "RQS"
     RESEARCH_TASK = "RTK"

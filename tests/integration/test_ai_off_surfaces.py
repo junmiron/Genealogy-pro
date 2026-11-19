@@ -6,8 +6,8 @@ bridge pointed at a port nothing listens on: capture, tree, person, chain, confl
 review and GEDCOM export all still succeed, and `gpro ai preflight` reports the absence as a state
 with a fix rather than a failure.
 
-The reachable half is exercised too, against a stub that answers like LM Studio: the report has to
-say what is loaded, and "reachable but nothing loaded" has to read as "off", not as "ready".
+The reachable half is exercised too, against a stub that answers like Strata: the report has to say
+what is loaded, and "reachable but nothing loaded" has to read as "off", not as "ready".
 """
 
 from __future__ import annotations
@@ -50,53 +50,81 @@ MOMENT = datetime(2026, 11, 1, 12, 0, tzinfo=UTC)
 #: it to be up, so an unreachable address is the honest stand-in for "the bridge is off".
 DEAD_BASE_URL = "http://127.0.0.1:12345"
 
-#: Three shapes a local server can have, and the report has to tell them apart: models loaded,
-#: nothing loaded anywhere, and reachable only through the OpenAI listing, which cannot see vision
-#: or context. Each is a different thing to tell a researcher.
-LOADED: list[dict[str, Any]] = [
-    {
-        "id": "qwen-vlm",
-        "type": "llm",
-        "state": "loaded",
-        "max_context_length": 16384,
-        "loaded_context_length": 8192,
-        "mmproj": {"file_name": "mmproj.gguf"},
-    },
-    {"id": "bge-embed", "type": "embeddings", "state": "loaded", "max_context_length": 512},
-    {"id": "not-running", "type": "llm", "state": "installed", "max_context_length": 4096},
-]
-LISTED: list[dict[str, Any]] = [{"id": "listed-model", "object": "model"}]
+#: Model ids used in the Strata scenarios.
+LOADED_MODELS = ["qwen-vlm", "bge-embed"]
+LISTED_MODEL_ID = "listed-model"
 
 
 @contextmanager
-def stub_server(
-    native: list[dict[str, Any]] | None,
-    listing: list[dict[str, Any]] | None,
-    native_status: int | None = None,
+def stub_strata(
+    model_ids: list[str] | None = None,
+    engine_context: int | None = 8192,
+    vision_responses: dict[str, str] | None = None,
+    embeddings: set[str] | None = None,
 ) -> Iterator[str]:
-    """A stand-in LM Studio: the caller decides which endpoint answers and with what."""
+    """A stand-in Strata gateway.
+
+    The server answers:
+    - GET /v1/models          -> list of model ids
+    - GET /api/engine         -> context length (or 404 to deny)
+    - POST /v1/chat/completions -> vision probe
+    - POST /v1/embeddings     -> embeddings probe
+    """
+    if model_ids is None:
+        model_ids = LOADED_MODELS
+    if vision_responses is None:
+        vision_responses = {"qwen-vlm": "red"}
+    if embeddings is None:
+        embeddings = {"bge-embed"}
 
     class Handler(BaseHTTPRequestHandler):
-        def do_GET(self) -> None:  # BaseHTTPRequestHandler API
-            if self.path == "/api/v0/models":
-                if native_status is not None:
-                    self.send_error(native_status)
+        def do_GET(self) -> None:
+            if self.path == "/v1/models":
+                self._json({"object": "list", "data": [{"id": mid} for mid in model_ids]})
+            elif self.path == "/api/engine":
+                if engine_context is None:
+                    self.send_error(404)
                 else:
-                    self._json(native if native is not None else [])
-            elif self.path == "/v1/models":
-                self._json({"object": "list", "data": listing if listing is not None else []})
+                    self._json({"expert": [{"id": "ctx.length", "value": engine_context}]})
             else:
                 self.send_error(404)
 
-        def _json(self, payload: Any) -> None:
+        def do_POST(self) -> None:
+            length = int(self.headers.get("Content-Length", 0))
+            body = json.loads(self.rfile.read(length) or b"{}")
+            model_id = body.get("model", "")
+
+            if self.path.endswith("/chat/completions"):
+                if model_id in vision_responses:
+                    self._json(
+                        {
+                            "choices": [
+                                {
+                                    "message": {"content": vision_responses[model_id]},
+                                    "finish_reason": "stop",
+                                }
+                            ]
+                        }
+                    )
+                else:
+                    self.send_error(404)
+            elif self.path.endswith("/v1/embeddings"):
+                if model_id in embeddings:
+                    self._json({"data": [{"embedding": [0.0]}]})
+                else:
+                    self.send_error(404)
+            else:
+                self.send_error(404)
+
+        def _json(self, payload: Any, status: int = 200) -> None:
             raw = json.dumps(payload).encode()
-            self.send_response(200)
+            self.send_response(status)
             self.send_header("content-type", "application/json")
             self.send_header("content-length", str(len(raw)))
             self.end_headers()
             self.wfile.write(raw)
 
-        def log_message(self, format: str, *args: Any) -> None:  # silence the stub
+        def log_message(self, format: str, *args: Any) -> None:
             pass
 
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
@@ -197,14 +225,19 @@ def test_preflight_reports_an_unreachable_server_as_a_state_not_an_error(
 def test_preflight_lists_what_a_running_server_actually_loaded(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    with stub_server(LOADED, []) as url:
+    with stub_strata(
+        model_ids=LOADED_MODELS,
+        engine_context=8192,
+        vision_responses={"qwen-vlm": "red"},
+        embeddings={"bge-embed"},
+    ) as url:
         assert main(["ai", "preflight", "--base-url", url, "--timeout", "2"]) == EXIT_OK
     captured = capsys.readouterr()
     printed = captured.out
     assert "2 loaded model(s)" in printed  # the installed-but-unloaded one is not counted
     assert "not-running" not in printed
     assert "qwen-vlm — loaded, 8192 tokens, vision" in printed
-    assert "bge-embed — loaded, 512 tokens, embeddings" in printed
+    assert "bge-embed — loaded, 8192 tokens, embeddings" in printed
     assert "chat: qwen-vlm" in printed
     assert "vision (transcription): qwen-vlm" in printed
     assert "embeddings: bge-embed" in printed
@@ -215,7 +248,7 @@ def test_preflight_says_a_reachable_server_with_no_model_is_still_off(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Reachable is not usable. The report must not let a researcher assume otherwise."""
-    with stub_server([], []) as url:
+    with stub_strata(model_ids=[], engine_context=None) as url:
         assert main(["ai", "preflight", "--base-url", url, "--timeout", "2"]) == EXIT_OK
     printed = capsys.readouterr().out
     assert "reachable, but no model is loaded" in printed
@@ -225,13 +258,20 @@ def test_preflight_says_a_reachable_server_with_no_model_is_still_off(
 def test_preflight_reports_a_capability_blind_server_without_claiming_vision(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """When only the OpenAI listing answers, the report says capabilities are unknown."""
-    with stub_server(None, LISTED, native_status=404) as url:
+    """When only the /v1/models list answers, the report shows capabilities as unknown."""
+    with stub_strata(
+        model_ids=[LISTED_MODEL_ID],
+        engine_context=None,
+        vision_responses={},
+        embeddings=set(),
+    ) as url:
         assert main(["ai", "preflight", "--base-url", url, "--timeout", "2"]) == EXIT_OK
     printed = capsys.readouterr().out
-    assert "note: capabilities unknown" in printed
     assert "listed-model — loaded, context unknown, text only" in printed
     assert "vision (transcription): none" in printed
+    assert "embeddings: none" in printed
+    assert "context length unknown" in printed
+    assert "vision refused" in printed
 
 
 def test_preflight_writes_nothing_to_the_database(tmp_path: Path) -> None:

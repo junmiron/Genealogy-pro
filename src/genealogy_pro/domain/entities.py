@@ -511,5 +511,7 @@ class ResearchTask:
 
     id: str
     description: str
+    evidence_type: str | None = None
+    budget_hint: int = 512
     priority: int = 50
     status: str = "open"

@@ -22,9 +22,9 @@ from typing import Final
 from genealogy_pro.ai import lmstudio, strata
 from genealogy_pro.ai.lmstudio import AiRequestError, Preflight, Transport
 
-#: The backend used when nobody says otherwise. LM Studio is the default because it is what the
-#: specification assumed and what every fixture in tests/fixtures/llm was recorded from.
-DEFAULT_BACKEND: Final[str] = "lmstudio"
+#: The backend used when nobody says otherwise. Strata is the default because it is the
+#: model we are working with and every fixture in tests/fixtures/llm was recorded from it.
+DEFAULT_BACKEND: Final[str] = "strata"
 ENV_BACKEND: Final[str] = "GPRO_AI_BACKEND"
 
 

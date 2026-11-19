@@ -201,7 +201,7 @@ name_variant_rules: [x_j_g_swap, u_o_confusion, ll_y_swap, b_v_swap, iberian_pho
 paleography_hints: [latin_interrogations, abbreviations_fr_de_que, dual_dating_pre_1582]
 place_authority: { primary: wikidata, jurisdiction_chain_required: true }
 corridors: [es-ES.galicia -> ar.buenos_aires, es-ES.galicia -> ar.montevideo]
-providers_free: []        # populated in M3 after per-site ToS/API verification
+providers_free: [openarchieven] # one ToS-reviewed free adapter; other providers require their own review
 ```
 
 **Name variant rules are ids resolved against `normalization/names.py`'s registry** (Task 0.4), which ships `x_j_g_swap`, `u_o_confusion`, `ll_y_swap`, `b_v_swap` and the opt-in `iberian_phonetics`. An id with no implementation fails pack validation rather than being skipped — a silently missing rule would quietly move confidence numbers. Three properties of this registry are deliberate:
@@ -214,7 +214,7 @@ Hypocorisms (`Pepe` = `José`) are language data, not orthography: a pack suppli
 
 `packs/ar/` carries the receiving side (immigration/naturalisation/cementery record types, Italian and Polish name recast rules). `pl`, `it`, `fr` packs are added later with **no engine changes**; the engine reads only pack fields. Where a fact is genuinely universal it lives in code; anything region-dependent lives in a pack.
 
-**Free-source candidates for M3** (each requires an explicit ToS/API check before implementation, and none is assumed available today): PARES/AGI for colonial-era passenger data, diocesan and provincial historical archives with public viewers, the Argentine national migration index, Wikidata/Wikipedia for places, open cemetery indexes. FamilySearch-style credentialed sources are excluded by decision 4 until you choose otherwise.
+**Free-source candidates for M3** were checked before implementation. Open Archives is the first enabled adapter: its public JSON search/show endpoints require no credentials, its 4 requests/second ceiling is enforced, and its ToS/API findings plus recorded contract fixtures are in [docs/open-archives-provider.md](docs/open-archives-provider.md). Other candidates (PARES/AGI, diocesan and provincial viewers, Argentina's migration index, place authorities and open cemetery indexes) remain unregistered until their own ToS/API checks. FamilySearch-style credentialed sources remain excluded by decision 4.
 
 ---
 
@@ -252,6 +252,12 @@ uv run gpro gedcom export  <file>          # write the database out as 5.5.1 (--
 uv run gpro pack list                      # packs on disk + the one this database is bound to
 uv run gpro pack set es-ES.galicia --db fam.db   # bind a region pack (validated before binding)
 uv run gpro pack clear --db fam.db         # back to shipped defaults
+uv run gpro archive providers              # providers, terms check and access tier
+uv run gpro archive search "Aurora Núñez" --provider openarchieven --limit 10
+uv run gpro archive fetch openarchieven <archive:record-id>
+uv run gpro merge suggest <person-a> <person-b> --provider openarchieven \
+  --reference <archive:record-id> --signals '{"parents":1,"name":1,"birth_year":1,"birth_place":1,"spouse":1}' --note "source comparison"
+uv run gpro merge queue                     # pending identity suggestions; no person is merged
 
 # Read the research (all of these also exist as HTTP routes, SPEC §9)
 uv run gpro tree <person-id>               # the family line, gaps drawn dashed

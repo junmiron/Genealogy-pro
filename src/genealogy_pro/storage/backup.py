@@ -71,6 +71,12 @@ _CHUNK: Final[int] = 1 << 20
 #: them exactly.
 EXCLUDED_TABLES: Final[frozenset[str]] = frozenset({"schema_migration"})
 
+#: Columns left out of a member rather than the whole table: derived bytes the archived text can
+#: regenerate. The retrieval vectors (ADR-034) are the only ones today -- `gpro retrieval index`
+#: refills them from the rows this archive does carry. A column is exempted only while it is
+#: nullable, so the archive can never describe a row the schema would reject.
+DERIVED_BLOB_COLUMNS: Final[frozenset[str]] = frozenset({"embedding"})
+
 #: Table and column names reach SQL as text because SQLite binds values, never identifiers. They
 #: come from `sqlite_master` rather than from a researcher, so this is defence in depth -- but an
 #: archiver that interpolated a stray quote would be a bug invisible until the day it corrupts a
@@ -148,6 +154,10 @@ class RestoreResult:
     database: Path
     tables: int
     rows: int
+    #: Columns the schema declares and the archive deliberately left out, as `table.column`.
+    #: Empty for an archive that carried everything; otherwise the caller has to say out loud
+    #: what has to be rebuilt, rather than leaving a restored database quietly shorter.
+    skipped_columns: tuple[str, ...] = ()
 
 
 # ------------------------------------------------------------------ backup
@@ -252,16 +262,27 @@ def _archivable_columns(conn: sqlite3.Connection, table: str) -> tuple[str, ...]
     JSONL carries text and numbers. A BLOB would come back as a string of the wrong type -- or, on a
     STRICT table, fail to insert at all halfway through a restore. Refusing before writing anything
     turns that into one clear sentence. ``ANY`` is refused for the same reason: it permits bytes.
+
+    The one exception is a nullable column the system derives from text it is already archiving --
+    the retrieval vectors (ADR-034). ``gpro retrieval index`` rebuilds those from the rows in the
+    archive, so leaving them out costs a re-index and nothing else. Refusing outright would make
+    every M4 database unbackupable, which would leave a researcher's records with no copy at all in
+    exchange for vectors the app can regenerate. A derived column that is NOT NULL is not exempt:
+    omitting a required column is the mid-restore failure this guard exists to prevent.
     """
     columns: list[str] = []
-    for row in conn.execute("SELECT name, type FROM pragma_table_info(?) ORDER BY cid", (table,)):
+    for row in conn.execute(
+        'SELECT name, type, "notnull" FROM pragma_table_info(?) ORDER BY cid', (table,)
+    ):
         declared = str(row["type"]).upper()
+        name = str(row["name"])
         if declared in {"BLOB", "ANY"}:
+            if name in DERIVED_BLOB_COLUMNS and not row["notnull"]:
+                continue
             raise BackupError(
-                f"{table}.{row['name']} is declared {declared}: "
-                "bytes cannot round-trip through JSONL"
+                f"{table}.{name} is declared {declared}: bytes cannot round-trip through JSONL"
             )
-        columns.append(str(row["name"]))
+        columns.append(name)
     return tuple(columns)
 
 
@@ -369,10 +390,34 @@ def restore_backup(
         # Derived data last, and outside the transaction: the triggers indexed these rows as
         # they loaded, so a rebuild is belt-and-braces -- and never a reason to undo research.
         rebuild_search_index(conn)
+        skipped = _columns_the_archive_left_out(conn, manifest)
     finally:
         conn.close()
 
-    return RestoreResult(database=target, tables=len(manifest.tables), rows=rows)
+    return RestoreResult(
+        database=target, tables=len(manifest.tables), rows=rows, skipped_columns=skipped
+    )
+
+
+def _columns_the_archive_left_out(conn: sqlite3.Connection, manifest: Manifest) -> tuple[str, ...]:
+    """Schema columns the archive does not carry, as ``table.column``.
+
+    A restore may not lose research quietly. This module drops one kind of column on purpose --
+    the retrieval vectors, which are bytes and which ``gpro retrieval index`` regenerates from the
+    text this archive does carry -- and the only way the caller can tell a researcher about it is
+    for the gap to arrive as data rather than as a comment in a source file.
+    """
+    missing: list[str] = []
+    for entry in manifest.tables:
+        declared = [
+            str(row["name"])
+            for row in conn.execute(
+                "SELECT name FROM pragma_table_info(?) ORDER BY cid", (entry.name,)
+            )
+        ]
+        carried = set(entry.columns)
+        missing.extend(f"{entry.name}.{name}" for name in declared if name not in carried)
+    return tuple(sorted(missing))
 
 
 def verify_archive(archive: Path) -> Manifest:

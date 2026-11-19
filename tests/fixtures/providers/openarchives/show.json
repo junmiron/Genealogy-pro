@@ -1,0 +1,67 @@
+{
+  "Person": {
+    "@pid": "Person1",
+    "PersonName": {
+      "PersonNameFirstName": "#",
+      "PersonNameLastName": "Jansen-Walet"
+    },
+    "Residence": {
+      "Place": "Amsterdam"
+    },
+    "Religion": {
+      "PersonReligionLiteral": "Protestants"
+    },
+    "PersonRemark": {
+      "@Key": "Opmerking",
+      "Value": "wed"
+    }
+  },
+  "Event": {
+    "@eid": "Event1",
+    "EventType": "other:Handtekening",
+    "EventDate": {
+      "Year": "1878"
+    }
+  },
+  "RelationEP": {
+    "PersonKeyRef": "Person1",
+    "EventKeyRef": "Event1",
+    "RelationType": "other:Ondertekenaar"
+  },
+  "Source": {
+    "SourcePlace": {
+      "Place": "Den Haag"
+    },
+    "SourceIndexDate": {
+      "From": "1500-01-01",
+      "To": "2000-12-31"
+    },
+    "SourceType": "other:Verzoekschrift",
+    "SourceReference": {
+      "InstitutionName": "Nationaal Archief",
+      "Archive": "2.02.04",
+      "Collection": "Smeekschrift aan de Koning om een school met de bijbel, handtekeningen van Amsterdam",
+      "RegistryNumber": "4494"
+    },
+    "SourceAvailableScans": {
+      "Scan": {
+        "OrderSequenceNumber": "1",
+        "UriViewer": "https://www.nationaalarchief.nl/onderzoeken/archief/2.02.04/invnr/4494/file/NL-HaNA_2.02.04_4494_0210",
+        "UriPreview": "https://service.archief.nl/gaf/api/file/v1/thumb/7312db69-6847-4abc-a71a-857347f06bd1"
+      }
+    },
+    "SourceLastChangeDate": "2021-04-03",
+    "SourceDigitalOriginal": "https://www.vp1878.nl/personen/6df9eb7c-1386-86b8-48c8-699155afcdec",
+    "RecordGUID": "{6df9eb7c-1386-86b8-48c8-699155afcdec}",
+    "SourceRemark": [
+      {
+        "@Key": "Vrijwilliger",
+        "Value": "door vrijwilligers geïndexeerd in het project Volkspetitionnement 1878"
+      },
+      {
+        "@Key": "Provenance",
+        "Value": "gescraped van vp1878.nl"
+      }
+    ]
+  }
+}

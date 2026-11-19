@@ -251,36 +251,31 @@ def preflight(
 
     models: list[ModelCapabilities] = []
     for model in listed:
+        vision = False
+        note: str | None = None
         try:
             reply = vision_probe(channel, root, model.model_id, timeout=timeout)
         except (AiError, OSError) as error:
-            models.append(
-                ModelCapabilities(
-                    model_id=model.model_id,
-                    loaded=True,
-                    context_length=context,
-                    vision=False,
-                    embeddings=False,
+            note = f"{model.model_id}: vision refused ({error})"
+            notes.append(note)
+        else:
+            sees = _VISION_PROBE_EXPECTED in (reply or "").lower()
+            if not sees:
+                notes.append(
+                    f"{model.model_id}: the image request succeeded but the model did not read the "
+                    f"probe pixel (answered {reply!r}) — vision not claimed"
                 )
-            )
-            notes.append(f"{model.model_id}: vision refused ({error})")
-            continue
-        sees = _VISION_PROBE_EXPECTED in (reply or "").lower()
+            vision = sees
         embeddings = probe_embeddings(channel, root, model.model_id, timeout=timeout)
         models.append(
             ModelCapabilities(
                 model_id=model.model_id,
                 loaded=True,
                 context_length=context,
-                vision=sees,
+                vision=vision,
                 embeddings=embeddings,
             )
         )
-        if not sees:
-            notes.append(
-                f"{model.model_id}: the image request succeeded but the model did not read the "
-                f"probe pixel (answered {reply!r}) — vision not claimed"
-            )
 
     return Preflight(
         available=True,

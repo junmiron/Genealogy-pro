@@ -74,6 +74,11 @@ def handle_db_restore(args: argparse.Namespace) -> int:
     The target must be empty: merging two trees is a decision about research, and the refusal
     message already names what was found in the way (SPEC §12 -- ask before changing data, not
     after).
+
+    A restore that left something out says so with the verb that puts it back. The retrieval
+    vectors are the one column set this app drops on purpose (bytes, and regenerable from the text
+    in the archive), and a researcher who does not know they are gone will read the restored
+    database as an archive that lost its meaning half.
     """
     try:
         outcome = restore_backup(Path(str(args.archive)), Path(str(args.db)))
@@ -82,6 +87,12 @@ def handle_db_restore(args: argparse.Namespace) -> int:
         return EXIT_FAILURE
 
     print(f"{outcome.database}: restored {outcome.rows} rows across {outcome.tables} tables")
+    if outcome.skipped_columns:
+        print(
+            "left out of the archive as derived data: "
+            + ", ".join(outcome.skipped_columns)
+            + " -- rebuild them with `gpro retrieval index`"
+        )
     return EXIT_OK
 
 
