@@ -53,6 +53,7 @@ TIERS: Final[tuple[tuple[str, tuple[str, ...], float], ...]] = (
     #: top tier's, not a new one, so an uncovered branch in them is a path no test has walked.
     ("identity/", ("src/genealogy_pro/identity/",), 95.0),
     ("fan/", ("src/genealogy_pro/fan/",), 95.0),
+    ("migration/", ("src/genealogy_pro/migration/",), 95.0),
     ("retrieval/, planner/", ("src/genealogy_pro/retrieval/", "src/genealogy_pro/planner/"), 95.0),
     (
         "storage/, capture/, packs/",

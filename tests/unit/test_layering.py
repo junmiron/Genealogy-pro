@@ -25,6 +25,9 @@ FORBIDDEN_FOR_EVIDENCE = frozenset({"ai", "providers", "app", "capture", "review
 #: M5 fan-analysis: associates are derived from existing data, not from models or connectors.
 FORBIDDEN_FOR_FAN = frozenset({"ai", "providers", "app", "capture", "review"})
 
+#: M5 migration-analysis: corridor reconstruction from existing data, not from models.
+FORBIDDEN_FOR_MIGRATION = frozenset({"ai", "providers", "app", "capture", "review"})
+
 #: The domain layer is pure value objects and invariants. Anything it imports from below
 #: would make a "what is a date" answer depend on a database or a web request.
 FORBIDDEN_FOR_DOMAIN = frozenset(
@@ -84,6 +87,19 @@ def test_the_fan_layer_reaches_no_model_no_connector_no_shell() -> None:
 
     assert not offenders, (
         "associates derived from existing data must not reach a model or connector; "
+        f"these imports break that: {', '.join(offenders)}"
+    )
+
+
+def test_the_migration_layer_reaches_no_model_no_connector_no_shell() -> None:
+    offenders = []
+    for source in _sources("migration"):
+        for layer in _internal_layers(source):
+            if layer in FORBIDDEN_FOR_MIGRATION:
+                offenders.append(f"migration/{source.name} imports {layer}")
+
+    assert not offenders, (
+        "migration analysis from existing data must not reach a model or connector; "
         f"these imports break that: {', '.join(offenders)}"
     )
 
