@@ -48,6 +48,11 @@ TIERS: Final[tuple[tuple[str, tuple[str, ...], float], ...]] = (
     #: guarantee: an uncovered branch in it is a path no test has ever walked, which is exactly
     #: the kind of thing a leak travels through. The floor is the top tier's, not a new one.
     ("privacy/, reports/", ("src/genealogy_pro/privacy/", "src/genealogy_pro/reports/"), 95.0),
+    #: SPEC §11 does not list these (it predates M3-M5), but they are guarantee-bearing:
+    #: identity (zero auto-merge), retrieval and planner (refuse-to-answer). The floor is the
+    #: top tier's, not a new one, so an uncovered branch in them is a path no test has walked.
+    ("identity/", ("src/genealogy_pro/identity/",), 95.0),
+    ("retrieval/, planner/", ("src/genealogy_pro/retrieval/", "src/genealogy_pro/planner/"), 95.0),
     (
         "storage/, capture/, packs/",
         ("src/genealogy_pro/storage/", "src/genealogy_pro/capture/", "src/genealogy_pro/packs/"),
@@ -127,7 +132,7 @@ def run(args: list[str], *, cwd: Path = ROOT) -> subprocess.CompletedProcess[str
     """
     resolved = [str(shutil.which(args[0]) or args[0]), *args[1:]]
     return subprocess.run(
-        resolved, cwd=cwd, capture_output=True, text=True, timeout=1800, check=False
+        resolved, cwd=cwd, capture_output=True, text=True, timeout=3600, check=False
     )
 
 

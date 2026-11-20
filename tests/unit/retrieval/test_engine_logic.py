@@ -160,6 +160,14 @@ def test_token_budget_comes_from_the_model_that_will_answer(
     assert get_token_budget("http://example") == 6000
 
 
+def test_token_budget_falls_back_when_no_model_has_context(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    report = SimpleNamespace(models=[SimpleNamespace(context_length=None)])
+    monkeypatch.setattr(engine, "preflight", lambda base_url=None: report)
+    assert get_token_budget("http://example") == DEFAULT_TOKEN_BUDGET
+
+
 def test_token_budget_falls_back_when_the_model_cannot_be_asked(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

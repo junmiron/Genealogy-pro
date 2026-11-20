@@ -3,9 +3,9 @@ name: gates
 # SPEC §11's gates, run in the order a reviewer reads them. Nothing here needs a model
 # server: the AI corridors replay recorded bytes from tests/fixtures/llm, so the contract is
 # exercised on a machine with no GPU (ADR-027), and the browser job queues its capture through
-# `review.intake` with a canned extraction rather than a VLM. The SPEC §14 acceptance runner is
-# deliberately not in this file: it drives a live model server, which is a local ritual, not a
-# CI step.
+# `review.intake` with a canned extraction rather than a VLM. The acceptance job drives the
+# shipped binary end to end; its AI items SKIP on CI (no model server) but the stub corridor
+# still proves the rules.
 
 on:
   push:
@@ -42,6 +42,26 @@ jobs:
         working-directory: web
       - run: npm run build
         working-directory: web
+
+  acceptance:
+    # SPEC §14 acceptance: drive the shipped binary end to end. Runs on CI now that
+    # the resolver is platform-aware (GPRO_BIN / .venv/{Scripts,bin}/gpro / PATH).
+    # The AI items that need a live model server SKIP on CI (no server); the stub
+    # corridor still proves the rules. Exit 2 on a missing binary is loud, not a pass.
+    runs-on: ubuntu-latest
+    needs: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: uv sync --group dev --extra retrieval
+      - run: uv run python scripts/m1_acceptance.py
+      - run: uv run python scripts/m2_acceptance.py
+      - run: uv run python scripts/m4_acceptance.py
 
   browser:
     # SPEC §14 M2: capture → review → tree → report, walked in real Chromium against a real

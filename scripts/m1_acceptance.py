@@ -31,7 +31,13 @@ from genealogy_pro.gedcom.tokenizer import tokenize
 
 ROOT = Path(__file__).resolve().parent.parent
 
-GPRO = ROOT / ".venv/Scripts/gpro.exe"
+from _binary import resolve_gpro  # noqa: E402
+
+GPRO = resolve_gpro()
+
+if GPRO is None:
+    print("no gpro binary found; set GPRO_BIN or run `uv sync` first", file=sys.stderr)
+    raise SystemExit(2)
 
 FIXTURE = next((ROOT / "tests/fixtures/gedcom/myheritage_sample").glob("*.ged"))
 

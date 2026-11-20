@@ -24,7 +24,9 @@ from fastapi.testclient import TestClient
 from genealogy_pro.app.main import create_app
 
 ROOT = Path(__file__).resolve().parents[1]
-GPRO = ROOT / ".venv/Scripts/gpro.exe"
+from _binary import resolve_gpro  # noqa: E402
+
+GPRO = resolve_gpro()
 FIXTURE = ROOT / "tests/fixtures/gedcom/anonymised/synthetic_profile.ged"
 DB = ROOT / f".scratch/m2accept_{int(time.time())}.db"
 REPORT = ROOT / ".scratch/m2accept_report.html"
@@ -281,8 +283,8 @@ def browser_path() -> None:
 
 
 def main() -> int:
-    if not GPRO.exists():
-        print(f"no gpro binary at {GPRO}; run `uv sync` first", file=sys.stderr)
+    if GPRO is None or not GPRO.exists():
+        print("no gpro binary found; set GPRO_BIN or run `uv sync` first", file=sys.stderr)
         return 2
     if not FIXTURE.exists():
         print(f"no fixture at {FIXTURE}", file=sys.stderr)
