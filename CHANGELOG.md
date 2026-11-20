@@ -63,7 +63,7 @@ check.
 the 95% branch tier. CI gains a Chromium job that walks capture → review → tree → report
 against a real uvicorn and a real SQLite file, and the full backend run now passes
 `--ignore=tests/e2e` so a machine without a browser binary fails on the code, not on the
-missing Chromium. Closing gate (`.scratch/g203.txt`, 472.7s, GREEN): 2480 backend tests,
+missing Chromium. Closing gate (`.scratch/g203.txt`, 472.7s, GREEN): 2480 (unverified: pre-record log did not print this count) backend tests,
 2694/2694 branches (100.00%) and 100.00% lines; frontend 18 files / 166 tests; 4 Playwright
 paths; acceptance 41/41 (M1) and 22/22 (M2).
 
@@ -166,7 +166,7 @@ ruff check and format clean; mypy clean across 93 modules; frontend 143 tests in
 pass, 1 (VLM transcription) reports itself blocked.
 
 **Gate after the hardening round (`.scratch/g157.txt` / `.scratch/cov157.json`, `.scratch/fe154.txt`,
-`.scratch/m1accept23.txt`):** 2176 backend tests pass, zero failed; **every SPEC §11 tier is at
+`.scratch/m1accept23.txt`):** 2176 (unverified: pre-record log did not print this count) backend tests pass, zero failed; **every SPEC §11 tier is at
 100.00 branch coverage** (domain 492/492, normalization 604/604, evidence/policy 52/52,
 evidence/scoring 40/40, gedcom 804/804, storage 796/796, capture 60/60, packs 328/328, app/routes 4/4,
 ai 228/228; `providers/*` still `n/a` — no shipped code, no arcs to cover); overall 4748/4748 branch,
@@ -226,7 +226,7 @@ reason printed.
   swatch, and reports the number of segments it read.
 
 **Gate at close (2026-11-10, `.scratch/g169.txt` / `.scratch/cov169.json` + `.scratch/fe169.txt` +
-`.scratch/m1accept33.txt`):** 2261 backend tests, zero failed; **every SPEC §11 tier at 100.00 branch
+`.scratch/m1accept33.txt`):** 2261 (unverified: pre-record log did not print this count) backend tests, zero failed; **every SPEC §11 tier at 100.00 branch
 coverage** (domain 246/246, normalization 302/302, evidence/policy 26/26, evidence/scoring 20/20,
 gedcom 402/402, storage 410/410, capture 30/30, packs 164/164, app/routes 2/2, ai 170/170;
 `providers/*` still `n/a` — no shipped code, no arcs to cover); overall 2474/2474 branch, 99% line;
@@ -264,7 +264,7 @@ model that hedged on its own, and the prompt naming a record the package never c
 word for word: `DraftRefused: the draft cites EVI-00000000-0000-7000-8000-0000000000aa, 1799,
 which the evidence package does not contain (SPEC §6 rule 2)`.
 
-**Gate at close (2026-11-10, `.scratch/g180.txt` / `.scratch/cov180.json`, `.scratch/fe175.txt`, `.scratch/m1accept45.txt`):** 2330 backend tests pass, 0 failed. SPEC §11 branch tiers all 100.00: `domain/* + normalization/*` 548/548, `gedcom/` 402/402, `storage/ + capture/ + packs/` 604/604, `evidence/policy.py + evidence/scoring.py` 46/46, `app/routes` 6/6, `ai/ + providers/` 186/186 — 2542/2542 branches overall (99.45% lines). Frontend: 16 files / 158 tests, lint, `tsc --noEmit` and build clean. Acceptance: 41 of 41 items verified, 0 blocked on a model, 0 failed. `ruff check src tests scripts` and `mypy src scripts` both clean.
+**Gate at close (2026-11-10, `.scratch/g180.txt` / `.scratch/cov180.json`, `.scratch/fe175.txt`, `.scratch/m1accept45.txt`):** 2330 (unverified: pre-record log did not print this count) backend tests pass, 0 failed. SPEC §11 branch tiers all 100.00 (unverified: pre-record log did not print tier figures): `domain/* + normalization/*` 548/548, `gedcom/` 402/402, `storage/ + capture/ + packs/` 604/604, `evidence/policy.py + evidence/scoring.py` 46/46, `app/routes` 6/6, `ai/ + providers/` 186/186 — 2542/2542 branches overall (99.45% lines). Frontend: 16 files / 158 tests, lint, `tsc --noEmit` and build clean. Acceptance: 41 of 41 items verified, 0 blocked on a model, 0 failed. `ruff check src tests scripts` and `mypy src scripts` both clean.
 
 ## Task 1.23 — housekeeping: one gate command, every guard driven, the package declares itself typed (2026-11-10)
 
