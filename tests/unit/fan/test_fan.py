@@ -6,8 +6,6 @@ import tempfile
 from pathlib import Path
 
 from genealogy_pro.fan import (
-    Community,
-    EgoNetwork,
     band_for_score,
     communities,
     ego_network,

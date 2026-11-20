@@ -13,58 +13,95 @@ from genealogy_pro.storage.migrator import init_database
 def _seed(db):
     conn = connect(db)
     # Insert two persons
-    conn.execute("INSERT INTO person (id, normalized_name, created_at) VALUES (?,?,?)", ("PER-00000001", "Alice", "2026-01-01T00:00:00"))
-    conn.execute("INSERT INTO person (id, normalized_name, created_at) VALUES (?,?,?)", ("PER-00000002", "Bob", "2026-01-01T00:00:00"))
-    conn.execute("INSERT INTO person (id, normalized_name, created_at) VALUES (?,?,?)", ("PER-00000003", "Carol", "2026-01-01T00:00:00"))
+    conn.execute(
+        "INSERT INTO person (id, normalized_name, created_at) VALUES (?,?,?)",
+        ("PER-00000001", "Alice", "2026-01-01T00:00:00"),
+    )
+    conn.execute(
+        "INSERT INTO person (id, normalized_name, created_at) VALUES (?,?,?)",
+        ("PER-00000002", "Bob", "2026-01-01T00:00:00"),
+    )
+    conn.execute(
+        "INSERT INTO person (id, normalized_name, created_at) VALUES (?,?,?)",
+        ("PER-00000003", "Carol", "2026-01-01T00:00:00"),
+    )
     # Insert a claim with witness role
     conn.execute(
-        "INSERT INTO claim (id, claim_type, subject_person_id, status, score, created_at) VALUES (?,?,?,?,?,?)",
+        "INSERT INTO claim (id, claim_type, subject_person_id, status, score, created_at) VALUES (?,?,?,?,?,?)",  # noqa: E501
         ("CLM-001", "baptism", "PER-00000001", "HYPOTHESIS", 80, "2026-01-01T00:00:00"),
     )
-    conn.execute("INSERT INTO claim_role (claim_id, person_id, role) VALUES (?,?,?)",
-                 ("CLM-001", "PER-00000001", "child"))
-    conn.execute("INSERT INTO claim_role (claim_id, person_id, role) VALUES (?,?,?)",
-                 ("CLM-001", "PER-00000002", "witness"))
+    conn.execute(
+        "INSERT INTO claim_role (claim_id, person_id, role) VALUES (?,?,?)",
+        ("CLM-001", "PER-00000001", "child"),
+    )
+    conn.execute(
+        "INSERT INTO claim_role (claim_id, person_id, role) VALUES (?,?,?)",
+        ("CLM-001", "PER-00000002", "witness"),
+    )
     # Second claim sharing the same witness (repetition)
     conn.execute(
-        "INSERT INTO claim (id, claim_type, subject_person_id, status, score, created_at) VALUES (?,?,?,?,?,?)",
+        "INSERT INTO claim (id, claim_type, subject_person_id, status, score, created_at) VALUES (?,?,?,?,?,?)",  # noqa: E501
         ("CLM-002", "baptism", "PER-00000001", "HYPOTHESIS", 80, "2026-01-01T00:00:00"),
     )
-    conn.execute("INSERT INTO claim_role (claim_id, person_id, role) VALUES (?,?,?)",
-                 ("CLM-002", "PER-00000001", "child"))
-    conn.execute("INSERT INTO claim_role (claim_id, person_id, role) VALUES (?,?,?)",
-                 ("CLM-002", "PER-00000002", "witness"))
+    conn.execute(
+        "INSERT INTO claim_role (claim_id, person_id, role) VALUES (?,?,?)",
+        ("CLM-002", "PER-00000001", "child"),
+    )
+    conn.execute(
+        "INSERT INTO claim_role (claim_id, person_id, role) VALUES (?,?,?)",
+        ("CLM-002", "PER-00000002", "witness"),
+    )
     # Claim where the associate is the subject person (should be skipped)
     conn.execute(
-        "INSERT INTO claim (id, claim_type, subject_person_id, status, score, created_at) VALUES (?,?,?,?,?,?)",
+        "INSERT INTO claim (id, claim_type, subject_person_id, status, score, created_at) VALUES (?,?,?,?,?,?)",  # noqa: E501
         ("CLM-003", "baptism", "PER-00000003", "HYPOTHESIS", 80, "2026-01-01T00:00:00"),
     )
-    conn.execute("INSERT INTO claim_role (claim_id, person_id, role) VALUES (?,?,?)",
-                 ("CLM-003", "PER-00000003", "witness"))
+    conn.execute(
+        "INSERT INTO claim_role (claim_id, person_id, role) VALUES (?,?,?)",
+        ("CLM-003", "PER-00000003", "witness"),
+    )
     # Tombstoned claim (subject_rows empty -> skip)
     conn.execute(
-        "INSERT INTO claim (id, claim_type, subject_person_id, status, score, created_at, tombstoned_at) VALUES (?,?,?,?,?,?,?)",
-        ("CLM-004", "baptism", "PER-00000001", "HYPOTHESIS", 80, "2026-01-01T00:00:00", "2026-01-02T00:00:00"),
+        "INSERT INTO claim (id, claim_type, subject_person_id, status, score, created_at, tombstoned_at) VALUES (?,?,?,?,?,?,?)",  # noqa: E501
+        (
+            "CLM-004",
+            "baptism",
+            "PER-00000001",
+            "HYPOTHESIS",
+            80,
+            "2026-01-01T00:00:00",
+            "2026-01-02T00:00:00",
+        ),
     )
-    conn.execute("INSERT INTO claim_role (claim_id, person_id, role) VALUES (?,?,?)",
-                 ("CLM-004", "PER-00000002", "witness"))
+    conn.execute(
+        "INSERT INTO claim_role (claim_id, person_id, role) VALUES (?,?,?)",
+        ("CLM-004", "PER-00000002", "witness"),
+    )
     # Triangle for community detection: A-B, B-C, C-A
     conn.execute(
-        "INSERT INTO claim (id, claim_type, subject_person_id, status, score, created_at) VALUES (?,?,?,?,?,?)",
+        "INSERT INTO claim (id, claim_type, subject_person_id, status, score, created_at) VALUES (?,?,?,?,?,?)",  # noqa: E501
         ("CLM-005", "baptism", "PER-00000002", "HYPOTHESIS", 80, "2026-01-01T00:00:00"),
     )
-    conn.execute("INSERT INTO claim_role (claim_id, person_id, role) VALUES (?,?,?)",
-                 ("CLM-005", "PER-00000002", "child"))
-    conn.execute("INSERT INTO claim_role (claim_id, person_id, role) VALUES (?,?,?)",
-                 ("CLM-005", "PER-00000003", "witness"))
     conn.execute(
-        "INSERT INTO claim (id, claim_type, subject_person_id, status, score, created_at) VALUES (?,?,?,?,?,?)",
+        "INSERT INTO claim_role (claim_id, person_id, role) VALUES (?,?,?)",
+        ("CLM-005", "PER-00000002", "child"),
+    )
+    conn.execute(
+        "INSERT INTO claim_role (claim_id, person_id, role) VALUES (?,?,?)",
+        ("CLM-005", "PER-00000003", "witness"),
+    )
+    conn.execute(
+        "INSERT INTO claim (id, claim_type, subject_person_id, status, score, created_at) VALUES (?,?,?,?,?,?)",  # noqa: E501
         ("CLM-006", "baptism", "PER-00000003", "HYPOTHESIS", 80, "2026-01-01T00:00:00"),
     )
-    conn.execute("INSERT INTO claim_role (claim_id, person_id, role) VALUES (?,?,?)",
-                 ("CLM-006", "PER-00000003", "child"))
-    conn.execute("INSERT INTO claim_role (claim_id, person_id, role) VALUES (?,?,?)",
-                 ("CLM-006", "PER-00000001", "witness"))
+    conn.execute(
+        "INSERT INTO claim_role (claim_id, person_id, role) VALUES (?,?,?)",
+        ("CLM-006", "PER-00000003", "child"),
+    )
+    conn.execute(
+        "INSERT INTO claim_role (claim_id, person_id, role) VALUES (?,?,?)",
+        ("CLM-006", "PER-00000001", "witness"),
+    )
     conn.commit()
     conn.close()
 
