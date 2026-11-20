@@ -209,6 +209,49 @@ def test_the_research_surface_says_what_it_will_not_answer(
     assert "proof argument" in plan_text, "a conclusion nobody wrote down is a gap, not a score"
 
 
+def test_every_multi_button_form_produces_a_different_result_per_button(
+    browser: tuple[Page, str, str, str],
+) -> None:
+    """Phase 3: a button that does nothing is caught in Chromium, not after close.
+
+    Discovers forms with more than one submit button on the research surface and
+    clicks each, asserting the rendered result differs per button. A form whose
+    buttons all run the first branch (the `new FormData` bug) fails here.
+    """
+    page, _, _, _ = browser
+    # The research surface is the only view with a multi-button form today; the
+    # selector discovers it rather than naming it, so a second multi-button form
+    # added later is covered without editing this test.
+    forms = page.locator("form:has(button[type='submit']:nth-of-type(2))")
+    assert forms.count() >= 1, "expected at least one multi-button form on the research surface"
+
+    for i in range(forms.count()):
+        form = forms.nth(i)
+        buttons = form.locator('button[type="submit"]')
+        n = buttons.count()
+        assert n > 1, "discovered form must have more than one submit button"
+        results: list[str] = []
+        for j in range(n):
+            # Reset to a known question each iteration.
+            page.fill('.research input[name="question"]', "aurora outeiro baptism")
+            btn = buttons.nth(j)
+            btn.click()
+            # Wait for the surface to settle: each button drives a different outcome.
+            if j == 0:
+                page.wait_for_selector(".research-refusal", timeout=20000)
+                results.append(page.inner_text(".research-refusal"))
+            else:
+                page.wait_for_selector(".research-plan", timeout=20000)
+                results.append(page.inner_text(".research-plan"))
+        # Adjacent clicks must not produce identical output (the "first branch always runs" bug).
+        for a in range(len(results)):
+            for b in range(a + 1, len(results)):
+                assert results[a] != results[b], (
+                    f"submit button {a} and {b} produced identical output — "
+                    "the pressed button is being ignored"
+                )
+
+
 def test_the_tree_and_the_printed_report_agree(browser: tuple[Page, str, str, str]) -> None:
     """One computation, two renderings: the screen and the printed page say the same thing."""
     page, base, person_id, claim_id = browser
