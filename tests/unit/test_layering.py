@@ -28,6 +28,12 @@ FORBIDDEN_FOR_FAN = frozenset({"ai", "providers", "app", "capture", "review"})
 #: M5 migration-analysis: corridor reconstruction from existing data, not from models.
 FORBIDDEN_FOR_MIGRATION = frozenset({"ai", "providers", "app", "capture", "review"})
 
+#: M5 mcp: read-only server, no writes, no model calls.
+FORBIDDEN_FOR_MCP = frozenset({"ai", "providers", "app", "capture", "review", "fan", "migration"})
+
+#: M5 mcp: read-only server, no writes, no model calls.
+FORBIDDEN_FOR_MCP = frozenset({"ai", "providers", "app", "capture", "review", "fan", "migration"})
+
 #: The domain layer is pure value objects and invariants. Anything it imports from below
 #: would make a "what is a date" answer depend on a database or a web request.
 FORBIDDEN_FOR_DOMAIN = frozenset(
@@ -100,6 +106,19 @@ def test_the_migration_layer_reaches_no_model_no_connector_no_shell() -> None:
 
     assert not offenders, (
         "migration analysis from existing data must not reach a model or connector; "
+        f"these imports break that: {', '.join(offenders)}"
+    )
+
+
+def test_the_mcp_layer_is_read_only() -> None:
+    offenders = []
+    for source in _sources("mcp"):
+        for layer in _internal_layers(source):
+            if layer in FORBIDDEN_FOR_MCP:
+                offenders.append(f"mcp/{source.name} imports {layer}")
+
+    assert not offenders, (
+        "mcp server is read-only and must not reach models, connectors, or analysis; "
         f"these imports break that: {', '.join(offenders)}"
     )
 
