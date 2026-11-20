@@ -251,7 +251,7 @@ def _from_listing(answer: object) -> tuple[ModelCapabilities, ...] | None:
 
 
 def preflight(
-    base_url: str | None = None, *, transport: Transport | None = None, timeout: float = 10.0
+    base_url: str | None = None, *, transport: Transport | None = None, timeout: float = 60.0
 ) -> Preflight:
     """Ask the server what it actually is. Never raises: degradation is the answer (AD-4).
 

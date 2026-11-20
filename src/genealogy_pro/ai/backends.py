@@ -87,7 +87,7 @@ def preflight_for(
     base_url: str | None = None,
     *,
     transport: Transport | None = None,
-    timeout: float = 10.0,
+    timeout: float = 60.0,
     environ: Mapping[str, str] | None = None,
 ) -> Preflight:
     """Probe one backend. ``base_url`` wins over the environment, which wins over the default."""

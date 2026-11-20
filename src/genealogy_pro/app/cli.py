@@ -277,7 +277,7 @@ def _add_ai_commands(subparsers: argparse._SubParsersAction[argparse.ArgumentPar
     ai_preflight.add_argument(
         "--timeout",
         type=float,
-        default=10.0,
+        default=60.0,
         help="seconds each probe waits before giving up (default: %(default)s)",
     )
 

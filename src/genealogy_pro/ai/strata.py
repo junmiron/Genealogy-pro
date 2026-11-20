@@ -155,6 +155,12 @@ _VISION_PROBE_TOKENS: Final[int] = 256
 _VISION_PROBE_ATTEMPTS: Final[int] = 2
 
 
+def _is_timeout(error: BaseException) -> bool:
+    """A request that ran out of budget is not a refusal (SPEC §6 §1)."""
+    text = str(error).lower()
+    return "timed out" in text or "timeout" in text
+
+
 def vision_probe(channel: Transport, root: str, model_id: str, *, timeout: float) -> str | None:
     """Show the model a pixel and report what it said, or None if it could not look.
 
@@ -162,6 +168,10 @@ def vision_probe(channel: Transport, root: str, model_id: str, *, timeout: float
     and the caller turns that into ``vision: False`` with the refusal in the note. An answer that
     came back empty is retried once, because "the model said nothing" is not the same evidence as
     "the model cannot see", and claiming either without the second attempt would be a guess.
+
+    A request that times out is retried once with the same budget: a cold engine is not evidence
+    that the model cannot see (SPEC §6 §1 claims only what was demonstrated). If it times out
+    again the exception propagates and the caller records a timeout, not a silent "no vision".
     """
     payload: dict[str, Any] = {
         "model": model_id,
@@ -181,9 +191,20 @@ def vision_probe(channel: Transport, root: str, model_id: str, *, timeout: float
         ],
     }
     for _ in range(_VISION_PROBE_ATTEMPTS):
-        reply = _answer_content(
-            channel.request("POST", f"{root}/v1/chat/completions", payload, timeout)
-        )
+        try:
+            reply = _answer_content(
+                channel.request("POST", f"{root}/v1/chat/completions", payload, timeout)
+            )
+        except (AiError, OSError) as error:
+            if _is_timeout(error) and _ == 0:
+                # one retry on a cold engine
+                reply = _answer_content(
+                    channel.request("POST", f"{root}/v1/chat/completions", payload, timeout)
+                )
+                if reply:
+                    return reply
+                continue
+            raise
         if reply:
             return reply
     return None
@@ -201,7 +222,7 @@ def probe_embeddings(channel: Transport, root: str, model_id: str, *, timeout: f
 
 
 def preflight(
-    base_url: str | None = None, *, transport: Transport | None = None, timeout: float = 10.0
+    base_url: str | None = None, *, transport: Transport | None = None, timeout: float = 60.0
 ) -> Preflight:
     """Ask a Strata gateway what it is serving. Never raises: degradation is the answer (AD-4).
 

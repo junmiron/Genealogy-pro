@@ -710,7 +710,7 @@ check(
 _httpd.shutdown()
 
 for name in ("lmstudio", "strata"):
-    live = run(["ai", "preflight", "--backend", name])
+    live = run(["ai", "preflight", "--backend", name, "--timeout", "120"])
 
     check(
         f"2  the {name} backend is reported with only the capabilities it demonstrated",
@@ -720,7 +720,7 @@ for name in ("lmstudio", "strata"):
 
 #: SPEC 14 acceptance 2 against a real model, when one is actually running. The stub above proves
 #: the corridor's rules; this proves it end to end with a GPU answering.
-real = run(["ai", "preflight", "--backend", "strata"])
+real = run(["ai", "preflight", "--backend", "strata", "--timeout", "120"])
 
 #: The sentences the containment guard can produce. Any of them means a real model wrote something
 #: the page did not support and the corridor wrote nothing: acceptance 2 and SPEC 6 rule 2, on live

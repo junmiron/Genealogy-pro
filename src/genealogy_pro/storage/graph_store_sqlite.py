@@ -104,7 +104,6 @@ SELECT cr_origin.person_id AS from_id,
    AND cr_target.person_id <> cr_origin.person_id
    AND target_generation.depth >= generation.depth
    AND {status_filter}
- ORDER BY depth, claim_id, to_id
 """
 
 #: The claim row on its own: a conclusion with every link un-linked after retirement is still
@@ -390,7 +389,9 @@ class SqliteGraphStore(GraphStore):
             _lineage_sql(direction, len(statuses)),
             _lineage_params(person_id, statuses, direction, depth),
         ).fetchall()
-        return tuple(direction.edge(row) for row in rows)
+        edges = [direction.edge(row) for row in rows]
+        edges.sort(key=lambda e: (e.depth, e.claim_id, e.child_id, e.parent_id))
+        return tuple(edges)
 
     def ancestors(
         self, person_id: str, *, statuses: tuple[ClaimStatus, ...], max_depth: int

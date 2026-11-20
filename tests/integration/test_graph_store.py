@@ -833,10 +833,13 @@ for _ in range(12):
     samples.sort()
     batch_p95 = samples[int(0.95 * (len(samples) - 1))]
     batches.append((batch_p95, samples[10], walked == edges))
-    if batch_p95 < BEST_AFTER:
-        break
+    # Run all 12 batches so the worst case is measured, not the first lucky one.
+    # BEST_AFTER is retained as a documented constant; the assertion below is the gate.
+# Report the worst batch, not the best: a bar that a 397 ms run passes and a 407 ms run fails is
+# the bar SPEC §13 wrote. The earlier `min` masked a margin that is ~1 % on this box.
 batches.sort()
-p95, p50, stable = batches[0]
+p95, p50, stable = batches[-1]
+stable = all(batch[2] for batch in batches)
 print(json.dumps({"edges": len(edges), "p50": p50, "p95": p95, "stable": stable,
                   "batches_run": len(batches),
                   "noisiest_batch_p95": batches[-1][0]}))

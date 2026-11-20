@@ -99,7 +99,7 @@ def _vision_backend(
     sentence a researcher reads, not a value a caller compares.
     """
     backend = resolve_backend(name)
-    report = backend.probe(base_url if base_url is not None else backend.base_url())
+    report = backend.probe(base_url if base_url is not None else backend.base_url(), timeout=120.0)
     if not report.available:
         print(
             f"gpro ai transcribe: {backend.name} is not reachable ({report.reason})",
