@@ -41,6 +41,12 @@ choice was made and what it costs*.
 | [ADR-031](ADR-031-redaction-reads-the-stored-flag-not-the-calendar.md) | Living-person redaction reads the stored flag; the inference is written down first | Accepted (2026-11-10) | An export that redacts on today's date is not the same file next month (SPEC 12). `privacy derive` makes the inference, the row stores it, and the writer obeys the row. |
 | [ADR-032](ADR-032-gdpr-erasure-is-a-tombstone-not-a-delete.md) | GDPR erasure retires rows in dependency order, in one transaction | Accepted (2026-11-10) | Deleting breaks the FK graph, the audit chain and the backup; tombstoning keeps all three and every read path already filters on it. |
 | [ADR-033](ADR-033-a-report-is-html-with-print-css-not-a-pdf-library.md) | Reports are HTML with print CSS; the browser makes the PDF | Accepted (2026-11-10) | A Python PDF library is a dependency that breaks on Windows and a second rendering of the same report. `@media print` is tested; Ctrl+P is the printer. |
+| [ADR-034](ADR-034-m4-graphrag-retrieval-design.md) | M4 GraphRAG retrieval design | Accepted (2026-11-18) | Dual graph retrieval combining entity traversal and hybrid vector/FTS search. |
+| [ADR-035](ADR-035-m5-fan-analysis-and-migration-analysis.md) | M5 FAN principle and cluster analysis | Accepted (2026-11-20) | Friends, Associates, and Neighbors (FAN) graph expansion with local clustering. |
+| [ADR-036](ADR-036-multi-tree-workspace-isolation.md) | Multi-Tree workspace isolation with shared declarative packs | Accepted (2026-11-20) | Independent SQLite tree databases under `data/trees/` with global declarative packs and custom sources. |
+| [ADR-037](ADR-037-offline-gazetteer-and-migration-map.md) | Pure offline historical gazetteer and migration trajectory projection | Accepted (2026-11-20) | Zero-network local gazetteer and equirectangular vector SVG map for transatlantic diaspora. |
+| [ADR-038](ADR-038-dual-local-llm-vlm-integration.md) | Dual local LLM/VLM integration (LM Studio & Strata) with offline fallback | Accepted (2026-11-20) | First-class OpenAI-compatible local AI integration with single-slot GPU protection and graceful offline degradation. |
+
 ## When an ADR is required
 
 SPEC §12 and §"Maintenance" make two cases mandatory:

@@ -185,6 +185,30 @@ def test_a_sibling_is_reached_through_the_shared_parent() -> None:
     assert drawn_pairs(tree) == {("root", "father"), ("brother", "father")}
 
 
+def test_a_spouse_reached_through_a_shared_child_is_spouse_not_sibling() -> None:
+    tree = build_tree_view(
+        "vladimirus",
+        [
+            edge("child", "vladimirus", HIGHLY),
+            edge("child", "catalina", HIGHLY),
+        ],
+        ConfidencePolicy(),
+        layout(
+            people={
+                **PEOPLE,
+                "vladimirus": Person(id="vladimirus", normalized_name="Vladimirus Lubieniecki"),
+                "catalina": Person(id="catalina", normalized_name="Luisa Catalina Puppo Colluzzi"),
+                "child": Person(id="child", normalized_name="Susana Maria Lubieniecki"),
+            }
+        ),
+    )
+
+    assert relation_of(tree, "catalina") == "spouse"
+    assert person(tree, "catalina").generation == 0
+    assert relation_of(tree, "child") == "child"
+    assert person(tree, "child").generation == -1
+
+
 def test_a_nephew_is_in_the_tree_though_he_is_not_a_descendant() -> None:
     tree = build_tree_view(
         "root",

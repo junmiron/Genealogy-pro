@@ -20,6 +20,33 @@ from pathlib import Path
 from fastapi import Request
 
 from genealogy_pro.storage.engine import connect
+from genealogy_pro.storage.migrator import init_database
+from genealogy_pro.storage.workspace import WorkspaceCatalog
+
+
+def resolve_current_db_path(request: Request) -> Path:
+    """Resolve the active database path dynamically from the workspace catalog if enabled."""
+    ws_dir = getattr(request.app.state, "workspace_dir", None)
+    if ws_dir is not None:
+        try:
+            ws_path = Path(ws_dir)
+            if (ws_path / "workspace.json").exists():
+                catalog = WorkspaceCatalog(ws_path)
+                active_tree = catalog.get_active_tree()
+                target = Path(active_tree.db_path)
+                if not target.exists():
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    init_database(target)
+                request.app.state.db_path = target
+                return target
+        except Exception:
+            pass
+
+    target = Path(getattr(request.app.state, "db_path", Path("data/genealogy.db")))
+    if not target.exists():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        init_database(target)
+    return target
 
 
 def get_connection(request: Request) -> Iterator[sqlite3.Connection]:
@@ -31,7 +58,8 @@ def get_connection(request: Request) -> Iterator[sqlite3.Connection]:
     with a 500 -- which is exactly what the dashboard did before this line existed. The connection
     still belongs to one request, is never shared between requests, and SQLite serialises its use.
     """
-    conn = connect(Path(request.app.state.db_path), same_thread=False)
+    db_path = resolve_current_db_path(request)
+    conn = connect(db_path, same_thread=False)
     try:
         yield conn
     finally:

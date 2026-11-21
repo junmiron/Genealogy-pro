@@ -31,9 +31,13 @@ Progress ledger:
 | Document | Purpose |
 |---|---|
 | [SPEC.md](SPEC.md) | Authoritative specification: architecture, domain model, confidence policy, commands, structure, style, testing, boundaries |
+| [docs/ARCHITECTURE_AND_ROADMAP.md](docs/ARCHITECTURE_AND_ROADMAP.md) | Complete MyHeritage-level architecture review, phase design, implementation roadmap, and audit findings |
 | [CHANGELOG.md](CHANGELOG.md) | What shipped at each milestone, with the gate numbers that proved it |
 | [CAPABILITY-MAP.md](CAPABILITY-MAP.md) | Approved module map (18 modules), dependency direction, milestone build order M0–M6 |
-| [docs/adrs/](docs/adrs/) | Architecture decision records — why each contested choice was made and what it costs |
+| [docs/deep-research-and-country-packs.md](docs/deep-research-and-country-packs.md) | Phase 2 Deep Research Agent, declarative country packs (AR, ES, IT, PL, US), custom sources, and local file intake |
+| [docs/timeline-and-world-map.md](docs/timeline-and-world-map.md) | Biographical Life-Story Timeline and pure offline World Migration Map |
+| [docs/local-ai-lmstudio-strata.md](docs/local-ai-lmstudio-strata.md) | First-class local AI integration for LM Studio and Strata (LLM & VLM) |
+| [docs/adrs/](docs/adrs/) | Architecture decision records (ADR-001 through ADR-038) — why choices were made and what they cost |
 | [docs/packs.md](docs/packs.md) | Region-pack contract: what a pack may declare, which declarations the engine actually reads, how to add one |
 | [docs/ui.md](docs/ui.md) | The `gpro serve` workspace: routes, connection handling, and the rule that the browser never decides |
 | [docs/privacy.md](docs/privacy.md) | Living-person redaction: what is withheld on every surface, how erasure works, and what is deliberately not redacted |
@@ -170,6 +174,31 @@ percentage: the arithmetic is shown as points against a component's own budget, 
 missing — no repository named, no scan attached, no calculation stored — is named as a gap beside the
 verdict rather than folded into it. A conflict never prints a severity number either: `major` means
 "this blocks proof", `minor` means "worth a look", and the cost is the gate's, spelled in words.
+
+## Modern Web Workspace (MyHeritage Local-First Experience)
+
+Run the local web server to launch the full graphical studio:
+
+```bash
+# Start FastAPI backend (port 8765) with static build SPA
+uv run gpro serve
+
+# Or for frontend development with Vite HMR:
+npm --prefix web run dev
+```
+
+The graphical workspace includes:
+1. **Multi-Tree Workspace Manager:** Seamlessly create, manage, and toggle between isolated family trees (`data/trees/*.db`) directly from the top bar with country pack bindings (`AR`, `ES`, `IT`, `PL`, `US`).
+2. **Interactive Visual Canvas (`🌳 Árbol Genealógico`):** Fluid canvas with drag/pan/zoom, generational level markers, individual node inspection drawer, and inline person creation with automated baseline evidence synthesis.
+3. **Biographical Life-Story Timeline (`📅 Línea de Tiempo`):** Complete chronological narrative of each ancestor with age progression, milestone cards, proof badges, and deep GPS provenance inspection drawers.
+4. **World Migration Map (`🗺️ Mapa Mundial`):** Pure-offline historical vector map with transatlantic animated flow arcs, timeline era scrubbing, ancestor lineage tracing, and local gazetteer inspection.
+5. **Deep Research Agent (`🧭 Agente Deep Research`):** Automated gap analysis, cross-referencing multi-country open register packs and custom web sources, generating archival research leads and LLM strategies.
+6. **Local Document Intake & VLM (`📥 Ingesta Documental VLM`):** Ingest historical certificates, handwritten letters, notes, and photos with local VLM transcription feeding the Review Queue.
+7. **Custom Web Sources (`🌐 Fuentes & Archivos Web`):** Add, manage, and query custom archival databases and registries.
+8. **Consistency & Coherence Engine (`🛡️ Coherencia & Alertas`):** Instant validation of biological age paradoxes, date inversions, and competing parentage claims.
+9. **Local AI Engine Control Center (`🤖 Servidor IA`):** Live model inspection and hot-switching between LM Studio (`localhost:1234`) and Strata (`127.0.0.1:47831`) with 100% offline fallback.
+
+---
 
 ## The gates
 

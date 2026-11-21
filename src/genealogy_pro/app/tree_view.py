@@ -143,7 +143,7 @@ def load_tree(
         edge for edge in edges if edge.child_id not in gone and edge.parent_id not in gone
     )
 
-    return build_tree_view(
+    tv = build_tree_view(
         person_id,
         live_edges,
         read.policy,
@@ -156,6 +156,77 @@ def load_tree(
             retired_endpoints=tuple(retired),
         ),
     )
+
+    marriage_spouses: set[str] = set()
+    try:
+        rows = conn.execute(
+            """
+            SELECT DISTINCT cr_other.person_id
+            FROM claim c
+            JOIN claim_role cr_me ON cr_me.claim_id = c.id AND cr_me.person_id = :person_id
+            JOIN claim_role cr_other ON cr_other.claim_id = c.id AND cr_other.person_id != :person_id
+            WHERE c.tombstoned_at IS NULL
+              AND c.claim_type = 'marriage'
+              AND cr_me.role IN ('husband', 'wife', 'spouse')
+              AND cr_other.role IN ('husband', 'wife', 'spouse')
+            """,
+            {"person_id": person_id},
+        ).fetchall()
+        for r in rows:
+            marriage_spouses.add(str(r["person_id"]))
+    except sqlite3.Error:
+        pass
+
+    if marriage_spouses:
+        updated_nodes = list(tv.nodes)
+        node_ids = {n.person_id for n in updated_nodes}
+        for idx, node in enumerate(updated_nodes):
+            if node.person_id in marriage_spouses and node.relation != "spouse":
+                from genealogy_pro.evidence.tree_view import TreeNode
+                updated_nodes[idx] = TreeNode(
+                    person_id=node.person_id,
+                    label=node.label,
+                    generation=0,
+                    relation="spouse",
+                    birth_year=node.birth_year,
+                    death_year=node.death_year,
+                    links=node.links,
+                    caveat=node.caveat,
+                    contested=node.contested,
+                )
+        for s_id in sorted(marriage_spouses):
+            if s_id not in node_ids:
+                s_person = repository.get(s_id)
+                if s_person is not None:
+                    from genealogy_pro.evidence.tree_view import TreeNode
+                    updated_nodes.append(
+                        TreeNode(
+                            person_id=s_person.id,
+                            label=s_person.display_name,
+                            generation=0,
+                            relation="spouse",
+                            birth_year=s_person.birth_year,
+                            death_year=s_person.death_year,
+                            links=(),
+                            caveat="",
+                            contested=False,
+                        )
+                    )
+        return TreeView(
+            root_id=tv.root_id,
+            root_label=tv.root_label,
+            generations=tv.generations,
+            band_floor=tv.band_floor,
+            nodes=tuple(updated_nodes),
+            links=tv.links,
+            unproven=tv.unproven,
+            truncated=tv.truncated,
+            omitted_nodes=tv.omitted_nodes,
+            discovered_nodes=len(updated_nodes),
+            retired_endpoints=tv.retired_endpoints,
+        )
+
+    return tv
 
 
 __all__ = ["ALL_STATUSES", "DEFAULT_TREE_READ", "TreeRead", "load_tree", "walk_lineage"]

@@ -27,7 +27,9 @@ DEFAULT_WEB_DIR: Path = Path("web/dist")
 
 def build_server_app(db_path: Path, web_dir: Path | None) -> FastAPI:
     """Build the ASGI app, attaching the SPA only when it has actually been built."""
-    return create_app(db_path, web_dir=web_dir)
+    app = create_app(db_path, web_dir=web_dir)
+    app.state.workspace_dir = Path("data/trees")
+    return app
 
 
 def handle_serve(

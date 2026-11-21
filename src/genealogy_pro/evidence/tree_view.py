@@ -224,7 +224,7 @@ def build_tree_view(
 
     walk = _breadth_first_walk(root_id, _adjacency(drawn))
     shown = walk[: layout.max_nodes]
-    shown_ids = {person_id for person_id, _, _ in shown}
+    shown_ids = {item[0] for item in shown}
 
     return TreeView(
         root_id=root_id,
@@ -232,8 +232,8 @@ def build_tree_view(
         generations=layout.generations,
         band_floor=policy.tree_band_floor,
         nodes=tuple(
-            _node(person_id, (up, down), drawn, caveats, layout.people)
-            for person_id, up, down in shown
+            _node(item[0], item[1:], drawn, caveats, layout.people)
+            for item in shown
         ),
         links=tuple(
             link for link in drawn if link.child_id in shown_ids and link.parent_id in shown_ids
@@ -308,8 +308,8 @@ def _adjacency(links: Iterable[TreeLink]) -> dict[str, list[tuple[str, int, int]
 
 def _breadth_first_walk(
     root_id: str, adjacency: Mapping[str, list[tuple[str, int, int]]]
-) -> tuple[tuple[str, int, int], ...]:
-    """Everyone connected to the root, nearest first, carrying (steps up, steps down).
+) -> tuple[tuple[str, int, int, str], ...]:
+    """Everyone connected to the root, nearest first, carrying (steps up, steps down, branch direction).
 
     Neighbours are visited in person-id order. That single sort is the determinism: without it the
     node order follows whatever row sequence the query returned, and two runs of the same tree
@@ -317,18 +317,20 @@ def _breadth_first_walk(
     sorted traversal reached first -- stable for a given set of edges, and stated in the label as
     measured rather than as a genealogical claim.
     """
-    walk: list[tuple[str, int, int]] = [(root_id, 0, 0)]
+    walk: list[tuple[str, int, int, str]] = [(root_id, 0, 0, "root")]
     seen = {root_id}
-    queue: deque[tuple[str, int, int]] = deque([(root_id, 0, 0)])
+    queue: deque[tuple[str, int, int, str]] = deque([(root_id, 0, 0, "root")])
     while queue:
-        current, up, down = queue.popleft()
+        current, up, down, origin_dir = queue.popleft()
         for neighbour, step_up, step_down in sorted(
             adjacency.get(current, ()), key=lambda item: item[0]
         ):
             if neighbour in seen:
                 continue
             seen.add(neighbour)
-            entry = (neighbour, up + step_up, down + step_down)
+            step_dir = "up" if step_up > 0 else "down"
+            branch_dir = step_dir if current == root_id else origin_dir
+            entry = (neighbour, up + step_up, down + step_down, branch_dir)
             walk.append(entry)
             queue.append(entry)
     return tuple(walk)
@@ -336,13 +338,15 @@ def _breadth_first_walk(
 
 def _node(
     person_id: str,
-    position: tuple[int, int],
+    position: tuple[int, ...],
     links: tuple[TreeLink, ...],
     caveats: Mapping[str, str],
     people: Mapping[str, Person],
 ) -> TreeNode:
     """One tree node: where it sits, how it relates to the root, and which lines attach it."""
-    up, down = position
+    up = position[0]
+    down = position[1]
+    branch_dir = position[2] if len(position) > 2 else "up"
     own_parentage = tuple(
         sorted(
             (link for link in links if link.child_id == person_id),
@@ -356,7 +360,7 @@ def _node(
         person_id=person_id,
         label=_label(person_id, people),
         generation=up - down,
-        relation=_relation_name(up, down),
+        relation=_relation_name(up, down, branch_dir),
         birth_year=_year(people, person_id, "birth_year"),
         death_year=_year(people, person_id, "death_year"),
         links=own_parentage,
@@ -365,8 +369,19 @@ def _node(
     )
 
 
-def _relation_name(up: int, down: int) -> str:
+def _relation_name(up: int, down: int, branch_dir: str = "up") -> str:
     """Label a path. Past two generations the label states what was measured."""
+    if (up, down) == (0, 0):
+        return "self"
+    if branch_dir == "down":
+        if (up, down) == (1, 1):
+            return "spouse"
+        if (up, down) == (2, 1):
+            return "parent-in-law"
+        if (up, down) == (1, 2):
+            return "child's spouse"
+        if (up, down) == (1, 3):
+            return "grandchild's spouse"
     named = _RELATIONS.get((up, down))
     if named is not None:
         return named

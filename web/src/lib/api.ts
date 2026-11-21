@@ -541,11 +541,483 @@ export async function planResearch(question: string): Promise<ResearchPlan> {
 
  * (SPEC 14 acceptance 7 - an affordance must be visibly disabled, not silently missing). */
 
-export async function fetchAiStatus(backend?: string): Promise<AiStatus> {
-
-  const query = backend ? `?backend=${encodeURIComponent(backend)}` : "";
-
+export async function fetchAiStatus(
+  backend?: string,
+  baseUrl?: string,
+  refresh?: boolean
+): Promise<AiStatus> {
+  const params = new URLSearchParams();
+  if (backend) params.append("backend", backend);
+  if (baseUrl) params.append("base_url", baseUrl);
+  if (refresh) params.append("refresh", "true");
+  const query = params.toString() ? `?${params.toString()}` : "";
   return (await request(`/api/ai/status${query}`)) as AiStatus;
-
 }
+
+export type WorkspaceTree = {
+  id: string;
+  name: string;
+  description: string;
+  active_pack: string | null;
+  person_count: number;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export async function fetchWorkspaceTrees(): Promise<WorkspaceTree[]> {
+  return (await request("/api/workspace/trees")) as WorkspaceTree[];
+}
+
+export async function createWorkspaceTree(data: {
+  id?: string;
+  name: string;
+  description?: string;
+  active_pack?: string;
+}): Promise<WorkspaceTree> {
+  return (await request("/api/workspace/trees", {
+    method: "POST",
+    body: JSON.stringify(data),
+  })) as WorkspaceTree;
+}
+
+export async function deleteWorkspaceTree(
+  treeId: string
+): Promise<{ status: string; deleted_tree_id: string; active_tree_id?: string }> {
+  return (await request(`/api/workspace/trees/${encodeURIComponent(treeId)}`, {
+    method: "DELETE",
+  })) as { status: string; deleted_tree_id: string; active_tree_id?: string };
+}
+
+export async function activateWorkspaceTree(
+  treeId: string
+): Promise<{ status: string; active_tree_id: string; is_active: boolean }> {
+  return (await request(`/api/workspace/trees/${encodeURIComponent(treeId)}/activate`, {
+    method: "POST",
+  })) as { status: string; active_tree_id: string; is_active: boolean };
+}
+
+export type ConsistencyFinding = {
+  severity: "error" | "warning" | "info";
+  code: string;
+  person_id: string;
+  person_name: string;
+  message: string;
+  relative_id: string | null;
+  relative_name: string | null;
+};
+
+export type ConsistencyReport = {
+  findings: ConsistencyFinding[];
+  error_count: number;
+  warning_count: number;
+  info_count: number;
+  total_count: number;
+};
+
+export async function fetchTreeConsistency(): Promise<ConsistencyReport> {
+  return (await request("/api/tree/consistency")) as ConsistencyReport;
+}
+
+export type CreatedCanvasPerson = {
+  id: string;
+  given_name: string;
+  surname: string;
+  sex: string;
+  birth_year: number | null;
+  death_year: number | null;
+  living: string;
+};
+
+export async function createPersonCanvas(data: {
+  given_name: string;
+  surname: string;
+  sex?: string;
+  birth_year?: number;
+  death_year?: number;
+  living?: string;
+}): Promise<CreatedCanvasPerson> {
+  return (await request("/api/tree/authoring/persons", {
+    method: "POST",
+    body: JSON.stringify(data),
+  })) as CreatedCanvasPerson;
+}
+
+export async function linkParentChildCanvas(data: {
+  child_id: string;
+  parent_id: string;
+}): Promise<{ claim_id: string; child_id: string; parent_id: string; role: string; claim_type: string }> {
+  return (await request("/api/tree/authoring/parent-child", {
+    method: "POST",
+    body: JSON.stringify(data),
+  })) as { claim_id: string; child_id: string; parent_id: string; role: string; claim_type: string };
+}
+
+export async function linkSpouseCanvas(data: {
+  person_a_id: string;
+  person_b_id: string;
+  marriage_year?: number;
+}): Promise<{ claim_id: string; person_a_id: string; person_b_id: string; claim_type: string }> {
+  return (await request("/api/tree/authoring/spouses", {
+    method: "POST",
+    body: JSON.stringify(data),
+  })) as { claim_id: string; person_a_id: string; person_b_id: string; claim_type: string };
+}
+
+export type PersonRelationship = {
+  claim_id: string;
+  claim_type: string;
+  role: string;
+  label: string;
+  person_id: string;
+  name: string;
+  sex: string | null;
+  birth_year: number | null;
+  death_year: number | null;
+  lifespan: string | null;
+  event_date: string | null;
+};
+
+export async function updatePersonCanvas(
+  personId: string,
+  data: {
+    given_name?: string;
+    surname?: string;
+    sex?: string;
+    birth_year?: number | null;
+    death_year?: number | null;
+    living?: string;
+  }
+): Promise<CreatedCanvasPerson> {
+  return (await request(`/api/tree/authoring/persons/${encodeURIComponent(personId)}`, {
+    method: "PUT",
+    body: JSON.stringify(data),
+  })) as CreatedCanvasPerson;
+}
+
+export async function fetchPersonRelationships(personId: string): Promise<PersonRelationship[]> {
+  return (await request(
+    `/api/tree/authoring/persons/${encodeURIComponent(personId)}/relationships`
+  )) as PersonRelationship[];
+}
+
+export async function removeRelationship(
+  claimId: string,
+  personAId?: string,
+  personBId?: string
+): Promise<{ status: string; removed_claim_id: string }> {
+  const params = new URLSearchParams();
+  if (personAId) params.set("person_a_id", personAId);
+  if (personBId) params.set("person_b_id", personBId);
+  const q = params.toString() ? `?${params.toString()}` : "";
+  return (await request(`/api/tree/authoring/relationships/${encodeURIComponent(claimId)}${q}`, {
+    method: "DELETE",
+  })) as { status: string; removed_claim_id: string };
+}
+
+export async function deletePersonCanvas(
+  personId: string
+): Promise<{ status: string; deleted_person_id: string }> {
+  return (await request(`/api/tree/authoring/persons/${encodeURIComponent(personId)}`, {
+    method: "DELETE",
+  })) as { status: string; deleted_person_id: string };
+}
+
+export async function addPersonMilestone(data: {
+  person_id: string;
+  event_type: string;
+  event_date?: string;
+  value?: string;
+}): Promise<{ claim_id: string; claim_type: string; status: string; subject_person_id: string; value: string | null }> {
+  return (await request("/api/tree/authoring/milestones", {
+    method: "POST",
+    body: JSON.stringify(data),
+  })) as { claim_id: string; claim_type: string; status: string; subject_person_id: string; value: string | null };
+}
+
+export type CustomSource = {
+  id: string;
+  name: string;
+  base_url: string;
+  search_url_template: string;
+  country: string;
+  record_types: string[];
+  tier: number;
+  description: string;
+  created_at: string;
+};
+
+export async function fetchCustomSources(): Promise<CustomSource[]> {
+  return (await request("/api/sources/custom")) as CustomSource[];
+}
+
+export async function createCustomSource(data: {
+  name: string;
+  base_url: string;
+  search_url_template: string;
+  country?: string;
+  record_types?: string[];
+  tier?: number;
+  description?: string;
+}): Promise<CustomSource> {
+  return (await request("/api/sources/custom", {
+    method: "POST",
+    body: JSON.stringify(data),
+  })) as CustomSource;
+}
+
+export async function deleteCustomSource(id: string): Promise<{ status: string; id: string }> {
+  return (await request(`/api/sources/custom/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  })) as { status: string; id: string };
+}
+
+/* Phase 2: Open Register Packs and Deep Research Agent */
+
+export type OpenRegisterSource = {
+  id: string;
+  name: string;
+  country: string;
+  category: string;
+  base_url: string;
+  search_url_template: string;
+  description: string;
+  tier: number;
+  record_types: string[];
+  is_custom: boolean;
+  search_url?: string | null;
+};
+
+export async function fetchPacksSources(
+  country?: string,
+  category?: string
+): Promise<OpenRegisterSource[]> {
+  const params = new URLSearchParams();
+  if (country) params.set("country", country);
+  if (category) params.set("category", category);
+  const q = params.toString() ? `?${params.toString()}` : "";
+  return (await request(`/api/research/packs/sources${q}`)) as OpenRegisterSource[];
+}
+
+export async function searchOpenRegisters(query: {
+  surname: string;
+  given_name: string;
+  country?: string;
+  category?: string;
+  year?: number;
+}): Promise<OpenRegisterSource[]> {
+  return (await request("/api/research/search-open-registers", {
+    method: "POST",
+    body: JSON.stringify(query),
+  })) as OpenRegisterSource[];
+}
+
+export type ResearchLead = {
+  source_id: string;
+  source_name: string;
+  country: string;
+  category: string;
+  lead_description: string;
+  search_url: string;
+  tier: number;
+  priority: number;
+};
+
+export type DeepResearchDossier = {
+  person_id: string;
+  person_name: string;
+  birth_year: number | null;
+  death_year: number | null;
+  identified_gaps: string[];
+  leads: ResearchLead[];
+  local_findings: string[];
+  recommended_strategy: string;
+  backend_used?: string | null;
+  model_used?: string | null;
+};
+
+export async function investigatePerson(
+  personId: string,
+  country?: string,
+  aiBackend?: string,
+  aiBaseUrl?: string
+): Promise<DeepResearchDossier> {
+  const params = new URLSearchParams();
+  if (country) params.append("country", country);
+  if (aiBackend) params.append("ai_backend", aiBackend);
+  if (aiBaseUrl) params.append("ai_base_url", aiBaseUrl);
+  const q = params.toString() ? `?${params.toString()}` : "";
+  return (await request(`/api/research/investigate/${encodeURIComponent(personId)}${q}`, {
+    method: "POST",
+  })) as DeepResearchDossier;
+}
+
+export type DocumentIntakeResult = {
+  media_id: string;
+  source_id: string;
+  file_path: string;
+  document_type: string;
+  transcription: string;
+  segments_count: number;
+  proposals_created: number;
+  proposal_ids: string[];
+  ai_backend?: string | null;
+  model_id?: string | null;
+};
+
+export type DocumentIntakePayload = {
+  file_path?: string;
+  file_content_base64?: string;
+  file_name?: string;
+  document_type: string;
+  subject_person_id?: string;
+  title?: string;
+  raw_text?: string;
+  ai_backend?: string;
+  ai_base_url?: string;
+};
+
+export async function ingestDocument(data: DocumentIntakePayload): Promise<DocumentIntakeResult> {
+  return (await request("/api/intake/document", {
+    method: "POST",
+    body: JSON.stringify(data),
+  })) as DocumentIntakeResult;
+}
+
+export type MapEventItem = {
+  claim_id: string;
+  person_id: string;
+  person_name: string;
+  event_type: string;
+  date_str: string | null;
+  anchor_year: number | null;
+  raw_place: string;
+};
+
+export type MapPlaceNode = {
+  id: string;
+  label: string;
+  country_code: string;
+  latitude: number;
+  longitude: number;
+  event_count: number;
+  events: MapEventItem[];
+};
+
+export type MigrationStep = {
+  from_place: string;
+  from_lat: number;
+  from_lng: number;
+  to_place: string;
+  to_lat: number;
+  to_lng: number;
+  year: number | null;
+  event_type: string;
+};
+
+export type PersonTrajectory = {
+  person_id: string;
+  person_name: string;
+  steps: MigrationStep[];
+  total_distance_km: number;
+};
+
+export type MigrationCorridor = {
+  id: string;
+  origin_name: string;
+  origin_country: string;
+  origin_lat: number;
+  origin_lng: number;
+  dest_name: string;
+  dest_country: string;
+  dest_lat: number;
+  dest_lng: number;
+  person_count: number;
+  people_summary: { person_id: string; person_name: string; year: number | null }[];
+};
+
+export type WorldMapData = {
+  places: MapPlaceNode[];
+  corridors: MigrationCorridor[];
+  trajectories: PersonTrajectory[];
+  summary: {
+    total_mapped_people: number;
+    total_mapped_places: number;
+    total_corridors: number;
+    countries: string[];
+    min_year: number | null;
+    max_year: number | null;
+  };
+};
+
+export async function fetchWorldMapData(options?: {
+  personId?: string;
+  minYear?: number;
+  maxYear?: number;
+}): Promise<WorldMapData> {
+  const params = new URLSearchParams();
+  if (options?.personId) params.append("person_id", options.personId);
+  if (options?.minYear !== undefined) params.append("min_year", options.minYear.toString());
+  if (options?.maxYear !== undefined) params.append("max_year", options.maxYear.toString());
+  const query = params.toString() ? `?${params.toString()}` : "";
+  return (await request(`/api/map/world-data${query}`)) as WorldMapData;
+}
+
+export type GedcomFinding = {
+  code: string;
+  severity: string;
+  message: string;
+  line_no?: number | null;
+  detail?: string;
+};
+
+export type GedcomGap = {
+  record_id?: string | null;
+  line_no?: number | null;
+  name?: string | null;
+  gaps: string[];
+  advice: string[];
+};
+
+export type GedcomOperationResponse = {
+  success: boolean;
+  file_name: string;
+  aborted: boolean;
+  dry_run: boolean;
+  total_persons: number;
+  total_families: number;
+  total_sources: number;
+  created_counts: Record<string, number>;
+  updated_counts: Record<string, number>;
+  reused_counts: Record<string, number>;
+  findings: GedcomFinding[];
+  error_count: number;
+  warning_count: number;
+  gaps: GedcomGap[];
+};
+
+export async function inspectGedcom(payload: {
+  file_path?: string;
+  gedcom_content?: string;
+}): Promise<GedcomOperationResponse> {
+  return (await request("/api/gedcom/inspect", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  })) as GedcomOperationResponse;
+}
+
+export async function importGedcom(payload: {
+  file_path?: string;
+  gedcom_content?: string;
+  file_name?: string;
+  dry_run?: boolean;
+}): Promise<GedcomOperationResponse> {
+  return (await request("/api/gedcom/import", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  })) as GedcomOperationResponse;
+}
+
+
+
 

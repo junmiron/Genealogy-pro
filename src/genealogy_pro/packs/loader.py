@@ -54,6 +54,7 @@ _TOP_FIELDS: Final[frozenset[str]] = frozenset(
         "months",
         "place_levels",
         "catalog",
+        "open_registers",
     }
 )
 _RECORD_FIELDS: Final[frozenset[str]] = frozenset(
@@ -127,6 +128,7 @@ class Pack:
     place_keywords: Mapping[str, str] = MappingProxyType({})
     place_abbreviations: Mapping[str, str] = MappingProxyType({})
     catalog: tuple[CatalogEntry, ...] = ()
+    open_registers: tuple[object, ...] = ()
     schema_version: int = SUPPORTED_SCHEMA_VERSION
 
     def month_vocabulary(self, base: MonthVocabulary) -> MonthVocabulary:
@@ -225,6 +227,7 @@ def load_pack(path: str | Path) -> Pack:
         place_keywords=keywords,
         place_abbreviations=abbreviations,
         catalog=catalog,
+        open_registers=tuple(raw.get("open_registers") or ()),
     )
 
 

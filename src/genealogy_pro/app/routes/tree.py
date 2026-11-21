@@ -19,6 +19,8 @@ from genealogy_pro.app.person_page import load_person_page
 from genealogy_pro.app.privacy_view import judgement_for
 from genealogy_pro.app.routes.conflicts import to_conflict_model
 from genealogy_pro.app.schemas import (
+    ConsistencyFindingModel,
+    ConsistencyReportModel,
     LivingStatusModel,
     PersonModel,
     PersonPageModel,
@@ -31,6 +33,7 @@ from genealogy_pro.app.schemas import (
 )
 from genealogy_pro.app.tree_view import TreeRead, load_tree
 from genealogy_pro.domain.entities import Person
+from genealogy_pro.evidence.consistency_checker import TreeConsistencyChecker
 from genealogy_pro.evidence.timeline import PersonTimeline, TimelineEntry
 from genealogy_pro.evidence.tree_view import (
     DEFAULT_TREE_GENERATIONS,
@@ -156,6 +159,31 @@ def _timeline(timeline: PersonTimeline) -> TimelineModel:
 def build_tree_router() -> APIRouter:
     """Build the read-only tree/person router."""
     router = APIRouter(prefix="/api", tags=["tree"])
+
+    @router.get("/tree/consistency", response_model=ConsistencyReportModel)
+    def tree_consistency(conn: Database) -> ConsistencyReportModel:
+        """Run all coherence and biological checks across the tree."""
+        checker = TreeConsistencyChecker(conn)
+        findings = checker.check_all()
+        models = [
+            ConsistencyFindingModel(
+                severity=f.severity,
+                code=f.code,
+                person_id=f.person_id,
+                person_name=f.person_name,
+                message=f.message,
+                relative_id=f.relative_id,
+                relative_name=f.relative_name,
+            )
+            for f in findings
+        ]
+        return ConsistencyReportModel(
+            findings=models,
+            error_count=sum(1 for f in models if f.severity == "error"),
+            warning_count=sum(1 for f in models if f.severity == "warning"),
+            info_count=sum(1 for f in models if f.severity == "info"),
+            total_count=len(models),
+        )
 
     @router.get("/tree/{person_id}", response_model=TreeModel)
     def tree(

@@ -1,0 +1,53 @@
+# United States: Federal census, immigration, and historical newspapers.
+id: us
+languages: [en]
+naming:
+  surname_order: [paternal]
+  patronymics: false
+  castilianisation_risk: false
+record_types:
+  - id: federal_census
+    tier: 1
+    authority: "U.S. National Archives and Records Administration (NARA)"
+    expected_fields: [head_of_household, family_members, age, birth_place, citizenship, occupation]
+  - id: passenger_manifest
+    tier: 1
+    authority: "Ellis Island / Castle Garden / Port of New York"
+    expected_fields: [passenger_name, age, nationality, ship, arrival_date, origin_town]
+  - id: military_draft
+    tier: 1
+    authority: "Selective Service System (WW1 / WW2 Draft)"
+    expected_fields: [registrant_name, birth_date, birth_place, next_of_kin, employer]
+open_registers:
+  - id: ellis_island
+    name: "Ellis Island Passenger Search (Statue of Liberty - Ellis Island Foundation)"
+    category: "immigration"
+    base_url: "https://www.statueofliberty.org/ellis-island/passenger-details/"
+    search_url_template: "https://www.statueofliberty.org/ellis-island/passenger-result/?passenger_search_type=passenger_search&first_name={given_name}&last_name={surname}"
+    description: "Manifiestos de barcos y registros de arribo de más de 65 millones de inmigrantes a través del Puerto de Nueva York (1892-1957)."
+    tier: 1
+    record_types: [passenger_manifest, ship_arrival]
+  - id: castle_garden
+    name: "Castle Garden Immigration Index (1820-1892)"
+    category: "immigration"
+    base_url: "http://www.castlegarden.org/"
+    search_url_template: "http://www.castlegarden.org/searcher.php?fn={given_name}&ln={surname}"
+    description: "Registros de pasajeros que llegaron a América antes de la apertura de Ellis Island (1820 - 1892)."
+    tier: 1
+    record_types: [passenger_manifest]
+  - id: chronicling_america
+    name: "Chronicling America - Library of Congress Historic Newspapers"
+    category: "newspapers"
+    base_url: "https://chroniclingamerica.loc.gov/"
+    search_url_template: "https://chroniclingamerica.loc.gov/search/pages/results/?andtext={surname}+{given_name}&format=html"
+    description: "Colección oficial de la Biblioteca del Congreso de EE.UU. con periódicos digitalizados históricos (1777-1963)."
+    tier: 2
+    record_types: [newspapers, obituaries]
+  - id: nara_aad
+    name: "NARA Access to Archival Databases"
+    category: "census_and_military"
+    base_url: "https://aad.archives.gov/aad/"
+    search_url_template: "https://aad.archives.gov/aad/display-partial-records.jsp?f=3350&mtch=25&q={surname}+{given_name}"
+    description: "Archivos Nacionales de Estados Unidos: alistamientos militares, censos y naturalizaciones."
+    tier: 1
+    record_types: [military_draft, naturalisation, federal_census]

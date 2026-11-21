@@ -1,0 +1,53 @@
+# Italy: National civil records, military draft, and emigration registers.
+id: it
+languages: [it, la]
+naming:
+  surname_order: [paternal]
+  patronymics: false
+  castilianisation_risk: false
+record_types:
+  - id: civil_birth
+    tier: 1
+    authority: "Stato Civile Italiano"
+    expected_fields: [child_name, birth_date, birth_place, father, mother]
+  - id: civil_marriage
+    tier: 1
+    authority: "Stato Civile Italiano"
+    expected_fields: [groom, bride, marriage_date, place, parents]
+  - id: civil_death
+    tier: 1
+    authority: "Stato Civile Italiano"
+    expected_fields: [deceased, death_date, death_place, spouse, parents]
+  - id: military_levy
+    tier: 1
+    authority: "Liste di Leva Militare / Archivio di Stato"
+    expected_fields: [recruit_name, birth_year, birth_place, parents, profession, physical_traits]
+  - id: passenger_manifest
+    tier: 1
+    authority: "CISEI / Port of Genoa / Port of Naples"
+    expected_fields: [name, age, birth_place, ship, departure_date, arrival_port]
+open_registers:
+  - id: antenati
+    name: "Portale Antenati - Ministero della Cultura"
+    category: "civil_records"
+    base_url: "https://antenati.cultura.gov.it/"
+    search_url_template: "https://antenati.cultura.gov.it/search-nominative/?cognome={surname}&nome={given_name}"
+    description: "Portal oficial del Ministerio de Cultura de Italia con millones de actas digitalizadas de Estado Civil napoleónico, de la Restauración e italiano."
+    tier: 1
+    record_types: [civil_birth, civil_marriage, civil_death, military_levy]
+  - id: cisei
+    name: "CISEI - Centro Internazionale Studi Emigrazione Italiana"
+    category: "immigration"
+    base_url: "http://www.ciseionline.net/"
+    search_url_template: "http://www.ciseionline.net/2012/index.asp?cognome={surname}&nome={given_name}"
+    description: "Banco de datos de la emigración italiana con manifiestos de embarque de los puertos de Génova, Nápoles y Palermo hacia América."
+    tier: 1
+    record_types: [passenger_manifest, emigration_passport]
+  - id: familysearch_italy
+    name: "FamilySearch - Registros Históricos de Italia"
+    category: "civil_and_parish"
+    base_url: "https://www.familysearch.org/search/collection/location/1927178"
+    search_url_template: "https://www.familysearch.org/search/record/results?q.givenName={given_name}&q.surname={surname}&q.recordCountry=Italy"
+    description: "Registros parroquiales y de Estado Civil de municipios y provincias de toda Italia."
+    tier: 2
+    record_types: [civil_birth, civil_marriage, civil_death, parish_baptism]

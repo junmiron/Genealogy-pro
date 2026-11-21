@@ -69,7 +69,7 @@ def packs_root(tmp_path: Path) -> Path:
 
 def test_the_shipped_packs_are_discovered_by_the_ids_they_declare() -> None:
     ids = pack_ids(PACKS_ROOT)
-    assert ids == ("ar", "es-ES.galicia"), f"the shipped packs must be findable, got {ids}"
+    assert set(ids) >= {"ar", "es-ES.galicia"}, f"the shipped packs must be findable, got {ids}"
 
 
 def test_a_pack_id_resolves_to_its_file_whatever_separator_is_used() -> None:

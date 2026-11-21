@@ -35,3 +35,37 @@ hypocorisms:
   - [josefa, pepa]
   - [ezequiel, quique]
 catalog: []
+open_registers:
+  - id: cemla
+    name: "CEMLA - Centro de Estudios Migratorios Latinoamericanos"
+    category: "immigration"
+    base_url: "https://cemla.com/buscador/"
+    search_url_template: "https://cemla.com/buscador/?apellido={surname}&nombre={given_name}"
+    description: "La mayor base de datos de arribo de barcos e inmigrantes a la República Argentina (1882 - 1960), con barco, puerto de embarque y edad."
+    tier: 1
+    record_types: [passenger_manifest, immigration_record]
+  - id: agn_argentina
+    name: "Archivo General de la Nación (AGN) - Censos y Sucesiones"
+    category: "census_and_historical"
+    base_url: "https://www.argentina.gob.ar/interior/archivo-general"
+    search_url_template: "https://www.argentina.gob.ar/interior/archivo-general/busqueda?q={surname}+{given_name}"
+    description: "Censos nacionales de 1869 y 1895, sucesiones judiciales, cartas de ciudadanía y fondos notariales del territorio argentino."
+    tier: 1
+    record_types: [census_1869, census_1895, probate, naturalisation]
+  - id: hemeroteca_bnmm
+    name: "Hemeroteca Digital Biblioteca Nacional Mariano Moreno"
+    category: "newspapers"
+    base_url: "https://www.bn.gov.ar/biblioteca-digital/hemeroteca"
+    search_url_template: "https://catalogo.bn.gov.ar/F/?func=find-b&request={surname}+{given_name}&find_code=WRD"
+    description: "Periódicos históricos de Argentina (La Prensa, La Nación, diarios provinciales del siglo XIX y XX)."
+    tier: 2
+    record_types: [newspapers, obituaries]
+  - id: familysearch_argentina
+    name: "FamilySearch - Registros de Argentina"
+    category: "civil_and_parish"
+    base_url: "https://www.familysearch.org/search/collection/location/1927163"
+    search_url_template: "https://www.familysearch.org/search/record/results?q.givenName={given_name}&q.surname={surname}&q.recordCountry=Argentina"
+    description: "Censos nacionales digitalizados de 1869 y 1895, registros parroquiales católicos y registros civiles por provincia."
+    tier: 2
+    record_types: [census_1869, census_1895, civil_birth, civil_marriage, civil_death, parish_baptism]
+

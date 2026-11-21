@@ -1,19 +1,53 @@
-/** The model-server panel (Task 1.22; SPEC §6 §1 "surfaced in Settings", §14 acceptance 7).
-
-It reports what the probe demonstrated and names what is off. It has no controls: transcription and
-drafting are CLI commands in M1, and SPEC §14 acceptance 7 asks that an unavailable affordance be
-*visibly disabled* rather than a button that errors when pressed. A panel that renders a disabled
-button for a feature the app does not yet have would be a control the researcher cannot use, which
-is a worse signal than a sentence that says so.
-
-Every line comes from :module:`genealogy_pro.web.src.lib.ai-status`; the panel decides nothing.
-*/
-
+import { useState } from "react";
 import type { AiStatus } from "../lib/api";
+import { fetchAiStatus } from "../lib/api";
 import { guidanceLine, modelLine, noteLine, offLine, serverLine } from "../lib/ai-status";
 
-export function AiStatusPanel({ status }: { status: AiStatus | null }) {
-  if (status === null) {
+interface AiStatusPanelProps {
+  status: AiStatus | null;
+  onStatusUpdated?: (status: AiStatus) => void;
+  interactive?: boolean;
+}
+
+export function AiStatusPanel({
+  status,
+  onStatusUpdated,
+  interactive = false,
+}: AiStatusPanelProps) {
+  const [currentStatus, setCurrentStatus] = useState<AiStatus | null>(status);
+  const [selectedBackend, setSelectedBackend] = useState<string>(
+    status?.backend || "strata"
+  );
+  const [customUrl, setCustomUrl] = useState<string>(status?.base_url || "");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  const active = currentStatus ?? status;
+
+  async function handleProbe(backendName?: string, urlOverride?: string) {
+    const backend = backendName || selectedBackend;
+    const url = urlOverride !== undefined ? urlOverride : customUrl;
+    setLoading(true);
+    setError("");
+    try {
+      const res = await fetchAiStatus(backend, url || undefined, true);
+      setCurrentStatus(res);
+      if (onStatusUpdated) onStatusUpdated(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Error probando servidor IA");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function handleSelectBackend(b: string) {
+    setSelectedBackend(b);
+    const defaultUrl = b === "lmstudio" ? "http://localhost:1234" : "http://127.0.0.1:47831";
+    setCustomUrl(defaultUrl);
+    handleProbe(b, defaultUrl);
+  }
+
+  if (active === null) {
     return (
       <section className="ai-status">
         <h2>Model server</h2>
@@ -25,21 +59,64 @@ export function AiStatusPanel({ status }: { status: AiStatus | null }) {
   return (
     <section className="ai-status">
       <h2>Model server</h2>
-      <p className="ai-status-server">{serverLine(status)}</p>
 
-      {status.models.length > 0 && (
+      {interactive && (
+        <div className="ai-backend-controls">
+          <div className="ai-backend-toggle-group">
+            <button
+              type="button"
+              className={`btn-backend-choice ${selectedBackend === "strata" ? "active" : ""}`}
+              onClick={() => handleSelectBackend("strata")}
+            >
+              Strata (127.0.0.1:47831)
+            </button>
+            <button
+              type="button"
+              className={`btn-backend-choice ${selectedBackend === "lmstudio" ? "active" : ""}`}
+              onClick={() => handleSelectBackend("lmstudio")}
+            >
+              LM Studio (localhost:1234)
+            </button>
+          </div>
+
+          <div className="ai-url-row">
+            <input
+              type="text"
+              className="ai-url-input"
+              value={customUrl}
+              placeholder={
+                selectedBackend === "lmstudio" ? "http://localhost:1234" : "http://127.0.0.1:47831"
+              }
+              onChange={(e) => setCustomUrl(e.target.value)}
+            />
+            <button
+              type="button"
+              className="btn-probe-server"
+              onClick={() => handleProbe()}
+              disabled={loading}
+            >
+              {loading ? "Sondeando..." : "Probar Conexión"}
+            </button>
+          </div>
+          {error && <div className="error-banner">{error}</div>}
+        </div>
+      )}
+
+      <p className="ai-status-server">{serverLine(active)}</p>
+
+      {active.models.length > 0 && (
         <ul className="ai-status-models">
-          {status.models.map((model) => (
+          {active.models.map((model) => (
             <li key={model.model_id}>{modelLine(model)}</li>
           ))}
         </ul>
       )}
 
-      <p className="ai-status-off">{offLine(status)}</p>
+      <p className="ai-status-off">{offLine(active)}</p>
 
-      {noteLine(status) !== "" && <p className="ai-status-note">{noteLine(status)}</p>}
-      {guidanceLine(status) !== "" && <p className="ai-status-guidance">{guidanceLine(status)}</p>}
-      {status.cached && <p className="ai-status-cached">cached probe</p>}
+      {noteLine(active) !== "" && <p className="ai-status-note">{noteLine(active)}</p>}
+      {guidanceLine(active) !== "" && <p className="ai-status-guidance">{guidanceLine(active)}</p>}
+      {active.cached && <p className="ai-status-cached">cached probe</p>}
     </section>
   );
 }

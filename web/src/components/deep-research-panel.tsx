@@ -1,0 +1,305 @@
+import { useEffect, useState } from "react";
+import {
+  DeepResearchDossier,
+  fetchPacksSources,
+  investigatePerson,
+  OpenRegisterSource,
+  searchOpenRegisters,
+} from "../lib/api";
+
+interface DeepResearchPanelProps {
+  knownPeople?: { id: string; label: string }[];
+}
+
+export function DeepResearchPanel({ knownPeople = [] }: DeepResearchPanelProps) {
+  const [selectedPersonId, setSelectedPersonId] = useState("");
+  const [countryFilter, setCountryFilter] = useState("");
+  const [aiBackend, setAiBackend] = useState("auto");
+  const [dossier, setDossier] = useState<DeepResearchDossier | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  // Directory and quick search state
+  const [sources, setSources] = useState<OpenRegisterSource[]>([]);
+  const [catalogCountry, setCatalogCountry] = useState("");
+  const [searchSurname, setSearchSurname] = useState("");
+  const [searchGivenName, setSearchGivenName] = useState("");
+  const [searchYear, setSearchYear] = useState("");
+  const [searching, setSearching] = useState(false);
+  const [searchResults, setSearchResults] = useState<OpenRegisterSource[]>([]);
+
+  useEffect(() => {
+    if (knownPeople.length > 0 && !selectedPersonId) {
+      setSelectedPersonId(knownPeople[0].id);
+    }
+  }, [knownPeople, selectedPersonId]);
+
+  async function loadCatalog(country?: string) {
+    try {
+      const data = await fetchPacksSources(country);
+      setSources(data);
+    } catch {
+      // Ignored
+    }
+  }
+
+  useEffect(() => {
+    loadCatalog(catalogCountry);
+  }, [catalogCountry]);
+
+  async function handleInvestigate(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedPersonId) return;
+    setLoading(true);
+    setError("");
+    setDossier(null);
+    try {
+      const data = await investigatePerson(
+        selectedPersonId,
+        countryFilter || undefined,
+        aiBackend === "auto" ? undefined : aiBackend
+      );
+      setDossier(data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Error ejecutando investigación");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleSearchRegisters(e: React.FormEvent) {
+    e.preventDefault();
+    if (!searchSurname.trim() && !searchGivenName.trim()) return;
+    setSearching(true);
+    try {
+      const data = await searchOpenRegisters({
+        surname: searchSurname.trim(),
+        given_name: searchGivenName.trim(),
+        country: catalogCountry || undefined,
+        year: searchYear ? parseInt(searchYear, 10) : undefined,
+      });
+      setSearchResults(data);
+    } catch {
+      // Ignored
+    } finally {
+      setSearching(false);
+    }
+  }
+
+  return (
+    <section className="deep-research-panel" aria-label="deep research agent">
+      <div className="panel-header">
+        <h2>🧭 Agente Investigador Profundo & Registros Abiertos por País</h2>
+        <p className="panel-subtitle">
+          Investigue orígenes migratorios, manifiestos de barcos (CEMLA, CISEI, Ellis Island),
+          censos históricos, actas de estado civil (PARES, Antenati) y hemerotecas digitales.
+        </p>
+      </div>
+
+      {error && <div className="error-banner">{error}</div>}
+
+      <div className="research-agent-grid">
+        {/* Investigation form */}
+        <div className="agent-runner-card">
+          <h3>🤖 Iniciar Investigación en Línea de Ancestro</h3>
+          <form onSubmit={handleInvestigate} className="investigate-form">
+            <label>
+              <span>Seleccionar Ancestro a Investigar:</span>
+              <select
+                value={selectedPersonId}
+                onChange={(e) => setSelectedPersonId(e.target.value)}
+              >
+                {knownPeople.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.label} [{p.id.slice(0, 10)}]
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label>
+              <span>Foco Geográfico / Corredor Migratorio:</span>
+              <select
+                value={countryFilter}
+                onChange={(e) => setCountryFilter(e.target.value)}
+              >
+                <option value="">🌐 Global (Todos los países: AR, ES, IT, PL, US - Recomendado)</option>
+                <option value="AR">🇦🇷 Argentina (CEMLA, AGN, Censos 1869/1895)</option>
+                <option value="ES">🇪🇸 España (PARES, Registro Civil, BNE)</option>
+                <option value="IT">🇮🇹 Italia (Antenati, CISEI, Stato Civile)</option>
+                <option value="PL">🇵🇱 Polonia (Geneteka, Szukaj w Archiwach, BaSIA, Polona)</option>
+                <option value="US">🇺🇸 Estados Unidos (Ellis Island, NARA, Census)</option>
+              </select>
+            </label>
+
+            <label>
+              <span>Motor de Síntesis IA:</span>
+              <select
+                aria-label="motor ia sintesis"
+                value={aiBackend}
+                onChange={(e) => setAiBackend(e.target.value)}
+              >
+                <option value="auto">Auto-detectar (Strata / LM Studio)</option>
+                <option value="lmstudio">LM Studio (localhost:1234)</option>
+                <option value="strata">Strata (127.0.0.1:47831)</option>
+                <option value="none">Heurístico / Sin IA (Reglas locales)</option>
+              </select>
+            </label>
+
+            <button type="submit" className="btn-primary" disabled={loading}>
+              {loading ? "Analizando y cruzando archivos..." : "🔍 Investigar Ancestro"}
+            </button>
+          </form>
+
+          {/* Dossier Results */}
+          {dossier && (
+            <div className="dossier-result">
+              <div className="dossier-header">
+                <h4>Expediente de Investigación: {dossier.person_name}</h4>
+              </div>
+
+              {dossier.identified_gaps.length > 0 && (
+                <div className="gaps-box">
+                  <strong>Lagunas Documentales Detectadas:</strong>
+                  <ul>
+                    {dossier.identified_gaps.map((g) => (
+                      <li key={g} className="gap-tag">
+                        ⚠️ {g}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              <div className="strategy-box">
+                <div className="strategy-box-header">
+                  <strong>Estrategia Recomendada por el Agente:</strong>
+                  {dossier.backend_used && (
+                    <span className="ai-source-badge">
+                      🤖 Generado con {dossier.backend_used.toUpperCase()}
+                      {dossier.model_used ? ` (${dossier.model_used})` : ""}
+                    </span>
+                  )}
+                </div>
+                <p>{dossier.recommended_strategy}</p>
+              </div>
+
+              <div className="leads-list">
+                <strong>Pistas Priorizadas en Registros Abiertos ({dossier.leads.length}):</strong>
+                {dossier.leads.map((lead) => (
+                  <div key={lead.source_id} className={`lead-card priority-${lead.priority}`}>
+                    <div className="lead-header">
+                      <span className="lead-category-tag">{(lead.category || "").toUpperCase()}</span>
+                      <span className="lead-country-badge">{lead.country}</span>
+                      <span className="lead-priority-badge">Prioridad {lead.priority}</span>
+                    </div>
+                    <div className="lead-body">
+                      <strong>{lead.source_name}</strong>
+                      <p>{lead.lead_description}</p>
+                    </div>
+                    <a
+                      href={lead.search_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="btn-open-search"
+                    >
+                      Abrir Búsqueda en Registro ↗
+                    </a>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Multi-Country Register Directory & Search */}
+        <div className="registers-catalog-card">
+          <h3>🌐 Búsqueda Simultánea en Registros Abiertos</h3>
+          <div className="catalog-tabs">
+            {["", "AR", "ES", "IT", "PL", "US"].map((c) => (
+              <button
+                key={c}
+                type="button"
+                className={`tab-btn ${catalogCountry === c ? "active" : ""}`}
+                onClick={() => setCatalogCountry(c)}
+              >
+                {c === ""
+                  ? "🌐 Todos los Países"
+                  : c === "AR"
+                  ? "🇦🇷 Argentina"
+                  : c === "ES"
+                  ? "🇪🇸 España"
+                  : c === "IT"
+                  ? "🇮🇹 Italia"
+                  : c === "PL"
+                  ? "🇵🇱 Polonia"
+                  : "🇺🇸 EE.UU."}
+              </button>
+            ))}
+          </div>
+
+          <form onSubmit={handleSearchRegisters} className="quick-search-form">
+            <div className="form-row">
+              <input
+                type="text"
+                placeholder="Apellido (ej. Mirón)"
+                value={searchSurname}
+                onChange={(e) => setSearchSurname(e.target.value)}
+              />
+              <input
+                type="text"
+                placeholder="Nombre (ej. Arnoldo)"
+                value={searchGivenName}
+                onChange={(e) => setSearchGivenName(e.target.value)}
+              />
+              <input
+                type="number"
+                placeholder="Año aprox."
+                style={{ width: "100px" }}
+                value={searchYear}
+                onChange={(e) => setSearchYear(e.target.value)}
+              />
+              <button type="submit" className="btn-search-registers" disabled={searching}>
+                Buscar
+              </button>
+            </div>
+          </form>
+
+          <div className="registers-directory">
+            <h4>Repositorios Oficiales del Pack ({sources.length}):</h4>
+            <ul className="directory-list">
+              {(searchResults.length > 0 ? searchResults : sources).map((src) => (
+                <li key={src.id} className="directory-item">
+                  <div className="dir-item-info">
+                    <strong>{src.name}</strong>
+                    <span className="badge-tier">Tier {src.tier}</span>
+                    <p className="dir-desc">{src.description}</p>
+                  </div>
+                  {src.search_url ? (
+                    <a
+                      href={src.search_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="btn-search-lead"
+                    >
+                      Consultar Archivo ↗
+                    </a>
+                  ) : (
+                    <a
+                      href={src.base_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="btn-visit-site"
+                    >
+                      Visitar Portal ↗
+                    </a>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}

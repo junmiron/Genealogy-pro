@@ -769,3 +769,110 @@ class ResearchPlanResponse(BaseModel):
     #: "missing" list is a statement about the corpus rather than a tautology.
     observed_evidence: list[str]
     gap_report: dict[str, object] = Field(default_factory=dict)
+
+
+class ConsistencyFindingModel(BaseModel):
+    """One finding from the family tree coherence checker."""
+
+    severity: str
+    code: str
+    person_id: str
+    person_name: str
+    message: str
+    relative_id: str | None = None
+    relative_name: str | None = None
+
+
+class ConsistencyReportModel(BaseModel):
+    """Aggregated consistency and coherence report for the family tree."""
+
+    findings: list[ConsistencyFindingModel]
+    error_count: int
+    warning_count: int
+    info_count: int
+    total_count: int
+
+
+class OpenRegisterSourceModel(BaseModel):
+    """An open register source from a country pack or custom addition."""
+
+    id: str
+    name: str
+    country: str
+    category: str
+    base_url: str
+    search_url_template: str
+    description: str
+    tier: int
+    record_types: list[str]
+    is_custom: bool = False
+    search_url: str | None = None
+
+
+class OpenRegisterSearchRequest(BaseModel):
+    """Search parameters across multi-country open registers."""
+
+    surname: str = ""
+    given_name: str = ""
+    country: str | None = None
+    category: str | None = None
+    year: int | None = None
+
+
+class ResearchLeadModel(BaseModel):
+    """A prioritized archival lead targeting an open register."""
+
+    source_id: str
+    source_name: str
+    country: str
+    category: str
+    lead_description: str
+    search_url: str
+    tier: int
+    priority: int
+
+
+class DeepResearchDossierModel(BaseModel):
+    """Investigation dossier compiled by the Deep Research Agent."""
+
+    person_id: str
+    person_name: str
+    birth_year: int | None = None
+    death_year: int | None = None
+    identified_gaps: list[str]
+    leads: list[ResearchLeadModel]
+    local_findings: list[str]
+    recommended_strategy: str
+    backend_used: str | None = None
+    model_used: str | None = None
+
+
+class DocumentIntakeRequest(BaseModel):
+    """Request to ingest and analyze a local document."""
+
+    file_path: str | None = None
+    file_content_base64: str | None = None
+    file_name: str | None = None
+    document_type: str = "certificate"
+    subject_person_id: str | None = None
+    title: str | None = None
+    raw_text: str | None = None
+    ai_backend: str | None = None
+    ai_base_url: str | None = None
+
+
+class DocumentIntakeResponse(BaseModel):
+    """Result of analyzing and proposing evidence from a document."""
+
+    media_id: str
+    source_id: str
+    file_path: str
+    document_type: str
+    transcription: str
+    segments_count: int
+    proposals_created: int
+    proposal_ids: list[str]
+    ai_backend: str | None = None
+    model_id: str | None = None
+
+

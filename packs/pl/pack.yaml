@@ -1,0 +1,77 @@
+# Poland: Church, civil, partition-era registers, and emigration archives.
+id: pl
+languages: [pl, la, ru, de]
+naming:
+  surname_order: [paternal]
+  patronymics: false
+  castilianisation_risk: true
+record_types:
+  - id: parish_baptism
+    tier: 1
+    authority: "Księgi metrykalne parafii rzymskokatolickich / greckokatolickich"
+    expected_fields: [child_name, birth_date, baptism_date, father, mother, godparents, parish]
+  - id: civil_birth
+    tier: 1
+    authority: "Urząd Stanu Cywilnego (USC)"
+    expected_fields: [child_name, birth_date, birth_place, father, mother]
+  - id: parish_marriage
+    tier: 1
+    authority: "Księgi metrykalne parafii"
+    expected_fields: [groom, bride, marriage_date, place, parents, witnesses]
+  - id: civil_marriage
+    tier: 1
+    authority: "Urząd Stanu Cywilnego (USC)"
+    expected_fields: [groom, bride, marriage_date, place, parents]
+  - id: parish_burial
+    tier: 1
+    authority: "Księgi zmarłych parafii"
+    expected_fields: [deceased, death_date, burial_place, age, spouse]
+  - id: civil_death
+    tier: 1
+    authority: "Urząd Stanu Cywilnego (USC)"
+    expected_fields: [deceased, death_date, death_place, spouse, parents]
+  - id: census_record
+    tier: 1
+    authority: "Spisy ludności / Archiwa Państwowe"
+    expected_fields: [head_of_household, family_members, birth_year, religion, profession]
+open_registers:
+  - id: geneteka
+    name: "Geneteka - Polskie Towarzystwo Genealogiczne (PTG)"
+    category: "civil_and_parish"
+    base_url: "https://geneteka.genealodzy.pl/"
+    search_url_template: "https://geneteka.genealodzy.pl/index.php?op=gt&lang=pol&bdm=B&w=00pl&rid=B&search_lastname={surname}&search_name={given_name}"
+    description: "La mayor base de datos abierta de Polonia con millones de índices de nacimientos, matrimonios y defunciones de parroquias y registros civiles de todas las provincias (województwa)."
+    tier: 1
+    record_types: [parish_baptism, civil_birth, parish_marriage, civil_marriage, parish_burial, civil_death]
+  - id: szukaj_w_archiwach
+    name: "Szukaj w Archiwach - Archiwa Państwowe"
+    category: "historical_archives"
+    base_url: "https://www.szukajwarchiwach.gov.pl/"
+    search_url_template: "https://www.szukajwarchiwach.gov.pl/en/strona_glowna?p_p_id=WyszukiwarkaZaawansowana&q={surname}+{given_name}"
+    description: "Portal oficial de los Archivos Estatales de Polonia con expedientes digitalizados, registros civiles históricos, padrones y censos de población."
+    tier: 1
+    record_types: [civil_records, census_record, historical_records]
+  - id: basia_poznan
+    name: "BaSIA & Poznan Project (Baza Systemu Indeksacji Archiwalnej)"
+    category: "civil_and_parish"
+    base_url: "http://www.basia.famula.pl/"
+    search_url_template: "http://www.basia.famula.pl/en/skan?nazwisko={surname}&imie={given_name}"
+    description: "Indexación exhaustiva de registros parroquiales católicos y evangélicos y estado civil de la región histórica de Wielkopolska y Poznan."
+    tier: 1
+    record_types: [parish_baptism, civil_birth, parish_marriage, parish_burial]
+  - id: polona_hemeroteka
+    name: "Polona - Biblioteka Narodowa (Hemeroteca Digital)"
+    category: "newspapers"
+    base_url: "https://polona.pl/"
+    search_url_template: "https://polona.pl/search/?query={surname}+{given_name}&filters=category:czasopisma"
+    description: "Biblioteca Nacional de Polonia con periódicos digitalizados históricos, revistas y boletines desde el siglo XVIII al XX."
+    tier: 2
+    record_types: [newspapers, obituaries]
+  - id: familysearch_poland
+    name: "FamilySearch - Registros Históricos de Polonia"
+    category: "civil_and_parish"
+    base_url: "https://www.familysearch.org/search/collection/location/1927184"
+    search_url_template: "https://www.familysearch.org/search/record/results?q.givenName={given_name}&q.surname={surname}&q.recordCountry=Poland"
+    description: "Registros parroquiales católicos, grecocatólicos y de Estado Civil de Polonia indexados y digitalizados."
+    tier: 2
+    record_types: [parish_baptism, civil_birth, parish_marriage, civil_death]

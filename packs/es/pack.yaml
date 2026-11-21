@@ -1,0 +1,72 @@
+# Spain: National and regional open registers and archival repositories.
+id: es
+languages: [es, gl, ca, eu]
+naming:
+  surname_order: [paternal, maternal]
+  patronymics: false
+  castilianisation_risk: false
+record_types:
+  - id: civil_birth
+    tier: 1
+    authority: "Registro Civil de España"
+    from_year: 1871
+    expected_fields: [child_name, birth_date, birth_place, father, mother, paternal_grandparents, maternal_grandparents]
+  - id: civil_marriage
+    tier: 1
+    authority: "Registro Civil de España"
+    from_year: 1871
+    expected_fields: [groom, bride, marriage_date, place, parents, witnesses]
+  - id: civil_death
+    tier: 1
+    authority: "Registro Civil de España"
+    from_year: 1871
+    expected_fields: [deceased, death_date, death_place, spouse, parents, age]
+  - id: parish_baptism
+    tier: 1
+    authority: "Archivos Parroquiales y Diocesanos de España"
+    expected_fields: [child_name, baptism_date, parents, godparents, parish]
+  - id: parish_marriage
+    tier: 1
+    authority: "Archivos Parroquiales y Diocesanos de España"
+    expected_fields: [spouses, parents, parish, dispensation, witnesses]
+  - id: parish_burial
+    tier: 1
+    authority: "Archivos Parroquiales y Diocesanos de España"
+    expected_fields: [deceased, burial_date, burial_place, testament]
+  - id: passenger_manifest
+    tier: 1
+    authority: "PARES - Archivo General de Indias / Movimientos Migratorios"
+    expected_fields: [name, origin, port_departure, destination, ship, year]
+open_registers:
+  - id: pares
+    name: "PARES - Portal de Archivos Españoles"
+    category: "immigration_and_historical"
+    base_url: "https://pares.cultura.gob.es/"
+    search_url_template: "https://pares.cultura.gob.es/inicio.html?txt_buscar={surname}+{given_name}"
+    description: "Portal oficial del Ministerio de Cultura: Pasajeros a Indias, Movimientos Migratorios, Catastro de Ensenada, fondos notariales."
+    tier: 1
+    record_types: [passenger_manifest, historical_notarial, civil_records]
+  - id: bne_hemeroteca
+    name: "Biblioteca Virtual de Prensa Histórica & Hemeroteca BNE"
+    category: "newspapers"
+    base_url: "https://prensahistorica.mcu.es/"
+    search_url_template: "https://prensahistorica.mcu.es/es/consulta/resultados_busqueda.do?posicion=1&forma=ficha&busq_general_texto={surname}+{given_name}"
+    description: "Millones de páginas de periódicos y boletines oficiales históricos de todas las provincias españolas (s. XVIII - s. XX)."
+    tier: 2
+    record_types: [newspapers, obituaries, public_notices]
+  - id: pares_migraciones
+    name: "Movimientos Migratorios Iberoamericanos (PARES MMI)"
+    category: "immigration"
+    base_url: "https://pares.mcu.es/MovimientosMigratorios/"
+    search_url_template: "https://pares.mcu.es/MovimientosMigratorios/buscar.do?nombre={given_name}&primerApellido={surname}"
+    description: "Registros de pasajeros, licencias de embarque y expedientes de emigración de españoles hacia América."
+    tier: 1
+    record_types: [passenger_manifest, emigration_license]
+  - id: familysearch_spain
+    name: "FamilySearch - Registros Históricos de España"
+    category: "civil_and_parish"
+    base_url: "https://www.familysearch.org/search/collection/location/1927173"
+    search_url_template: "https://www.familysearch.org/search/record/results?q.givenName={given_name}&q.surname={surname}&q.recordCountry=Spain"
+    description: "Colecciones indexadas y registros civiles y diocesanos digitalizados de todas las provincias de España."
+    tier: 2
+    record_types: [civil_birth, civil_marriage, civil_death, parish_baptism]

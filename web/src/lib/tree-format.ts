@@ -26,6 +26,41 @@ export function witnessWords(count: number): string {
   return `${count} documents behind it`;
 }
 
+export function relationLabel(relation: string | null | undefined): string {
+  if (!relation) return "";
+  const key = relation.toLowerCase().trim();
+  switch (key) {
+    case "self":
+      return "Principal / Self";
+    case "spouse":
+      return "Cónyuge / Pareja";
+    case "parent":
+      return "Padre / Madre";
+    case "child":
+      return "Hijo / Hija";
+    case "sibling":
+      return "Hermano / Hermana";
+    case "grandparent":
+      return "Abuelo / Abuela";
+    case "grandchild":
+      return "Nieto / Nieta";
+    case "aunt/uncle":
+      return "Tío / Tía";
+    case "niece/nephew":
+      return "Sobrino / Sobrina";
+    case "cousin":
+      return "Primo / Prima";
+    case "child's spouse":
+      return "Yerno / Nuera";
+    case "parent-in-law":
+      return "Suegro / Suegra";
+    case "grandchild's spouse":
+      return "Cónyuge de nieto/a";
+    default:
+      return relation;
+  }
+}
+
 /** Person ids to display names, so an edge can be read without opening another page. */
 export function labelsOf(nodes: TreeNode[]): Record<string, string> {
   return Object.fromEntries(nodes.map((node) => [node.person_id, node.label]));
