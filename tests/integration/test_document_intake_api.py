@@ -105,3 +105,26 @@ def test_document_intake_api_modes(tmp_path: Path) -> None:
     )
     assert res_model_offline.status_code == 400
     assert "lmstudio no disponible" in res_model_offline.json()["detail"].lower()
+
+    # 6. Plain base64 without a data-URI prefix is decoded as-is
+    plain_b64 = base64.b64encode(b"Certificado sin prefijo de datos.\n").decode("ascii")
+    res_plain = client.post(
+        "/api/intake/document",
+        json={
+            "file_content_base64": plain_b64,
+            "file_name": "nota.txt",
+            "document_type": "death_certificate",
+            "subject_person_id": person_id,
+            "raw_text": "Certificado sin prefijo de datos.",
+        },
+    )
+    assert res_plain.status_code == 200
+    assert res_plain.json()["media_id"].startswith("MED-")
+
+    # 7. A data URI with an empty payload is refused as empty
+    res_blank = client.post(
+        "/api/intake/document",
+        json={"file_content_base64": "data:text/plain;base64,"},
+    )
+    assert res_blank.status_code == 400
+    assert "vacío" in res_blank.json()["detail"]

@@ -111,3 +111,46 @@ def test_world_map_empty_and_populated(tmp_path: Path) -> None:
         if ev["anchor_year"]
     ]
     assert all(1915 <= y <= 1930 for y in years)
+
+
+def test_world_map_drops_unresolvable_places_and_undated_people(tmp_path: Path) -> None:
+    db_path = tmp_path / "test.db"
+    client = TestClient(create_app(db_path))
+
+    conn = connect(db_path)
+    undated = create_person_canvas(conn, given_name="Ana", surname="Sin fecha", sex="F")
+    # Two undated events at one place: one node, no step, no trajectory.
+    add_person_milestone(
+        conn,
+        person_id=undated.id,
+        event_type="birth",
+        value="Resistencia, Chaco, Argentina",
+    )
+    add_person_milestone(
+        conn,
+        person_id=undated.id,
+        event_type="residence",
+        value="Resistencia, Chaco, Argentina",
+    )
+    # The gazetteer does not know this place, so the row never becomes an event.
+    add_person_milestone(conn, person_id=undated.id, event_type="residence", value="Atlantis")
+
+    late = create_person_canvas(
+        conn, given_name="Tomas", surname="Tardio", sex="M", birth_year=1950, living="no"
+    )
+    add_person_milestone(
+        conn,
+        person_id=late.id,
+        event_type="residence",
+        event_date="1950",
+        value="Resistencia, Chaco, Argentina",
+    )
+
+    res = client.get("/api/map/world-data?max_year=1900")
+    assert res.status_code == 200
+    data = res.json()
+    assert len(data["places"]) == 1
+    assert data["places"][0]["event_count"] == 2
+    assert data["trajectories"] == []
+    assert data["corridors"] == []
+    assert data["summary"]["total_mapped_people"] == 1

@@ -140,6 +140,33 @@ def test_missing_identity_candidate_is_a_404(tmp_path: Path) -> None:
     assert response.status_code == 404
 
 
+def test_candidate_whose_person_was_removed_is_a_409(tmp_path: Path) -> None:
+    db = tmp_path / "identity.db"
+    init_database(db)
+    person_a, person_b = seed_people(db)
+    client = TestClient(create_app(db))
+    created = client.post(
+        "/api/identity/merge-candidates",
+        json={
+            "person_a_id": person_a,
+            "person_b_id": person_b,
+            "provider_id": "openarchieven",
+            "source_reference": "openarchieven:record-42",
+            "signals": SIGNALS,
+            "reason": "the archival record raised a candidate",
+        },
+    )
+    assert created.status_code == 201, created.text
+    candidate_id = created.json()["candidate"]["id"]
+
+    removed = client.delete(f"/api/tree/authoring/persons/{person_b}")
+    assert removed.status_code == 200
+
+    entry = client.get(f"/api/identity/merge-candidates/queue/{candidate_id}")
+    assert entry.status_code == 409
+    assert "missing person" in entry.json()["detail"]
+
+
 def test_low_score_and_empty_reason_are_refused(tmp_path: Path) -> None:
     db = tmp_path / "identity.db"
     init_database(db)

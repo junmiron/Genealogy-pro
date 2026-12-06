@@ -41,8 +41,27 @@ def test_geocode_fallback_and_none() -> None:
     assert geocode_place(None) is None
     assert geocode_place("") is None
     assert geocode_place("Lugar Desconocido 12345") is None
+    assert geocode_place(" , ; ") is None
 
     # Country fallback
     country_only = geocode_place("República de Polonia")
     assert country_only is not None
     assert country_only.country_code == "PL"
+
+
+def test_geocode_matches_a_bare_town_a_split_name_and_a_bare_country() -> None:
+    # A single token that is a gazetteer key resolves without any parsing.
+    direct = geocode_place("Albox")
+    assert direct is not None
+    assert direct.country_code == "ES"
+    assert direct.canonical_name.startswith("Albox")
+
+    # The comma splits the parts, so only the whole string still holds the key.
+    split = geocode_place("New, York")
+    assert split is not None
+    assert split.country_code == "US"
+
+    # A bare country name reaches the country fallback.
+    country = geocode_place("Spain")
+    assert country is not None
+    assert country.country_code == "ES"

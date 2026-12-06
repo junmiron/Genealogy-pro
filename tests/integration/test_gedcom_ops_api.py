@@ -50,3 +50,22 @@ def test_gedcom_inspect_and_import_api(tmp_path: Path):
     real_data = resp_real.json()
     assert real_data["success"] is True
     assert real_data["created_counts"]["person"] >= 1
+
+
+def test_gedcom_api_reads_a_local_file_and_refuses_missing_input(tmp_path: Path) -> None:
+    client = TestClient(create_app(tmp_path / "test_gedcom.db"))
+    gedcom_file = tmp_path / "family.ged"
+    gedcom_file.write_text(SAMPLE_GEDCOM, encoding="utf-8")
+
+    inspected = client.post("/api/gedcom/inspect", json={"file_path": str(gedcom_file)})
+    assert inspected.status_code == 200
+    assert inspected.json()["file_name"] == "family.ged"
+    assert inspected.json()["total_persons"] == 1
+
+    missing = client.post("/api/gedcom/inspect", json={"file_path": str(tmp_path / "absent.ged")})
+    assert missing.status_code == 404
+    assert "no existe" in missing.json()["detail"]
+
+    blank = client.post("/api/gedcom/inspect", json={"gedcom_content": "   "})
+    assert blank.status_code == 422
+    assert "file_path" in blank.json()["detail"]

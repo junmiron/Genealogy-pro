@@ -63,6 +63,15 @@ def test_workspace_api_lifecycle(tmp_path: Path) -> None:
     assert res.json()["status"] == "ok"
     assert res.json()["deleted_tree_id"] == "chaco-miron"
 
+    # 7. A name with nothing to slug still gets an identifier
+    res = client.post("/api/workspace/trees", json={"name": "!!!"})
+    assert res.status_code == 201
+    assert res.json()["id"].startswith("tree-")
+
+    # 8. Deleting a tree that does not exist is a 404
+    res = client.delete("/api/workspace/trees/no-such-tree")
+    assert res.status_code == 404
+
 
 def test_custom_sources_api(tmp_path: Path) -> None:
     db_path = tmp_path / "test.db"
@@ -99,6 +108,17 @@ def test_custom_sources_api(tmp_path: Path) -> None:
     )
     assert res.status_code == 200
     assert res.json()["search_url"] == "https://pares.cultura.gob.es/inicio.html?txt_buscar=Miron"
+
+    # A format-url lookup walks the list and then reports the source as missing
+    res = client.post(
+        "/api/sources/custom/CSR-missing/format-url",
+        json={"surname": "Miron"},
+    )
+    assert res.status_code == 404
+
+    # Deleting a source that is not there is a 404
+    res = client.delete("/api/sources/custom/CSR-missing")
+    assert res.status_code == 404
 
     # Delete custom source
     res = client.delete(f"/api/sources/custom/{source_id}")
@@ -219,6 +239,17 @@ def test_direct_tree_authoring_api(tmp_path: Path) -> None:
     res = client.delete(f"/api/tree/authoring/persons/{father['id']}")
     assert res.status_code == 200
     assert res.json()["deleted_person_id"] == father["id"]
+
+
+def test_person_creation_needs_a_given_name_or_surname(tmp_path: Path) -> None:
+    client = TestClient(create_app(tmp_path / "test.db"))
+
+    res = client.post(
+        "/api/tree/authoring/persons",
+        json={"given_name": "  ", "surname": ""},
+    )
+    assert res.status_code == 422
+    assert "given name or surname" in res.json()["detail"]
 
 
 def test_tree_consistency_api(tmp_path: Path) -> None:
