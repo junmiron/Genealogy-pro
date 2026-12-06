@@ -32,6 +32,7 @@ from genealogy_pro.evidence.tree_view import (
     DEFAULT_TREE_GENERATIONS,
     MAX_TREE_NODES,
     TreeLayout,
+    TreeNode,
     TreeView,
     build_tree_view,
 )
@@ -164,7 +165,8 @@ def load_tree(
             SELECT DISTINCT cr_other.person_id
             FROM claim c
             JOIN claim_role cr_me ON cr_me.claim_id = c.id AND cr_me.person_id = :person_id
-            JOIN claim_role cr_other ON cr_other.claim_id = c.id AND cr_other.person_id != :person_id
+            JOIN claim_role cr_other
+              ON cr_other.claim_id = c.id AND cr_other.person_id != :person_id
             WHERE c.tombstoned_at IS NULL
               AND c.claim_type = 'marriage'
               AND cr_me.role IN ('husband', 'wife', 'spouse')
@@ -182,7 +184,6 @@ def load_tree(
         node_ids = {n.person_id for n in updated_nodes}
         for idx, node in enumerate(updated_nodes):
             if node.person_id in marriage_spouses and node.relation != "spouse":
-                from genealogy_pro.evidence.tree_view import TreeNode
                 updated_nodes[idx] = TreeNode(
                     person_id=node.person_id,
                     label=node.label,
@@ -198,7 +199,6 @@ def load_tree(
             if s_id not in node_ids:
                 s_person = repository.get(s_id)
                 if s_person is not None:
-                    from genealogy_pro.evidence.tree_view import TreeNode
                     updated_nodes.append(
                         TreeNode(
                             person_id=s_person.id,

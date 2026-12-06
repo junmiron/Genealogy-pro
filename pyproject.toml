@@ -93,6 +93,12 @@ module = [
 ]
 strict = true
 
+# sentence-transformers is an optional extra and ships no type information; the embedding store
+# imports it lazily and treats its absence as "no embeddings".
+[[tool.mypy.overrides]]
+module = ["sentence_transformers", "sentence_transformers.*"]
+ignore_missing_imports = true
+
 # --- tests ---------------------------------------------------------------------
 [tool.pytest.ini_options]
 testpaths = ["tests"]

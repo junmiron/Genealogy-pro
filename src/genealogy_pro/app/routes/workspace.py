@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 
 from genealogy_pro.storage.workspace import (
     DEFAULT_WORKSPACE_DIR,
+    TreeMetadata,
     WorkspaceCatalog,
     WorkspaceError,
 )
@@ -33,7 +34,11 @@ def get_catalog(request: Request) -> WorkspaceCatalog:
 
 
 class CreateTreeRequest(BaseModel):
-    id: str | None = Field(default=None, max_length=64, description="Optional slug for the tree, auto-generated if omitted")
+    id: str | None = Field(
+        default=None,
+        max_length=64,
+        description="Optional slug for the tree, auto-generated if omitted",
+    )
     name: str = Field(..., min_length=1, max_length=255, description="Display name for the tree")
     description: str = Field(default="", max_length=1000)
     active_pack: str | None = Field(default=None, description="Optional region pack ID")
@@ -53,6 +58,23 @@ class TreeResponse(BaseModel):
     is_active: bool
 
 
+def _tree_response(tree: TreeMetadata) -> TreeResponse:
+    """Project stored metadata into the wire model field by field, so types are checked."""
+    return TreeResponse(
+        id=tree.id,
+        name=tree.name,
+        description=tree.description,
+        db_path=tree.db_path,
+        media_dir=tree.media_dir,
+        created_at=tree.created_at,
+        updated_at=tree.updated_at,
+        active_pack=tree.active_pack,
+        person_count=tree.person_count,
+        source_count=tree.source_count,
+        is_active=tree.is_active,
+    )
+
+
 def build_workspace_router() -> APIRouter:
     router = APIRouter(prefix="/api/workspace", tags=["workspace"])
 
@@ -65,14 +87,14 @@ def build_workspace_router() -> APIRouter:
         catalog: Annotated[WorkspaceCatalog, Depends(get_catalog)],
     ) -> list[TreeResponse]:
         trees = catalog.list_trees()
-        return [TreeResponse(**t.to_dict()) for t in trees]
+        return [_tree_response(t) for t in trees]
 
     @router.get("/trees/active", response_model=TreeResponse, summary="Get currently active tree")
     def get_active_tree(
         catalog: Annotated[WorkspaceCatalog, Depends(get_catalog)],
     ) -> TreeResponse:
         active = catalog.get_active_tree()
-        return TreeResponse(**active.to_dict())
+        return _tree_response(active)
 
     @router.post(
         "/trees",
@@ -85,14 +107,16 @@ def build_workspace_router() -> APIRouter:
         catalog: Annotated[WorkspaceCatalog, Depends(get_catalog)],
     ) -> TreeResponse:
         try:
-            tree_id = req.id.strip().lower() if req.id and req.id.strip() else _auto_tree_id(req.name)
+            tree_id = (
+                req.id.strip().lower() if req.id and req.id.strip() else _auto_tree_id(req.name)
+            )
             tree = catalog.create_tree(
                 tree_id=tree_id,
                 name=req.name,
                 description=req.description,
                 active_pack=req.active_pack,
             )
-            return TreeResponse(**tree.to_dict())
+            return _tree_response(tree)
         except WorkspaceError as exc:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
@@ -109,7 +133,7 @@ def build_workspace_router() -> APIRouter:
         try:
             tree = catalog.set_active_tree(tree_id)
             request.app.state.db_path = Path(tree.db_path)
-            return TreeResponse(**tree.to_dict())
+            return _tree_response(tree)
         except WorkspaceError as exc:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
 

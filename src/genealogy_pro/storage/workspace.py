@@ -14,7 +14,7 @@ import sqlite3
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Final
+from typing import Final, cast
 
 from genealogy_pro.storage.engine import connect
 from genealogy_pro.storage.migrator import init_database
@@ -65,14 +65,12 @@ class WorkspaceCatalog:
         if not self.config_path.exists():
             default_db = Path("data/genealogy.db")
             tree_db_path = (
-                default_db
-                if default_db.exists()
-                else (self.root_dir / DEFAULT_TREE_ID / "tree.db")
+                default_db if default_db.exists() else (self.root_dir / DEFAULT_TREE_ID / "tree.db")
             )
             tree_media_dir = self.root_dir / DEFAULT_TREE_ID / "media"
 
             now = datetime.now(UTC).isoformat()
-            initial_config = {
+            initial_config: dict[str, object] = {
                 "active_tree_id": DEFAULT_TREE_ID,
                 "trees": {
                     DEFAULT_TREE_ID: {
@@ -91,7 +89,9 @@ class WorkspaceCatalog:
 
     def _load_config(self) -> dict[str, object]:
         try:
-            return json.loads(self.config_path.read_text(encoding="utf-8"))
+            return cast(
+                "dict[str, object]", json.loads(self.config_path.read_text(encoding="utf-8"))
+            )
         except (json.JSONDecodeError, OSError) as exc:
             msg = f"Failed to read workspace config at {self.config_path}: {exc}"
             raise WorkspaceError(msg) from exc

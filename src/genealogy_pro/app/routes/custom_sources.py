@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 
 from genealogy_pro.app.deps import get_connection
-from genealogy_pro.providers.custom import CustomSourceStore
+from genealogy_pro.providers.custom import CustomSourceStore, CustomWebSource
 
 
 class CreateCustomSourceRequest(BaseModel):
@@ -43,6 +43,22 @@ class FormatSearchUrlRequest(BaseModel):
     place: str = ""
 
 
+def _source_response(source: CustomWebSource) -> CustomSourceResponse:
+    """Project a stored source into the wire model field by field, so types are checked."""
+    return CustomSourceResponse(
+        id=source.id,
+        name=source.name,
+        base_url=source.base_url,
+        search_url_template=source.search_url_template,
+        country=source.country,
+        record_types=list(source.record_types),
+        tier=source.tier,
+        description=source.description,
+        notes=source.notes,
+        created_at=source.created_at,
+    )
+
+
 def build_custom_sources_router() -> APIRouter:
     router = APIRouter(prefix="/api/sources/custom", tags=["custom_sources"])
 
@@ -55,7 +71,7 @@ def build_custom_sources_router() -> APIRouter:
         conn: Annotated[sqlite3.Connection, Depends(get_connection)],
     ) -> list[CustomSourceResponse]:
         store = CustomSourceStore(conn)
-        return [CustomSourceResponse(**s.to_dict()) for s in store.list_sources()]
+        return [_source_response(s) for s in store.list_sources()]
 
     @router.post(
         "",
@@ -79,7 +95,7 @@ def build_custom_sources_router() -> APIRouter:
                 description=req.description,
                 notes=req.notes,
             )
-            return CustomSourceResponse(**source.to_dict())
+            return _source_response(source)
         except ValueError as exc:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 

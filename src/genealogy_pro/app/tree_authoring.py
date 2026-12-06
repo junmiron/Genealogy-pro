@@ -14,6 +14,7 @@ from typing import Any, Final
 
 from genealogy_pro.domain.entities import (
     Claim,
+    ClaimRole,
     Evidence,
     Person,
     Provider,
@@ -33,7 +34,6 @@ from genealogy_pro.normalization.names import parse_name
 from genealogy_pro.storage.repositories import (
     ClaimAttachments,
     ClaimRepository,
-    ClaimRole,
     EvidenceRepository,
     PersonRepository,
     ProviderRepository,
@@ -133,9 +133,7 @@ def create_person_canvas(  # noqa: PLR0913
 
     person_id = new_id(IdPrefix.PERSON)
     living_val = (
-        TriState(living.lower())
-        if living.lower() in ("yes", "no", "unknown")
-        else TriState.UNKNOWN
+        TriState(living.lower()) if living.lower() in ("yes", "no", "unknown") else TriState.UNKNOWN
     )
 
     person = Person(
@@ -513,19 +511,21 @@ def get_person_relationships(
             label = "Relación"
             rel_role = "other"
 
-        results.append({
-            "claim_id": claim_id,
-            "claim_type": claim_type,
-            "role": rel_role,
-            "label": label,
-            "person_id": other_id,
-            "name": other_name,
-            "sex": other_sex,
-            "birth_year": by,
-            "death_year": dy,
-            "lifespan": lifespan,
-            "event_date": r["event_date"],
-        })
+        results.append(
+            {
+                "claim_id": claim_id,
+                "claim_type": claim_type,
+                "role": rel_role,
+                "label": label,
+                "person_id": other_id,
+                "name": other_name,
+                "sex": other_sex,
+                "birth_year": by,
+                "death_year": dy,
+                "lifespan": lifespan,
+                "event_date": r["event_date"],
+            }
+        )
 
     return results
 

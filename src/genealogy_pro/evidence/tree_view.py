@@ -70,6 +70,15 @@ _RELATIONS: Final[Mapping[tuple[int, int], str]] = {
     (2, 2): "cousin",
 }
 
+#: Reach words used only when the walk descended to the target: the same (up, down) measured from
+#: below is a marriage, not a blood line -- (1, 1) is a spouse here, and a sibling in _RELATIONS.
+_DOWN_RELATIONS: Final[Mapping[tuple[int, int], str]] = {
+    (1, 1): "spouse",
+    (2, 1): "parent-in-law",
+    (1, 2): "child's spouse",
+    (1, 3): "grandchild's spouse",
+}
+
 
 @dataclass(frozen=True, slots=True)
 class TreeLink:
@@ -231,10 +240,7 @@ def build_tree_view(
         root_label=_label(root_id, layout.people),
         generations=layout.generations,
         band_floor=policy.tree_band_floor,
-        nodes=tuple(
-            _node(item[0], item[1:], drawn, caveats, layout.people)
-            for item in shown
-        ),
+        nodes=tuple(_node(item[0], item[1:], drawn, caveats, layout.people) for item in shown),
         links=tuple(
             link for link in drawn if link.child_id in shown_ids and link.parent_id in shown_ids
         ),
@@ -309,7 +315,7 @@ def _adjacency(links: Iterable[TreeLink]) -> dict[str, list[tuple[str, int, int]
 def _breadth_first_walk(
     root_id: str, adjacency: Mapping[str, list[tuple[str, int, int]]]
 ) -> tuple[tuple[str, int, int, str], ...]:
-    """Everyone connected to the root, nearest first, carrying (steps up, steps down, branch direction).
+    """Everyone connected to the root, nearest first, carrying (up, down, branch direction).
 
     Neighbours are visited in person-id order. That single sort is the determinism: without it the
     node order follows whatever row sequence the query returned, and two runs of the same tree
@@ -338,15 +344,13 @@ def _breadth_first_walk(
 
 def _node(
     person_id: str,
-    position: tuple[int, ...],
+    position: tuple[int, int, str],
     links: tuple[TreeLink, ...],
     caveats: Mapping[str, str],
     people: Mapping[str, Person],
 ) -> TreeNode:
     """One tree node: where it sits, how it relates to the root, and which lines attach it."""
-    up = position[0]
-    down = position[1]
-    branch_dir = position[2] if len(position) > 2 else "up"
+    up, down, branch_dir = position
     own_parentage = tuple(
         sorted(
             (link for link in links if link.child_id == person_id),
@@ -374,14 +378,9 @@ def _relation_name(up: int, down: int, branch_dir: str = "up") -> str:
     if (up, down) == (0, 0):
         return "self"
     if branch_dir == "down":
-        if (up, down) == (1, 1):
-            return "spouse"
-        if (up, down) == (2, 1):
-            return "parent-in-law"
-        if (up, down) == (1, 2):
-            return "child's spouse"
-        if (up, down) == (1, 3):
-            return "grandchild's spouse"
+        reached_by_marriage = _DOWN_RELATIONS.get((up, down))
+        if reached_by_marriage is not None:
+            return reached_by_marriage
     named = _RELATIONS.get((up, down))
     if named is not None:
         return named
