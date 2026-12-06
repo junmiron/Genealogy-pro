@@ -131,6 +131,8 @@ root and `docs/`. Do not create `docs/designs/` or a `SITEMAP.md`.
 - `tasks/todo.md`, `tasks/plan.md`, `tasks/plan-gate-trust-2026-11-19.md` — legacy ledger; do not add new items. Retire via a follow-up OpenSpec change that decides the gate-claim source.
 - `docs/adrs/` — home for architecture decision records, created only on explicit human request. Change-level decisions stay in the change `design.md`.
 
+The same exceptions are allowlisted in `scripts/check_workspace.py`; when an exception is removed, remove it in both places together.
+
 On explicit request only: the project's own `README.md`, an already existing
 docs folder, and the directory contracts of section 7.
 
@@ -152,9 +154,14 @@ This policy applies in opencode and Hermes Agent, and to every subagent.
 
 ## 7. EGM and OpenSpec
 
-EGM skills are started only by the human. Agents MUST NOT start, chain or
-schedule them, or answer their gate prompts. The harness is set to ask first
-(opencode `egm-*` skills) or to manual activation (Hermes `hermes-egm`).
+EGM skills run only with explicit human authorization. The human's message
+names the skill and the target (for example "run egm-bootstrap on `src/foo`").
+Authorization covers that one run: not other subtrees, and not follow-up
+skills the run offers. Agents MUST NOT start EGM skills on their own
+initiative, chain or schedule them, or answer the skill's own approval
+questions (for example more than 15 directories): pass those to the human.
+The harness asks before loading `egm-*` skills (opencode) or uses manual
+activation (Hermes `hermes-egm`).
 
 EGM writes to the working directory or "the harness's artifact directory" and
 finalizes into `docs/designs/`. This policy is that artifact directory. The
