@@ -66,4 +66,3 @@ def test_search_sources_with_filters(tmp_path: Path) -> None:
     for h in hits:
         assert h["country"] == "ES"
         assert "Miron" in h["search_url"]
-

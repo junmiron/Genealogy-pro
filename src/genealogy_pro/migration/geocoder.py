@@ -56,7 +56,6 @@ GENEALOGICAL_GAZETTEER: Final[dict[str, GeoCoordinate]] = {
     "posadas": GeoCoordinate(-27.3621, -55.8961, "Posadas, Misiones", "AR", "Misiones"),
     "misiones": GeoCoordinate(-27.0000, -55.0000, "Misiones", "AR", "Misiones"),
     "argentina": GeoCoordinate(-34.6037, -58.3816, "Argentina", "AR"),
-
     # --- Spain (España) ---
     "albox": GeoCoordinate(37.3897, -2.1469, "Albox, Almería", "ES", "Andalucía"),
     "almeria": GeoCoordinate(36.8381, -2.4597, "Almería", "ES", "Andalucía"),
@@ -77,7 +76,6 @@ GENEALOGICAL_GAZETTEER: Final[dict[str, GeoCoordinate]] = {
     "cadiz": GeoCoordinate(36.5271, -6.2886, "Cádiz (Puerto de Indias)", "ES", "Andalucía"),
     "espana": GeoCoordinate(40.4168, -3.7038, "España", "ES"),
     "spain": GeoCoordinate(40.4168, -3.7038, "España", "ES"),
-
     # --- Poland & Historic Galicia (Polonia / Galicja Wschodnia) ---
     "dryszczow": GeoCoordinate(
         49.2700, 25.1300, "Dryszczów (Drishchiv / Brzeżany)", "PL", "Tarnopolskie"
@@ -101,7 +99,6 @@ GENEALOGICAL_GAZETTEER: Final[dict[str, GeoCoordinate]] = {
     "polonia": GeoCoordinate(52.2297, 21.0122, "Polska (Polonia)", "PL"),
     "poland": GeoCoordinate(52.2297, 21.0122, "Polska (Polonia)", "PL"),
     "polska": GeoCoordinate(52.2297, 21.0122, "Polska (Polonia)", "PL"),
-
     # --- Italy (Italia) ---
     "genova": GeoCoordinate(44.4056, 8.9463, "Genova (Porto d'Emigrazione)", "IT", "Liguria"),
     "genoa": GeoCoordinate(44.4056, 8.9463, "Genova", "IT", "Liguria"),
@@ -121,7 +118,6 @@ GENEALOGICAL_GAZETTEER: Final[dict[str, GeoCoordinate]] = {
     "lucca": GeoCoordinate(43.8429, 10.5027, "Lucca, Toscana", "IT", "Toscana"),
     "italia": GeoCoordinate(41.9028, 12.4964, "Italia", "IT"),
     "italy": GeoCoordinate(41.9028, 12.4964, "Italia", "IT"),
-
     # --- United States (EE.UU.) ---
     "new york": GeoCoordinate(40.7128, -74.0060, "New York", "US", "NY"),
     "ellis island": GeoCoordinate(40.6995, -74.0397, "Ellis Island Port of Entry", "US", "NY"),
@@ -133,7 +129,6 @@ GENEALOGICAL_GAZETTEER: Final[dict[str, GeoCoordinate]] = {
     "united states": GeoCoordinate(37.0902, -95.7129, "United States", "US"),
     "eeuu": GeoCoordinate(37.0902, -95.7129, "Estados Unidos", "US"),
     "usa": GeoCoordinate(37.0902, -95.7129, "United States", "US"),
-
     # --- Other European Emigration Ports & Origins ---
     "hamburg": GeoCoordinate(53.5511, 9.9937, "Hamburg (Auswandererhafen)", "DE", "Hamburg"),
     "bremen": GeoCoordinate(53.0793, 8.8017, "Bremen / Bremerhaven", "DE", "Bremen"),
@@ -160,28 +155,30 @@ GENEALOGICAL_GAZETTEER: Final[dict[str, GeoCoordinate]] = {
 }
 
 
-COUNTRY_KEYS: Final[frozenset[str]] = frozenset({
-    "argentina",
-    "espana",
-    "spain",
-    "polonia",
-    "poland",
-    "polska",
-    "italia",
-    "italy",
-    "united states",
-    "eeuu",
-    "usa",
-    "ukraine",
-    "ucrania",
-    "germany",
-    "alemania",
-    "france",
-    "francia",
-    "uruguay",
-    "brasil",
-    "brazil",
-})
+COUNTRY_KEYS: Final[frozenset[str]] = frozenset(
+    {
+        "argentina",
+        "espana",
+        "spain",
+        "polonia",
+        "poland",
+        "polska",
+        "italia",
+        "italy",
+        "united states",
+        "eeuu",
+        "usa",
+        "ukraine",
+        "ucrania",
+        "germany",
+        "alemania",
+        "france",
+        "francia",
+        "uruguay",
+        "brasil",
+        "brazil",
+    }
+)
 
 
 def _match_specific(folded: str, parts: list[str]) -> GeoCoordinate | None:

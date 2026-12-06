@@ -213,8 +213,7 @@ class TreeConsistencyChecker:
                             person_id=pid,
                             person_name=name,
                             message=(
-                                f"Lived to {age} years ({byear} - {dyear}). "
-                                "Verify primary sources."
+                                f"Lived to {age} years ({byear} - {dyear}). Verify primary sources."
                             ),
                         )
                     )

@@ -5,9 +5,7 @@ from genealogy_pro.migration.geocoder import geocode_place
 
 def test_geocode_known_genealogical_places() -> None:
     # 1. Polish/Ukrainian partition-era place from MyHeritage sample
-    pl_coord = geocode_place(
-        "Dryszczów, Podhajce, Tarnopolskie, Polonia (Ahora Brzeżany, Ukrania)"
-    )
+    pl_coord = geocode_place("Dryszczów, Podhajce, Tarnopolskie, Polonia (Ahora Brzeżany, Ukrania)")
     assert pl_coord is not None
     assert pl_coord.country_code == "PL"
     assert pl_coord.latitude == 49.27

@@ -255,4 +255,3 @@ def test_tree_consistency_api(tmp_path: Path) -> None:
     anomaly = next(f for f in report["findings"] if f["code"] == "DEATH_BEFORE_BIRTH")
     assert anomaly["person_name"] == "Traveler, Time"
     assert "1920" in anomaly["message"]
-

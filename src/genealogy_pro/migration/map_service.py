@@ -173,11 +173,9 @@ def _build_trajectories_and_corridors(
 
     corridors: list[MigrationCorridor] = []
     for (from_name, to_name, from_lat, from_lng, to_lat, to_lng), people in corridor_counts.items():
-        corridor_id = (
-            f"COR-{from_lat:.1f}_{from_lng:.1f}->{to_lat:.1f}_{to_lng:.1f}"
-            .replace(".", "_")
-            .replace("-", "n")
-        )
+        corridor_id = f"COR-{from_lat:.1f}_{from_lng:.1f}->{to_lat:.1f}_{to_lng:.1f}".replace(
+            ".", "_"
+        ).replace("-", "n")
         from_country = next(
             (
                 p.country_code
@@ -187,11 +185,7 @@ def _build_trajectories_and_corridors(
             "",
         )
         to_country = next(
-            (
-                p.country_code
-                for p in place_nodes
-                if p.latitude == to_lat and p.longitude == to_lng
-            ),
+            (p.country_code for p in place_nodes if p.latitude == to_lat and p.longitude == to_lng),
             "",
         )
         corridors.append(
