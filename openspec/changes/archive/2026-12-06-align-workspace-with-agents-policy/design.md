@@ -88,9 +88,14 @@ Tolerated (warning only): `.tox`, `.nox`. Redirected caches (`.pytest_cache`, `.
 | `tasks/` dir + `tasks/todo.md`, `tasks/plan.md`, `tasks/plan-gate-trust-2026-11-19.md` | Retire via follow-up OpenSpec change that decides whether OpenSpec `tasks.md` replaces `todo.md` as gate-claim source. Until then do not add new items to `todo.md`. |
 | `docs/adrs/` | Permanent exception (ADR home, explicit human request only). |
 
-## Out-of-scope follow-ups
+## Follow-ups (full list, approved with changes 2026-12-06)
 
-- Backfill `openspec/specs/` from `SPEC.md` and `CAPABILITY-MAP.md`; delete them after that change is archived.
-- Retire `tasks/` ledger into OpenSpec changes, including the gate-claim-source decision (`tasks/todo.md` vs OpenSpec task artifacts / `scripts/check_gate_claims.py` source).
-- EGM bootstrap (phase 4, human-run) and drift report (phase 5, human-run).
-- If `debug.log` reappears, identify the external Chromium/IDE launcher using repo root as working dir and redirect it.
+Authoritative copy (working copy: `.scratch/changes/_pending/follow-ups-plan.md`).
+
+1. **`backfill-specs` (first, required).** Batches of at most 2-3 capabilities, ordered by upcoming work. First batch design.md classifies each `SPEC.md` section as `requirement`/`design`/`drop` with a coverage checklist. Retire `SPEC.md` and `CAPABILITY-MAP.md` only when every section is mapped or dropped. Verify each requirement against code or tests; list untested scenarios in `tasks.md`. After batch 1 is archived, human may authorize an EGM drift trial on that capability. Remove SPEC/CAPABILITY-MAP exceptions from `AGENTS.md` and `scripts/check_workspace.py` in the same change that deletes those root files.
+2. **`retire-tasks-ledger` (second, required).** Do not edit ADRs (`docs/adrs/ADR-009`, `ADR-011`, `ADR-012` refs remain). Default design: `CHANGELOG.md` becomes the single claim source; prove checker with old-vs-new verdicts on same state before switching. Known refs to handle: `scripts/check_gate_claims.py`, `scripts/gate.py`, `README.md` (ADRs unchanged). Far-future open items go to issue tracker; only near-term ones become OpenSpec changes. Interim: each follow-up completion gets a `CHANGELOG.md` entry naming the run/artifact. Remove `tasks/` exception from `AGENTS.md` and `scripts/check_workspace.py` only when replacement is in place.
+3. **`wire-workspace-check` (small, required).** `scripts/check_workspace.py --strict` is not run by `scripts/gate.py` or `.github/workflows/gates.yml` (confirmed). Propose a small change to wire it into Tier 2 gate/CI without changing gate semantics.
+4. **`expand-source-contracts` (optional).** Only for directories in a backfill's scope; no full symbol lists. Source: `.scratch/reports/drift/2026-12-06_DRIFT_REPORT.md` (compact notes: normalization, packs, retrieval, providers, ai, domain, storage, evidence, gedcom, app, app/routes, gedcom/parse, gedcom/serialize).
+5. **`debug-log-reappearance` (conditional).** Only if `debug.log` returns to repo root; identify launcher and redirect output/working dir.
+
+**Confirmed (2026-12-06):** `IDEA.md` was deleted by explicit request and has no OpenSpec proposal. `scripts/gate.py` and CI do not run `check_workspace.py --strict`.

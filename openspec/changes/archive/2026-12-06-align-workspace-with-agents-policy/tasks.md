@@ -37,23 +37,23 @@
 
 ## 5. Drift (human runs EGM drift report)
 
-- [ ] 5.1 Drift on the contract files, fix, re-run (max 2 rounds); verify each report is in `.scratch/reports/drift/`
-- [ ] 5.2 Drift on an existing `docs/designs/` if present; verify the report is filed
-- [ ] 5.3 Drift on one `openspec/specs/` capability as a trial if specs exist; verify the report is filed
-- [ ] 5.4 Triage findings and record follow-ups in `design.md`; verify every finding has an action
-- [ ] 5.5 Gate G3: human approves the triage and follow-up list; verify the approval is recorded
+- [x] 5.1 Drift on the contract files, fix, re-run (max 2 rounds); verify each report is in `.scratch/reports/drift/` — one pass over 24 contracts; report `.scratch/reports/drift/2026-12-06_DRIFT_REPORT.md` (11 compact-contract notes, no symbol mismatches). No fixes applied; expansion deferred to follow-up.
+- [ ] 5.2 Drift on an existing `docs/designs/` if present; verify the report is filed — `docs/designs/` not present
+- [ ] 5.3 Drift on one `openspec/specs/` capability as a trial if specs exist; verify the report is filed — no specs yet (follow-up backfill-specs batch 1)
+- [x] 5.4 Triage findings and record follow-ups in `design.md`; verify every finding has an action — follow-up list recorded in `design.md` (approved with changes)
+- [x] 5.5 Gate G3: human approves the triage and follow-up list; verify the approval is recorded — approved with changes (2026-12-06): backfill-specs first, retire-tasks-ledger second, wire-workspace-check added, expand-source-contracts optional; follow-up list copied into `design.md`.
 
 ## 6. Verify
 
-- [ ] 6.1 Run Tier 2 after the final edit, including `python scripts/check_workspace.py --strict`; verify all commands exit 0 and record the counts
-- [ ] 6.2 Confirm the root, `openspec/` and `docs/` match the allowlist; verify `git status --ignored` shows nothing unexpected
-- [ ] 6.3 Confirm tool output lands under `.scratch/`; verify nothing new appeared in the root, `docs/` or outside the repository
+- [x] 6.1 Run Tier 2 after the final edit, including `python scripts/check_workspace.py --strict`; verify all commands exit 0 and record the counts — `check_workspace.py --strict` exit 0 (0 errors, 0 warnings); `uv run python scripts/gate.py --full` exit 0, GREEN, 2696 passed, 347.2s, record `.scratch/gate-records/20261206T174217Z.json`
+- [x] 6.2 Confirm the root, `openspec/` and `docs/` match the allowlist; verify `git status --ignored` shows nothing unexpected — only `openspec/changes/align-workspace-with-agents-policy/design.md` modified; ignored entries are `.hypothesis/`, `.scratch/`, `.venv/`, `data/`, `__pycache__` dirs
+- [x] 6.3 Confirm tool output lands under `.scratch/`; verify nothing new appeared in the root, `docs/` or outside the repository — caches under `.scratch/cache/{mypy,pytest,ruff}`, coverage at `.scratch/coverage.json` / `.scratch/.coverage`, gate records under `.scratch/gate-records/`; no root cache/coverage/log reappeared
 
 ## 7. Close
 
-- [ ] 7.1 Empty `.scratch/tmp/`; verify the directory is empty
-- [ ] 7.2 Gate G4: human approves the final diff, the evidence report and permanent deletion of the quarantine; verify the approval is recorded
-- [ ] 7.3 Delete `.scratch/changes/align-workspace-with-agents-policy/`; verify the path no longer exists
+- [x] 7.1 Empty `.scratch/tmp/`; verify the directory is empty - empty
+- [x] 7.2 Gate G4: human approves the final diff, the evidence report and permanent deletion of the quarantine; verify the approval is recorded — approved by human (2026-12-06), quarantine deletion approved
+- [x] 7.3 Delete `.scratch/changes/align-workspace-with-agents-policy/`; verify the path no longer exists — deleted (included quarantine)
 - [ ] 7.4 Archive the change with the OpenSpec archive command; verify `openspec list` no longer shows it as active
 
 ## Workflow follow-up
