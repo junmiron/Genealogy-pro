@@ -30,12 +30,23 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 .pytest_cache/
+.hypothesis/
 htmlcov/
 .coverage
 coverage.json
 coverage.xml
 .cov_final.json
 .scratch/
+*.log
+/debug.log
+
+# --- EGM safety net (strays belong in .scratch/; see AGENTS.md) ---
+/concepts_brief.md
+/discussion_summary.md
+/design_draft.md
+/consolidated_review_report.md
+/goldfish_review_report.md
+/*_DRIFT_REPORT.md
 
 # --- node / vite ---
 node_modules/

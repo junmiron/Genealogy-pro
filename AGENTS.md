@@ -126,6 +126,12 @@ decisions. MUST NOT create plans, designs, notes, ADRs, TODO lists, drafts or
 reports as files outside the locations in section 2, including the repository
 root and `docs/`. Do not create `docs/designs/` or a `SITEMAP.md`.
 
+**Temporary exceptions (each has a removal condition; remove the entry when met):**
+- `SPEC.md`, `CAPABILITY-MAP.md` — keep at root until the spec-backfill change is archived; then delete.
+- `IDEA.md` — keep until an OpenSpec propose change exists for it; then delete.
+- `tasks/todo.md`, `tasks/plan.md`, `tasks/plan-gate-trust-2026-11-19.md` — legacy ledger; do not add new items. Retire via a follow-up OpenSpec change that decides the gate-claim source.
+- `docs/adrs/` — home for architecture decision records, created only on explicit human request. Change-level decisions stay in the change `design.md`.
+
 On explicit request only: the project's own `README.md`, an already existing
 docs folder, and the directory contracts of section 7.
 

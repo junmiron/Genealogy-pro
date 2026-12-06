@@ -53,6 +53,7 @@ packages = ["src/genealogy_pro"]
 line-length = 100
 target-version = "py312"
 src = ["src", "tests"]
+cache-dir = ".scratch/cache/ruff"
 
 [tool.ruff.lint]
 select = [
@@ -77,6 +78,7 @@ ignore = [
 [tool.mypy]
 python_version = "3.12"
 files = ["src"]
+cache_dir = ".scratch/cache/mypy"
 check_untyped_defs = true
 disallow_incomplete_defs = true
 no_implicit_optional = true
@@ -103,11 +105,13 @@ ignore_missing_imports = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q --strict-markers"
+cache_dir = ".scratch/cache/pytest"
 filterwarnings = ["error::DeprecationWarning"]
 
 [tool.coverage.run]
 branch = true
 source = ["src/genealogy_pro"]
+data_file = ".scratch/.coverage"
 
 [tool.coverage.report]
 show_missing = true
