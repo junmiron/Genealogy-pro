@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import sqlite3
 import uuid
 from pathlib import Path
@@ -59,7 +60,8 @@ def build_document_intake_router() -> APIRouter:
                     status_code=status.HTTP_404_NOT_FOUND,
                     detail=(
                         f"No se encontró el archivo en {clean_path}. "
-                        "Verifique la ruta o utilice el explorador de archivos para cargarlo directamente."
+                        "Verifique la ruta o utilice el explorador de archivos para "
+                        "cargarlo directamente."
                     ),
                 )
         else:
@@ -78,6 +80,7 @@ def build_document_intake_router() -> APIRouter:
                 raw_text_override=payload.raw_text,
                 ai_backend=payload.ai_backend,
                 ai_base_url=payload.ai_base_url,
+                model_id=payload.model_id,
             )
         except Exception as err:
             raise HTTPException(status_code=400, detail=str(err)) from err
@@ -85,10 +88,8 @@ def build_document_intake_router() -> APIRouter:
             if staged_file is not None:
                 staged_file.unlink(missing_ok=True)
             if staged_dir is not None:
-                try:
+                with contextlib.suppress(OSError):
                     staged_dir.rmdir()
-                except OSError:
-                    pass
 
         return DocumentIntakeResponse(
             media_id=res.media_id,

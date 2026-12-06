@@ -75,7 +75,7 @@ def test_document_intake_api_modes(tmp_path: Path) -> None:
     res_missing = client.post(
         "/api/intake/document",
         json={
-            "file_path": 'C:\\non_existent_folder\\fake_image.jpg',
+            "file_path": "C:\\non_existent_folder\\fake_image.jpg",
             "document_type": "birth_certificate",
         },
     )
@@ -90,3 +90,18 @@ def test_document_intake_api_modes(tmp_path: Path) -> None:
     )
     assert res_empty.status_code == 400
     assert "explorador" in res_empty.json()["detail"]
+
+    # 5. Test passing explicit model_id and handling offline LM Studio server
+    res_model_offline = client.post(
+        "/api/intake/document",
+        json={
+            "file_content_base64": b64_str,
+            "file_name": "cert.jpg",
+            "document_type": "birth_certificate",
+            "ai_backend": "lmstudio",
+            "ai_base_url": "http://127.0.0.1:19999",
+            "model_id": "qwen2.5-vl-7b-instruct",
+        },
+    )
+    assert res_model_offline.status_code == 400
+    assert "lmstudio no disponible" in res_model_offline.json()["detail"].lower()

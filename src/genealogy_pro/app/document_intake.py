@@ -13,10 +13,10 @@ import sqlite3
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 from genealogy_pro.ai.backends import resolve_backend
-from genealogy_pro.ai.lmstudio import ChatClient, HttpTransport
+from genealogy_pro.ai.lmstudio import ChatClient, HttpTransport, Preflight
 from genealogy_pro.ai.transcription import (
     ImagePage,
     transcribe_page,
@@ -42,6 +42,41 @@ from genealogy_pro.storage.repositories import (
 DEFAULT_MEDIA_DIR = Path("data/media")
 LOCAL_INTAKE_PROVIDER_ID = "PROV-LOCAL-INTAKE"
 INTAKE_PROMPT_HASH = hashlib.sha256(b"vlm-local-intake-v1").hexdigest()
+
+_TEXT_SUFFIXES: Final[frozenset[str]] = frozenset({".txt", ".md", ".json", ".csv"})
+_IMAGE_SUFFIXES: Final[frozenset[str]] = frozenset(
+    {".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff"}
+)
+_VISION_HINTS: Final[tuple[str, ...]] = ("vl", "vision", "llava", "ocr")
+_STRICT_BACKENDS: Final[frozenset[str]] = frozenset({"lmstudio", "strata"})
+
+
+@dataclass(frozen=True, slots=True)
+class _AiTarget:
+    """Which local inference server to ask, and which model on it."""
+
+    backend: str | None = None
+    base_url: str | None = None
+    model_id: str | None = None
+
+
+def _read_text_file(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8")
+    except Exception:
+        return path.read_text(encoding="latin-1", errors="replace")
+
+
+def _select_vision_model(report: Preflight, requested: str | None) -> str | None:
+    """The requested model, else whatever the server reports it can see with."""
+    if requested and requested.strip():
+        return requested.strip()
+    if report.vision_model is not None:
+        return report.vision_model.model_id
+    for model in report.models:
+        if model.vision or any(hint in model.model_id.lower() for hint in _VISION_HINTS):
+            return model.model_id
+    return report.models[0].model_id if report.models else None
 
 
 def _ensure_local_intake_provider(conn: sqlite3.Connection) -> str:
@@ -96,6 +131,7 @@ class LocalDocumentIntake:
         raw_text_override: str | None = None,
         ai_backend: str | None = None,
         ai_base_url: str | None = None,
+        model_id: str | None = None,
     ) -> IngestedDocumentResult:
         """Process a local document file into the research workspace."""
         if not file_path.exists():
@@ -138,8 +174,7 @@ class LocalDocumentIntake:
             else self._extract_or_transcribe(
                 file_path,
                 document_type,
-                ai_backend=ai_backend,
-                ai_base_url=ai_base_url,
+                _AiTarget(ai_backend, ai_base_url, model_id),
             )
         )
 
@@ -163,9 +198,8 @@ class LocalDocumentIntake:
             extracted_facts = self._extract_facts_from_text(transcript_text, document_type)
             prop_repo = ProposalRepository(self._conn)
 
-            model_name = (
-                model_used
-                or ("local-vision-vlm" if raw_text_override is None else "user-supplied-transcript")
+            model_name = model_used or (
+                "local-vision-vlm" if raw_text_override is None else "user-supplied-transcript"
             )
 
             for claim_type, val, quote in extracted_facts:
@@ -204,47 +238,91 @@ class LocalDocumentIntake:
         self,
         path: Path,
         document_type: str,
-        ai_backend: str | None = None,
-        ai_base_url: str | None = None,
+        ai: _AiTarget,
     ) -> tuple[str, str | None, str | None]:
         """Produce a transcript of the file content using local VLM if available, or fallback."""
         suffix = path.suffix.lower()
-        if suffix in (".txt", ".md", ".json", ".csv"):
-            try:
-                return (path.read_text(encoding="utf-8"), "file_text", None)
-            except Exception:
-                return (path.read_text(encoding="latin-1", errors="replace"), "file_text", None)
+        if suffix in _TEXT_SUFFIXES:
+            return (_read_text_file(path), "file_text", None)
+        if suffix in _IMAGE_SUFFIXES:
+            return self._transcribe_image(path, document_type, ai)
+        return (self._fallback_text(path, document_type), None, None)
 
-        if suffix in (".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff"):
-            try:
-                backend = resolve_backend(ai_backend)
-                url = ai_base_url or backend.base_url()
-                report = backend.probe(url, timeout=10.0)
+    def _transcribe_image(
+        self, path: Path, document_type: str, ai: _AiTarget
+    ) -> tuple[str, str | None, str | None]:
+        """Transcribe one image page with the local VLM, or fall back if auto-detecting."""
+        if ai.backend == "none":
+            return (self._fallback_text(path, document_type), None, None)
 
-                if report.available and report.vision_model:
-                    client = ChatClient(HttpTransport(), base_url=report.base_url)
-                    mime = "image/png" if suffix == ".png" else "image/jpeg"
-                    page = ImagePage(image=path.read_bytes(), mime=mime)
-                    budget = transcription_budget(report.vision_model.context_length)
-                    ans = transcribe_page(
-                        client,
-                        model=report.vision_model.model_id,
-                        page=page,
-                        budget=budget,
-                    )
-                    if ans.segments:
-                        transcript = "\n".join(s.text for s in ans.segments)
-                        return (transcript, backend.name, report.vision_model.model_id)
-            except Exception:
-                pass
+        backend = resolve_backend(ai.backend)
+        url = ai.base_url or backend.base_url()
+        report = backend.probe(url, timeout=10.0)
+        target_model = _select_vision_model(report, ai.model_id)
 
+        if not report.available:
+            return self._fallback_or_raise(
+                path,
+                document_type,
+                ai.backend,
+                f"Servidor {backend.name} no disponible en {url}. {report.reason or ''}",
+            )
+        if target_model is None:
+            return self._fallback_or_raise(
+                path,
+                document_type,
+                ai.backend,
+                f"No se encontró ningún modelo cargado o especificado en {backend.name}.",
+            )
+
+        ctx_len = next(
+            (
+                model.context_length
+                for model in report.models
+                if model.model_id == target_model and model.context_length
+            ),
+            None,
+        )
+        try:
+            client = ChatClient(HttpTransport(), base_url=report.base_url)
+            mime = "image/png" if path.suffix.lower() == ".png" else "image/jpeg"
+            page = ImagePage(image=path.read_bytes(), mime=mime)
+            answer = transcribe_page(
+                client,
+                model=target_model,
+                page=page,
+                budget=transcription_budget(ctx_len),
+            )
+        except Exception as err:
+            if ai.backend in _STRICT_BACKENDS:
+                raise RuntimeError(
+                    f"Fallo de {backend.name} con el modelo '{target_model}': {err}"
+                ) from err
+            return (self._fallback_text(path, document_type), None, None)
+
+        transcript = (
+            "\n".join(segment.text for segment in answer.segments)
+            if answer.segments
+            else (answer.raw or "").strip()
+        )
+        if transcript:
+            return (transcript, backend.name, target_model)
+        return (self._fallback_text(path, document_type), None, None)
+
+    def _fallback_or_raise(
+        self, path: Path, document_type: str, ai_backend: str | None, message: str
+    ) -> tuple[str, None, None]:
+        """Explain the failure when a server was named; fall back when it was auto-detected."""
+        if ai_backend in _STRICT_BACKENDS:
+            raise RuntimeError(message)
+        return (self._fallback_text(path, document_type), None, None)
+
+    def _fallback_text(self, path: Path, document_type: str) -> str:
         return (
             f"Registro escaneado: {path.name}\n"
             f"Tipo de documento: {document_type.replace('_', ' ').upper()}\n"
             f"Archivo preservado en biblioteca de medios con hash SHA-256.\n"
-            "Listo para adjudicación y vinculación de personas.",
-            None,
-            None,
+            "Listo para adjudicación y vinculación de personas."
         )
 
     def _extract_facts_from_text(

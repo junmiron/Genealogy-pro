@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import {
+  AiModel,
   DeepResearchDossier,
+  fetchAiStatus,
   fetchPacksSources,
   investigatePerson,
   OpenRegisterSource,
@@ -15,9 +17,45 @@ export function DeepResearchPanel({ knownPeople = [] }: DeepResearchPanelProps) 
   const [selectedPersonId, setSelectedPersonId] = useState("");
   const [countryFilter, setCountryFilter] = useState("");
   const [aiBackend, setAiBackend] = useState("auto");
+  const [serverModels, setServerModels] = useState<AiModel[]>([]);
+  const [selectedModel, setSelectedModel] = useState<string>("");
+  const [customModel, setCustomModel] = useState<string>("");
+  const [loadingModels, setLoadingModels] = useState<boolean>(false);
   const [dossier, setDossier] = useState<DeepResearchDossier | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+
+  async function refreshModels(backendToProbe?: string) {
+    const target = backendToProbe || aiBackend;
+    if (target === "none") {
+      setServerModels([]);
+      return;
+    }
+    setLoadingModels(true);
+    try {
+      const probeTarget = target === "auto" ? undefined : target;
+      const status = await fetchAiStatus(probeTarget, undefined, true);
+      if (status.models && status.models.length > 0) {
+        setServerModels(status.models);
+        const exists = status.models.some((m) => m.model_id === selectedModel);
+        if (!exists && selectedModel !== "__custom__") {
+          const firstLoaded = status.models.find((m) => m.loaded);
+          const defaultModel = firstLoaded || status.models[0];
+          setSelectedModel(defaultModel.model_id);
+        }
+      } else {
+        setServerModels([]);
+      }
+    } catch {
+      setServerModels([]);
+    } finally {
+      setLoadingModels(false);
+    }
+  }
+
+  useEffect(() => {
+    refreshModels(aiBackend);
+  }, [aiBackend]);
 
   // Directory and quick search state
   const [sources, setSources] = useState<OpenRegisterSource[]>([]);
@@ -53,11 +91,19 @@ export function DeepResearchPanel({ knownPeople = [] }: DeepResearchPanelProps) 
     setLoading(true);
     setError("");
     setDossier(null);
+
+    const effectiveModel =
+      selectedModel === "__custom__"
+        ? customModel.trim() || undefined
+        : (selectedModel.trim() || customModel.trim() || undefined);
+
     try {
       const data = await investigatePerson(
         selectedPersonId,
         countryFilter || undefined,
-        aiBackend === "auto" ? undefined : aiBackend
+        aiBackend === "auto" ? undefined : aiBackend,
+        undefined,
+        effectiveModel
       );
       setDossier(data);
     } catch (err) {
@@ -145,6 +191,62 @@ export function DeepResearchPanel({ knownPeople = [] }: DeepResearchPanelProps) 
                 <option value="none">Heurístico / Sin IA (Reglas locales)</option>
               </select>
             </label>
+
+            {aiBackend !== "none" && (
+              <div className="model-selection-box">
+                <div className="model-header-row">
+                  <label className="model-label">
+                    <span>
+                      Modelo LLM de Síntesis:
+                      {loadingModels && <em className="loading-badge"> (detectando...)</em>}
+                    </span>
+                    {serverModels.length > 0 ? (
+                      <select
+                        aria-label="modelo llm seleccionado"
+                        value={selectedModel}
+                        onChange={(e) => setSelectedModel(e.target.value)}
+                      >
+                        <option value="">-- Automático / Primer modelo disponible --</option>
+                        {serverModels.map((m) => (
+                          <option key={m.model_id} value={m.model_id}>
+                            {m.model_id} {m.vision ? "👁️ [Visión]" : "💬 [LLM]"} {m.loaded ? "✓" : ""}
+                          </option>
+                        ))}
+                        <option value="__custom__">✏️ Escribir modelo personalizado...</option>
+                      </select>
+                    ) : (
+                      <div className="custom-model-input-group">
+                        <input
+                          type="text"
+                          aria-label="modelo llm manual"
+                          placeholder="ej. qwen2.5-7b-instruct o llama-3.1-8b"
+                          value={customModel}
+                          onChange={(e) => setCustomModel(e.target.value)}
+                        />
+                      </div>
+                    )}
+                    {selectedModel === "__custom__" && serverModels.length > 0 && (
+                      <input
+                        type="text"
+                        className="custom-model-input"
+                        placeholder="ej. qwen2.5-7b-instruct"
+                        value={customModel}
+                        onChange={(e) => setCustomModel(e.target.value)}
+                      />
+                    )}
+                  </label>
+                  <button
+                    type="button"
+                    className="btn-refresh-models"
+                    onClick={() => refreshModels()}
+                    title="Consultar modelos cargados en el servidor local"
+                    disabled={loadingModels}
+                  >
+                    🔄 {loadingModels ? "Sondeando..." : "Actualizar"}
+                  </button>
+                </div>
+              </div>
+            )}
 
             <button type="submit" className="btn-primary" disabled={loading}>
               {loading ? "Analizando y cruzando archivos..." : "🔍 Investigar Ancestro"}

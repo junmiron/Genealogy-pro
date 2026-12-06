@@ -1904,6 +1904,65 @@ button.secondary {
   font-size: 0.85rem;
 }
 
+.model-selection-box {
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.model-header-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.model-label {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.loading-badge {
+  font-size: 0.75rem;
+  color: #2563eb;
+  font-style: italic;
+  font-weight: normal;
+}
+
+.btn-refresh-models {
+  background: #e2e8f0;
+  color: #334155;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 7px 12px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  height: 35px;
+  transition: all 0.15s ease-in-out;
+}
+
+.btn-refresh-models:hover:not(:disabled) {
+  background: #cbd5e1;
+  color: #0f172a;
+}
+
+.btn-refresh-models:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.custom-model-input {
+  margin-top: 6px;
+  font-family: monospace;
+}
+
 .ingest-mode-tabs {
   display: flex;
   gap: 8px;

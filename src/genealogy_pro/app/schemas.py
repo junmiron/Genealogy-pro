@@ -859,6 +859,7 @@ class DocumentIntakeRequest(BaseModel):
     raw_text: str | None = None
     ai_backend: str | None = None
     ai_base_url: str | None = None
+    model_id: str | None = None
 
 
 class DocumentIntakeResponse(BaseModel):
@@ -874,5 +875,3 @@ class DocumentIntakeResponse(BaseModel):
     proposal_ids: list[str]
     ai_backend: str | None = None
     model_id: str | None = None
-
-

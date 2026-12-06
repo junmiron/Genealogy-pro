@@ -1,5 +1,5 @@
-import { useState, useRef } from "react";
-import { DocumentIntakeResult, ingestDocument } from "../lib/api";
+import { useState, useRef, useEffect } from "react";
+import { DocumentIntakeResult, ingestDocument, fetchAiStatus, AiModel } from "../lib/api";
 
 interface DocumentIngestPanelProps {
   knownPeople?: { id: string; label: string }[];
@@ -24,6 +24,12 @@ export function DocumentIngestPanel({
   const [subjectPersonId, setSubjectPersonId] = useState("");
   const [manualText, setManualText] = useState("");
   const [aiBackend, setAiBackend] = useState("auto");
+  const [serverModels, setServerModels] = useState<AiModel[]>([]);
+  const [selectedModel, setSelectedModel] = useState<string>("");
+  const [customModel, setCustomModel] = useState<string>("");
+  const [loadingModels, setLoadingModels] = useState<boolean>(false);
+  const [serverReachable, setServerReachable] = useState<boolean | null>(null);
+
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<DocumentIntakeResult | null>(null);
@@ -31,6 +37,43 @@ export function DocumentIngestPanel({
   function cleanPathString(val: string): string {
     return val.trim().replace(/^["']|["']$/g, "").trim();
   }
+
+  async function refreshModels(backendToProbe?: string) {
+    const target = backendToProbe || aiBackend;
+    if (target === "none") {
+      setServerModels([]);
+      setServerReachable(null);
+      return;
+    }
+    setLoadingModels(true);
+    try {
+      const probeTarget = target === "auto" ? undefined : target;
+      const status = await fetchAiStatus(probeTarget, undefined, true);
+      setServerReachable(status.available);
+      if (status.models && status.models.length > 0) {
+        setServerModels(status.models);
+        // Pre-select vision model or loaded model if current selectedModel is not in list
+        const exists = status.models.some((m) => m.model_id === selectedModel);
+        if (!exists && selectedModel !== "__custom__") {
+          const visionModel = status.models.find((m) => m.vision);
+          const firstLoaded = status.models.find((m) => m.loaded);
+          const defaultModel = visionModel || firstLoaded || status.models[0];
+          setSelectedModel(defaultModel.model_id);
+        }
+      } else {
+        setServerModels([]);
+      }
+    } catch {
+      setServerReachable(false);
+      setServerModels([]);
+    } finally {
+      setLoadingModels(false);
+    }
+  }
+
+  useEffect(() => {
+    refreshModels(aiBackend);
+  }, [aiBackend]);
 
   function handleFileSelected(file: File | undefined) {
     if (!file) return;
@@ -97,6 +140,11 @@ export function DocumentIngestPanel({
     setError("");
     setResult(null);
 
+    const effectiveModel =
+      selectedModel === "__custom__"
+        ? customModel.trim() || undefined
+        : (selectedModel.trim() || customModel.trim() || undefined);
+
     try {
       const payload =
         activeMode === "file_explorer"
@@ -108,6 +156,7 @@ export function DocumentIngestPanel({
               title: title.trim() || undefined,
               raw_text: manualText.trim() || undefined,
               ai_backend: aiBackend === "auto" ? undefined : aiBackend,
+              model_id: effectiveModel,
             }
           : {
               file_path: cleanPathString(filePath),
@@ -116,6 +165,7 @@ export function DocumentIngestPanel({
               title: title.trim() || undefined,
               raw_text: manualText.trim() || undefined,
               ai_backend: aiBackend === "auto" ? undefined : aiBackend,
+              model_id: effectiveModel,
             };
 
       const res = await ingestDocument(payload);
@@ -125,7 +175,7 @@ export function DocumentIngestPanel({
       setTitle("");
       setManualText("");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Error procesando archivo local");
+      setError(err instanceof Error ? err.message : "Error procesando archivo local con IA");
     } finally {
       setLoading(false);
     }
@@ -143,7 +193,7 @@ export function DocumentIngestPanel({
         <h2>📥 Ingesta de Archivos Locales & Transcripción VLM</h2>
         <p className="panel-subtitle">
           Incorpore partidas de nacimiento, defunción, cartas manuscritas, notas y fotografías.
-          El modelo de visión local (VLM) transcribe el documento y propone automáticamente hechos para el árbol.
+          El modelo de visión local (VLM) de LM Studio o Strata transcribe el documento y propone automáticamente hechos para el árbol.
         </p>
       </div>
 
@@ -294,6 +344,70 @@ export function DocumentIngestPanel({
               </select>
             </label>
           </div>
+
+          {/* Model Selection Row for LM Studio and Strata */}
+          {aiBackend !== "none" && (
+            <div className="model-selection-box">
+              <div className="model-header-row">
+                <label className="model-label">
+                  <span>
+                    Modelo de Visión (VLM) / Inferencia:
+                    {loadingModels && <em className="loading-badge"> (detectando...)</em>}
+                  </span>
+                  {serverModels.length > 0 ? (
+                    <select
+                      aria-label="modelo ia seleccionado"
+                      value={selectedModel}
+                      onChange={(e) => setSelectedModel(e.target.value)}
+                    >
+                      <option value="">-- Automático / Primer modelo disponible --</option>
+                      {serverModels.map((m) => (
+                        <option key={m.model_id} value={m.model_id}>
+                          {m.model_id} {m.vision ? "👁️ [Visión VLM]" : "💬 [LLM]"} {m.loaded ? "✓" : ""}
+                        </option>
+                      ))}
+                      <option value="__custom__">✏️ Escribir modelo personalizado...</option>
+                    </select>
+                  ) : (
+                    <div className="custom-model-input-group">
+                      <input
+                        type="text"
+                        aria-label="modelo ia manual"
+                        placeholder="ej. qwen2.5-vl-7b-instruct o llama-3.2-11b-vision"
+                        value={customModel}
+                        onChange={(e) => setCustomModel(e.target.value)}
+                      />
+                    </div>
+                  )}
+                  {selectedModel === "__custom__" && serverModels.length > 0 && (
+                    <input
+                      type="text"
+                      className="custom-model-input"
+                      placeholder="ej. qwen2.5-vl-7b-instruct"
+                      value={customModel}
+                      onChange={(e) => setCustomModel(e.target.value)}
+                    />
+                  )}
+                </label>
+                <button
+                  type="button"
+                  className="btn-refresh-models"
+                  onClick={() => refreshModels()}
+                  title="Consultar modelos cargados en el servidor local"
+                  disabled={loadingModels}
+                >
+                  🔄 {loadingModels ? "Sondeando..." : "Actualizar"}
+                </button>
+              </div>
+              <span className="input-tip">
+                {serverModels.length > 0
+                  ? "Seleccione el modelo cargado en su servidor local para evitar fallos por modelo no encontrado."
+                  : serverReachable === false
+                  ? "No se pudo conectar al servidor local en su puerto predeterminado. Puede especificar el modelo manualmente."
+                  : "No se detectaron modelos cargados. Ingrese el ID del modelo manualmente si está activo en el servidor."}
+              </span>
+            </div>
+          )}
 
           <label>
             <span>Título o Cita Documental:</span>

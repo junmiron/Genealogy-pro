@@ -840,12 +840,14 @@ export async function investigatePerson(
   personId: string,
   country?: string,
   aiBackend?: string,
-  aiBaseUrl?: string
+  aiBaseUrl?: string,
+  modelId?: string
 ): Promise<DeepResearchDossier> {
   const params = new URLSearchParams();
   if (country) params.append("country", country);
   if (aiBackend) params.append("ai_backend", aiBackend);
   if (aiBaseUrl) params.append("ai_base_url", aiBaseUrl);
+  if (modelId) params.append("model_id", modelId);
   const q = params.toString() ? `?${params.toString()}` : "";
   return (await request(`/api/research/investigate/${encodeURIComponent(personId)}${q}`, {
     method: "POST",
@@ -875,6 +877,7 @@ export type DocumentIntakePayload = {
   raw_text?: string;
   ai_backend?: string;
   ai_base_url?: string;
+  model_id?: string;
 };
 
 export async function ingestDocument(data: DocumentIntakePayload): Promise<DocumentIntakeResult> {

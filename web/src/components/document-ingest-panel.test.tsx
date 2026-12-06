@@ -31,10 +31,12 @@ describe("DocumentIngestPanel", () => {
     expect(html).toContain("Stanislaw Polonia");
     expect(html).toContain("Maria Kowalska");
 
-    // VLM Backends
+    // VLM Backends & Model selection
     expect(html).toContain("Auto-detectar (Strata / LM Studio)");
     expect(html).toContain("LM Studio (localhost:1234)");
     expect(html).toContain("Strata (127.0.0.1:47831)");
+    expect(html).toContain("Modelo de Visión (VLM) / Inferencia:");
+    expect(html).toContain("Actualizar");
 
     // Action button
     expect(html).toContain("Procesar Documento con VLM");

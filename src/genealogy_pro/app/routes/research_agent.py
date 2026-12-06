@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+from dataclasses import dataclass
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
@@ -19,6 +20,34 @@ from genealogy_pro.providers.custom import CustomSourceStore
 from genealogy_pro.research.agent import DeepResearchAgent
 
 Database = Annotated[sqlite3.Connection, Depends(get_connection)]
+
+
+@dataclass(frozen=True, slots=True)
+class InvestigateQuery:
+    """Optional filters and local-model choices for one investigation."""
+
+    country: str | None = None
+    ai_backend: str | None = None
+    ai_base_url: str | None = None
+    model_id: str | None = None
+
+
+def _investigate_query(
+    country: str | None = Query(default=None),
+    ai_backend: str | None = Query(
+        default=None,
+        description="Backend IA (lmstudio, strata, none)",
+    ),
+    ai_base_url: str | None = Query(
+        default=None,
+        description="URL base opcional del servidor IA",
+    ),
+    model_id: str | None = Query(
+        default=None,
+        description="ID del modelo específico a utilizar (LM Studio o Strata)",
+    ),
+) -> InvestigateQuery:
+    return InvestigateQuery(country, ai_backend, ai_base_url, model_id)
 
 
 def build_research_agent_router() -> APIRouter:
@@ -95,15 +124,7 @@ def build_research_agent_router() -> APIRouter:
     def investigate_person(
         person_id: str,
         conn: Database,
-        country: str | None = Query(default=None),
-        ai_backend: str | None = Query(
-            default=None,
-            description="Backend IA (lmstudio, strata, none)",
-        ),
-        ai_base_url: str | None = Query(
-            default=None,
-            description="URL base opcional del servidor IA",
-        ),
+        query: Annotated[InvestigateQuery, Depends(_investigate_query)],
     ) -> DeepResearchDossierModel:
         """Run the Deep Research Agent on an ancestor to formulate an archival plan."""
         catalog = CountryPacksCatalog()
@@ -112,9 +133,10 @@ def build_research_agent_router() -> APIRouter:
 
         dossier = agent.investigate_person(
             person_id,
-            focus_country=country,
-            ai_backend=ai_backend,
-            ai_base_url=ai_base_url,
+            focus_country=query.country,
+            ai_backend=query.ai_backend,
+            ai_base_url=query.ai_base_url,
+            model_id=query.model_id,
         )
 
         return DeepResearchDossierModel(

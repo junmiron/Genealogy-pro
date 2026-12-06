@@ -16,7 +16,7 @@ from genealogy_pro.ai.lmstudio import (
     AiError,
     ChatClient,
     HttpTransport,
-    TokenBudget,
+    budget_from_context,
 )
 from genealogy_pro.providers.country_packs import CountryPacksCatalog
 from genealogy_pro.providers.custom import CustomSourceStore
@@ -67,6 +67,7 @@ class ResearchTarget:
     leads: tuple[ResearchLead, ...]
     ai_backend: str | None = None
     ai_base_url: str | None = None
+    model_id: str | None = None
 
 
 def _generate_llm_strategy(
@@ -81,8 +82,13 @@ def _generate_llm_strategy(
         transport = HttpTransport()
         preflight = resolved.probe(target_url, transport=transport, timeout=3.0)
 
-        if not preflight.reachable or not preflight.chat_model:
+        target_model = target.model_id or preflight.chat_model
+        if not preflight.available or not target_model:
             return None, None, None
+        capabilities = next(
+            (model for model in preflight.models if model.model_id == target_model), None
+        )
+        context_length = capabilities.context_length if capabilities is not None else None
 
         client = ChatClient(transport, base_url=target_url)
         lead_titles = ", ".join(f"{ld.source_name} ({ld.country})" for ld in target.leads[:3])
@@ -94,19 +100,18 @@ def _generate_llm_strategy(
             f"Def: {target.dyear or 'Desconocido'}). Lagunas documentales: {gap_text}. "
             f"Repositorios abiertos prioritarios: {lead_titles}."
         )
-        budget = TokenBudget(
-            context_tokens=preflight.context_tokens,
-            response_reserve=350,
-        )
+        # A reported zero is the server saying it cannot say; the default context is then the
+        # honest budget, not an empty one.
+        budget = budget_from_context(context_length or None, response_reserve=350)
         chat_res = client.chat(
             messages=[{"role": "user", "content": prompt}],
-            model=preflight.chat_model,
+            model=target_model,
             budget=budget,
             temperature=0.2,
             timeout=5.0,
         )
         if chat_res.content and chat_res.content.strip():
-            return chat_res.content.strip(), resolved.name, preflight.chat_model
+            return chat_res.content.strip(), resolved.name, target_model
     except (AiError, Exception):
         pass
     return None, None, None
@@ -156,10 +161,13 @@ class DeepResearchAgent:
         target_given_name: str | None = None,
         ai_backend: str | None = None,
         ai_base_url: str | None = None,
+        model_id: str | None = None,
     ) -> DeepResearchDossier:
         """Run a full genealogical investigation on an ancestor."""
         person_repo = PersonRepository(self._conn)
         person = person_repo.get(person_id)
+        if person is None:
+            raise LookupError(f"No se encontró la persona {person_id}")
 
         given_name = target_given_name or person.given_name or ""
         surname = target_surname or person.surname or ""
@@ -253,6 +261,7 @@ class DeepResearchAgent:
                 leads=tuple(leads),
                 ai_backend=ai_backend,
                 ai_base_url=ai_base_url,
+                model_id=model_id,
             )
         )
         if ai_strat:
