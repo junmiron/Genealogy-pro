@@ -80,8 +80,6 @@ ALLOWED_ROOT_MARKDOWN = {
     # TEMPORARY EXCEPTION: remove after spec-backfill change is archived.
     "spec.md",
     "capability-map.md",
-    # TEMPORARY EXCEPTION: remove after an OpenSpec propose change exists for it.
-    "idea.md",
 }
 
 # --------------------------------------------------------------------------

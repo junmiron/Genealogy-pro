@@ -43,7 +43,7 @@ Final `ALLOWED_TOP_LEVEL_DIRS` in `scripts/check_workspace.py`:
 
 Tolerated (warning only): `.tox`, `.nox`. Redirected caches (`.pytest_cache`, `.mypy_cache`, `.ruff_cache`) removed from tolerated after config redirect to `.scratch/cache/`.
 
-`ALLOWED_ROOT_MARKDOWN`: default set plus temporary exceptions `spec.md`, `capability-map.md` (remove after spec-backfill change archived) and `idea.md` (remove after propose change exists). `HANDOFF.md` not allowlisted (deleted after G1). `docs/adrs/` stays under `docs/` as the ADR home (explicit human request only).
+`ALLOWED_ROOT_MARKDOWN`: default set plus temporary exceptions `spec.md`, `capability-map.md` (remove after spec-backfill change archived). `HANDOFF.md` and `IDEA.md` deleted (G1 / explicit request). `docs/adrs/` stays under `docs/` as the ADR home (explicit human request only).
 
 ## Migration map (G1 approved / executed in Phase 3)
 
@@ -54,7 +54,7 @@ Tolerated (warning only): `.tox`, `.nox`. Redirected caches (`.pytest_cache`, `.
 | `SPEC.md` | keep at root | TEMPORARY EXCEPTION until spec-backfill change archived. |
 | `CAPABILITY-MAP.md` | keep at root | TEMPORARY EXCEPTION until spec-backfill change archived (not generated/stale). |
 | `HANDOFF.md` | removed from worktree (tracked, unstaged deletion) | DONE after confirming gate-citation rule is documented in `CHANGELOG.md` and enforced by `scripts/check_gate_claims.py`/`scripts/gate.py`. |
-| `IDEA.md` | keep at root | TEMPORARY EXCEPTION until OpenSpec propose change exists. |
+| `IDEA.md` | removed from worktree (tracked, unstaged deletion) | DONE (user requested deletion; Hermes-only/optional). |
 | `debug.log` (tracked) | removed from worktree (unstaged deletion) | DONE; scanned, no secrets. |
 | `probe_engine.db` (ignored) | `.scratch/changes/align-workspace-with-agents-policy/quarantine/` | DONE. |
 | `data/test.db`, `data/test.db-journal` (ignored) | `.scratch/changes/align-workspace-with-agents-policy/quarantine/` | DONE (user confirmed no process held them). |
@@ -84,14 +84,13 @@ Tolerated (warning only): `.tox`, `.nox`. Redirected caches (`.pytest_cache`, `.
 | Exception | Condition to remove |
 |---|---|
 | `SPEC.md`, `CAPABILITY-MAP.md` in root allowlist/AGENTS | Remove after spec-backfill change is archived; then delete files. |
-| `IDEA.md` in root allowlist/AGENTS | Remove after an OpenSpec propose change exists for it; then delete file. |
+| `IDEA.md` | Deleted by explicit user request (no proposal follow-up). |
 | `tasks/` dir + `tasks/todo.md`, `tasks/plan.md`, `tasks/plan-gate-trust-2026-11-19.md` | Retire via follow-up OpenSpec change that decides whether OpenSpec `tasks.md` replaces `todo.md` as gate-claim source. Until then do not add new items to `todo.md`. |
 | `docs/adrs/` | Permanent exception (ADR home, explicit human request only). |
 
 ## Out-of-scope follow-ups
 
 - Backfill `openspec/specs/` from `SPEC.md` and `CAPABILITY-MAP.md`; delete them after that change is archived.
-- Propose a change from `IDEA.md`; delete it after that change exists.
 - Retire `tasks/` ledger into OpenSpec changes, including the gate-claim-source decision (`tasks/todo.md` vs OpenSpec task artifacts / `scripts/check_gate_claims.py` source).
 - EGM bootstrap (phase 4, human-run) and drift report (phase 5, human-run).
 - If `debug.log` reappears, identify the external Chromium/IDE launcher using repo root as working dir and redirect it.
