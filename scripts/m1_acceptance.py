@@ -39,7 +39,7 @@ if GPRO is None:
     print("no gpro binary found; set GPRO_BIN or run `uv sync` first", file=sys.stderr)
     raise SystemExit(2)
 
-FIXTURE = next((ROOT / "tests/fixtures/gedcom/myheritage_sample").glob("*.ged"))
+FIXTURE = next((ROOT / "tests/fixtures/gedcom/anonymised").glob("*.ged"))
 
 DB = ROOT / f".scratch/m1accept_{int(time.time())}.db"
 
