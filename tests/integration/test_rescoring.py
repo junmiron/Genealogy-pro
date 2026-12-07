@@ -58,7 +58,7 @@ from genealogy_pro.storage.repositories import (
 )
 
 MOMENT = datetime(2026, 11, 2, 12, 0, tzinfo=UTC)
-FIXTURE_DIR = Path("tests/fixtures/gedcom/myheritage_sample")
+FIXTURE_DIR = Path("tests/fixtures/gedcom/anonymised")
 
 
 @pytest.fixture
