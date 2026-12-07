@@ -27,7 +27,7 @@ Creation, retirement, and in-place updates of what a re-import states differentl
 Supersession for research conclusions is still deliberately absent: what a corrected conclusion must
 do instead of being overwritten depends on the review queue that arrives in M1.
 
-Depends only on `domain-model` (openspec/config.yaml): gate numbers come from `domain.enums`, never from
+Depends only on `domain-model`: gate numbers come from `domain.enums`, never from
 here, so no threshold is defined twice.
 """
 
@@ -225,7 +225,8 @@ class ConflictCounts:
     """What the contradiction table says about one claim, as plain numbers.
 
     The app layer turns these into `evidence.scoring.Conflicts`. Storage deliberately returns ints
-    and a bool rather than that type: openspec/config.yaml forbids `storage-sqlite` importing the evidence
+    and a bool rather than that type: module boundaries forbid `storage-sqlite` importing the
+    evidence
     engine, and ADR-008 settled where a shared shape belongs — in `domain`, when both ends need one.
     Here only the caller composes, so nothing needs sharing.
     """

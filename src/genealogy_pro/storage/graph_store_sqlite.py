@@ -14,7 +14,8 @@ GEDCOM imports; it must produce a short answer, not a hung application.
 **Nothing here decides which claims count.** `statuses` arrives from the caller on every traversal.
 Storage that quietly preferred `PROVEN` claims would hide competing hypotheses exactly when a
 researcher most wants to see them, and storage that quietly included everything would draw a tree
-out of rejected conclusions. Both are policy, and openspec/config.yaml keeps policy out of this module.
+out of rejected conclusions. Both are policy; the module boundary keeps policy out of
+this module.
 
 Reads only: writes go through :mod:`genealogy_pro.storage.repositories`, which is where SPEC §4's
 rules bite and the audit trail is written. A traversal that could also write would be a second,

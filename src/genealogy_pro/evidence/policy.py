@@ -11,7 +11,8 @@ Separating the constants from the formula is what lets a stored score be re-deri
 formula changes, and it keeps a constant nothing reads from becoming code nothing tests.
 
 **Band boundaries are not here.** They live in :mod:`genealogy_pro.domain.enums`, which storage also
-reads, and openspec/config.yaml forbids `storage-sqlite` importing this package. So policy *consumes* the
+reads, and openspec/config.yaml forbids `storage-sqlite` importing this package, so policy
+consumes the
 boundaries -- :attr:`min_proven_score` asks ``ConfidenceBand.PROVEN`` for its own floor rather than
 writing 95 down a second time (ADR-004).
 

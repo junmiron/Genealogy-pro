@@ -238,7 +238,7 @@ def test_catalog_entries_arrive_as_engine_objects(tmp_path: Path) -> None:
 
 
 def test_packs_import_nothing_below_them() -> None:
-    """Boundary (openspec/config.yaml): packs feed domain and normalization; nothing feeds on packs."""
+    """Boundary: packs feed domain and normalization; nothing feeds on packs."""
     packs_dir = Path(__file__).resolve().parents[3] / "src" / "genealogy_pro" / "packs"
     forbidden = ("storage", "evidence", "ai", "providers", "app", "capture", "gedcom")
     for file in packs_dir.glob("*.py"):

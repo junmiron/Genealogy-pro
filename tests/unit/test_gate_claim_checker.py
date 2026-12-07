@@ -178,7 +178,9 @@ def test_main_exits_one_when_a_claim_is_unsupported(
     assert claims.main([]) == 1
 
 
-def test_main_exits_zero_on_a_clean_claim_source(tree: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_main_exits_zero_on_a_clean_claim_source(
+    tree: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(claims, "ROOT", tree)
     _log(tree, "g1.txt", "500.0s - GREEN\n")
     _doc(tree, "Closing gate `.scratch/g1.txt`: 500.0s - GREEN.\n")
@@ -186,7 +188,7 @@ def test_main_exits_zero_on_a_clean_claim_source(tree: Path, monkeypatch: pytest
 
 
 def test_the_real_claim_source_passes_the_checker() -> None:
-    """The changelog as it stands today must satisfy its own checker; otherwise the gate is RED now."""
+    """The changelog as it stands today must satisfy its own checker."""
     assert claims.main([]) == 0
 
 

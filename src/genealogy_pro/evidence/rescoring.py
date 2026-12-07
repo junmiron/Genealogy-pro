@@ -1,4 +1,4 @@
-"""Turning stored evidence into a stored score (SPEC §5, §13; openspec/config.yaml `evidence-engine`).
+"""Turning stored evidence into a stored score (SPEC §5, §13; spec evidence-engine).
 
 Two halves of scoring already exist and neither one runs by itself: :func:`score_claim` is pure
 arithmetic over records someone hands it, and ``ClaimRepository.set_score`` writes a number and its

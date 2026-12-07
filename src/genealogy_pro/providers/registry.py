@@ -88,7 +88,8 @@ def _provider_tier(provider: ArchiveProvider) -> ProviderTier:
 def default_registry() -> ProviderRegistry:
     """The providers approved for local v1 use.
 
-    Free/open only, per openspec/config.yaml: credential and HTML-retrieval providers are M6 unless a
+    Free/open only, per openspec/config.yaml: credential and HTML-retrieval providers are
+    deferred unless a
     per-site terms-of-service check and explicit user approval bring them forward.
     """
     registry = ProviderRegistry()
