@@ -77,9 +77,6 @@ ALLOWED_ROOT_MARKDOWN = {
     "license.md",
     "support.md",
     "egm.md",
-    # TEMPORARY EXCEPTION: remove after spec-backfill change is archived.
-    "spec.md",
-    "capability-map.md",
 }
 
 # --------------------------------------------------------------------------

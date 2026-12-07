@@ -200,6 +200,10 @@ def static_checks() -> list[str]:
         ("ruff format", ["uv", "run", "ruff", "format", "--check", "src", "tests", "scripts"]),
         ("ruff check", ["uv", "run", "ruff", "check", "src", "tests", "scripts"]),
         ("mypy", ["uv", "run", "mypy", "src", "scripts"]),
+        (
+            "workspace hygiene",
+            ["uv", "run", "python", "scripts/check_workspace.py", "--strict"],
+        ),
     ):
         if not report(label, run(cmd)):
             failures.append(label)

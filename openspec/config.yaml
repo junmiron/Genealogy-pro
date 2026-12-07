@@ -9,8 +9,18 @@ schema: spec-driven
 #     Designs and tasks must cover Windows, macOS, and Linux
 #     Write all artifacts in Spanish
 context: |
-  - A "done"/"green" gate claim must cite the artifact that proves it; ledger claims are checked by scripts/check_gate_claims.py. (tasks/retro-2026-11-19.md:66)
-  - Tier 2 baseline: `uv run python scripts/gate.py --full` (static checks + full branch-coverage suite + tier floors + ledger claims). (tasks/retro-2026-11-19.md:31)
+  - Project: Genealogy Pro v4, a local-first, single-user genealogical research workspace. Evidence-first, never lineage-first: Source -> Evidence -> Claim -> Person. Parentage and marriage are reified claims with role edges, so competing hypotheses coexist; the tree is derived from claim status.
+  - Goal: reconstruct Galician -> Argentine family lines from an existing MyHeritage export, and extend to Spain, Poland, Italy and France through declarative region packs rather than code changes.
+  - Local-first storage: SQLite in WAL mode with foreign keys, FTS5 for search, optional sqlite-vec for embeddings. Local model servers (LM Studio, Strata) are accelerators, never dependencies: every deterministic surface works with every model server off.
+  - Deterministic adjudication: models propose into the review queue; only deterministic code or a human sets a claim's status. An automated merge of two people must not exist at any score.
+  - One versioned confidence policy owns every band, weight and proof-gate value; no other module hardcodes a threshold.
+  - No paid or credentialed archive APIs in v1. MyHeritage integration is GEDCOM round-trip plus user-captured citations, never authenticated scraping.
+  - Layer boundaries enforced by tests/unit/test_layering.py: evidence/ imports no ai/, providers/, app/, capture/ or review/; ai/ imports no layer that writes; mcp/ is read-only.
+  - Module map, capability id = source directory: domain-model = domain/, normalization = normalization/, storage-sqlite = storage/, evidence-engine = evidence/, gedcom = gedcom/, capture-manual = capture/, transcription-extraction = review/, region-packs = packs/, model-bridge = ai/, privacy-export = privacy/, reports = reports/, app-shell-ui = app/, archive-connectors = providers/, identity-resolution = identity/, graphrag-retrieval = retrieval/, research-planner = planner/, fan-analysis = fan/, migration-analysis = migration/, mcp-server = mcp/.
+  - V1 non-goals: DNA analysis, multi-user teams and work queues, cloud deployment, paid archive APIs, paleography model training.
+  - openspec/specs/ is the authoritative statement of behavior. The retired v4 monolith (SPEC.md) and module map (CAPABILITY-MAP.md) are history only and remain readable through git.
+  - A "done"/"green" gate claim must cite the artifact that proves it; ledger claims are checked by scripts/check_gate_claims.py.
+  - Tier 2 baseline: `uv run python scripts/gate.py --full` (static checks + full branch-coverage suite + tier floors + ledger claims).
 
 # Per-artifact rules (optional)
 # Add custom rules for specific artifacts.

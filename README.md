@@ -23,17 +23,16 @@ contains, the export: `gpro gedcom export` writes the database back out as a 5.5
 deterministically, naming every field the format cannot carry, and the coverage report: `gpro
 coverage` answers who has a source the proof gate can treat as proof and what the cheapest next step
 is for everyone else — in the CLI, at `/api/coverage` and on the dashboard. The M1 acceptance run
-against the shipped binary passes 26 of 27 SPEC §14 items; the 27th is the VLM transcription, which
+against the shipped binary passes 26 of 27 items; the 27th is the VLM transcription, which
 reports itself as blocked rather than faked.
 Progress ledger:
 [tasks/todo.md](tasks/todo.md).
 
 | Document | Purpose |
 |---|---|
-| [SPEC.md](SPEC.md) | Authoritative specification: architecture, domain model, confidence policy, commands, structure, style, testing, boundaries |
+| [openspec/specs/](openspec/specs/) | Authoritative specification: one capability spec per module (behavior, invariants, scenarios) |
 | [docs/ARCHITECTURE_AND_ROADMAP.md](docs/ARCHITECTURE_AND_ROADMAP.md) | Complete MyHeritage-level architecture review, phase design, implementation roadmap, and audit findings |
 | [CHANGELOG.md](CHANGELOG.md) | What shipped at each milestone, with the gate numbers that proved it |
-| [CAPABILITY-MAP.md](CAPABILITY-MAP.md) | Approved module map (18 modules), dependency direction, milestone build order M0–M6 |
 | [docs/deep-research-and-country-packs.md](docs/deep-research-and-country-packs.md) | Phase 2 Deep Research Agent, declarative country packs (AR, ES, IT, PL, US), custom sources, and local file intake |
 | [docs/timeline-and-world-map.md](docs/timeline-and-world-map.md) | Biographical Life-Story Timeline and pure offline World Migration Map |
 | [docs/local-ai-lmstudio-strata.md](docs/local-ai-lmstudio-strata.md) | First-class local AI integration for LM Studio and Strata (LLM & VLM) |
