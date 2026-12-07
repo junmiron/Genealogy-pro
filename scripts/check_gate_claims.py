@@ -1,14 +1,14 @@
 #!/usr/bin/env python
-"""Prove that every gate run the ledger and the CHANGELOG claim actually happened.
+"""Prove that every gate run claimed in the changelog actually happened.
 
-Why this file exists: the M3 close bullet in `tasks/todo.md` recorded a full gate as
+Why this file exists: the M3 close bullet in the retired task ledger claimed a full gate as
 "completed successfully (exit code 0, GREEN, 464.6s)". No file in `.scratch/` has ever contained
 that number, and the three M3 runs that survive are all RED. The sentence was believed for a week
 because nothing compared it to an artifact. A milestone's `[x]` is a claim about a run; this script
 makes that claim checkable, and `scripts/gate.py --full` runs it as the last stage, so a stale or
 invented citation reddens the gate that is supposed to be its proof.
 
-What it checks, per line of the two ledger files:
+What it checks, per line of the changelog:
 
 * a line asserting a verdict (`GREEN`/`RED`) together with a wall time must cite an artifact; that
   artifact must exist, and its own verdict line must agree on both the timing and the verdict;
@@ -40,8 +40,8 @@ from pathlib import Path
 from typing import Final, NamedTuple
 
 ROOT: Final[Path] = Path(__file__).resolve().parents[1]
-DOC_PATHS: Final[tuple[str, ...]] = ("tasks/todo.md", "CHANGELOG.md")
-SUMMARY: Final[str] = "Check every gate claim in the ledger files against the artifact it cites."
+DOC_PATHS: Final[tuple[str, ...]] = ("CHANGELOG.md",)
+SUMMARY: Final[str] = "Check every gate claim in the changelog against the artifact it cites."
 
 #: A cited artifact, written the way the ledger writes it: a backticked `.scratch/...` path, or a
 #: bare log name in a sentence that has already named the directory.

@@ -21,16 +21,14 @@ import check_gate_claims as claims  # noqa: E402
 
 @pytest.fixture()
 def tree(tmp_path: Path) -> Path:
-    """A repository-shaped directory: the two ledger files plus a `.scratch/` for artifacts."""
-    (tmp_path / "tasks").mkdir()
+    """A repository-shaped directory: the changelog plus a `.scratch/` for artifacts."""
     (tmp_path / ".scratch").mkdir()
-    (tmp_path / "tasks" / "todo.md").write_text("", encoding="utf-8")
     (tmp_path / "CHANGELOG.md").write_text("", encoding="utf-8")
     return tmp_path
 
 
 def _doc(tree: Path, text: str) -> Path:
-    doc = tree / "tasks" / "todo.md"
+    doc = tree / "CHANGELOG.md"
     doc.write_text(text, encoding="utf-8")
     return doc
 
@@ -180,15 +178,15 @@ def test_main_exits_one_when_a_claim_is_unsupported(
     assert claims.main([]) == 1
 
 
-def test_main_exits_zero_on_a_clean_ledger(tree: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_main_exits_zero_on_a_clean_claim_source(tree: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(claims, "ROOT", tree)
-    _log(tree, "g1.txt", "500.0s — GREEN\n")
-    _doc(tree, "Closing gate `.scratch/g1.txt`: 500.0s — GREEN.\n")
+    _log(tree, "g1.txt", "500.0s - GREEN\n")
+    _doc(tree, "Closing gate `.scratch/g1.txt`: 500.0s - GREEN.\n")
     assert claims.main([]) == 0
 
 
-def test_the_real_ledgers_pass_the_checker() -> None:
-    """The ledger as it stands today must satisfy its own checker; otherwise the gate is RED now."""
+def test_the_real_claim_source_passes_the_checker() -> None:
+    """The changelog as it stands today must satisfy its own checker; otherwise the gate is RED now."""
     assert claims.main([]) == 0
 
 

@@ -438,14 +438,14 @@ def main() -> int:
                 failures.append(f"acceptance {script}")
             STAGE_OUTPUT[label] = outcome.stdout
 
-    # Last, and on by default: the ledger says what it says, and this is the stage that asks
+    # Last, and on by default: the changelog says what it says, and this is the stage that asks
     # for the artifact behind each claim. `--skip-claims` exists for the one honest case — a
     # gate run whose purpose is to be the proof of a document fix that has not landed yet.
     if not args.skip_claims and not report(
-        "ledger gate claims (every citation re-read)",
+        "changelog gate claims (every citation re-read)",
         run(["uv", "run", "python", "scripts/check_gate_claims.py"]),
     ):
-        failures.append("ledger gate claims")
+        failures.append("changelog gate claims")
 
     verdict = "GREEN" if not failures else "RED: " + ", ".join(failures)
     write_record(started, failures)

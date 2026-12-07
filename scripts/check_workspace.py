@@ -53,9 +53,6 @@ ALLOWED_TOP_LEVEL_DIRS = {
     "packs",
     "web",
     "data",
-    # TEMPORARY EXCEPTION: legacy task ledger; remove when follow-up retires tasks/
-    # and the gate-claim source decision is made (do not add new items to todo.md).
-    "tasks",
 }
 
 # Tolerated for now: reported as warnings. Redirect them into .scratch/cache/

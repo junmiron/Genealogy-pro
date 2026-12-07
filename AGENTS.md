@@ -127,7 +127,6 @@ reports as files outside the locations in section 2, including the repository
 root and `docs/`. Do not create `docs/designs/` or a `SITEMAP.md`.
 
 **Temporary exceptions (each has a removal condition; remove the entry when met):**
-- `tasks/todo.md`, `tasks/plan.md`, `tasks/plan-gate-trust-2026-11-19.md` — legacy ledger; do not add new items. Retire via a follow-up OpenSpec change that decides the gate-claim source.
 - `docs/adrs/` — home for architecture decision records, created only on explicit human request. Change-level decisions stay in the change `design.md`.
 
 The same exceptions are allowlisted in `scripts/check_workspace.py`; when an exception is removed, remove it in both places together.
