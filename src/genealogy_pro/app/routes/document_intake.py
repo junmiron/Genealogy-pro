@@ -11,14 +11,21 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
+from genealogy_pro.app.bulk_import import run_bulk_import
 from genealogy_pro.app.deps import get_connection
 from genealogy_pro.app.document_intake import LocalDocumentIntake
-from genealogy_pro.app.schemas import DocumentIntakeRequest, DocumentIntakeResponse
+from genealogy_pro.app.schemas import (
+    BulkImportRequest,
+    BulkImportResponse,
+    DocumentIntakeRequest,
+    DocumentIntakeResponse,
+)
+from genealogy_pro.storage.workspace import WorkspaceCatalog
 
 Database = Annotated[sqlite3.Connection, Depends(get_connection)]
 
 
-def build_document_intake_router() -> APIRouter:
+def build_document_intake_router() -> APIRouter:  # noqa: PLR0915
     router = APIRouter(prefix="/api/intake", tags=["document-intake"])
 
     @router.post("/document", response_model=DocumentIntakeResponse)
@@ -103,5 +110,27 @@ def build_document_intake_router() -> APIRouter:
             ai_backend=res.ai_backend,
             model_id=res.model_id,
         )
+
+    @router.post("/bulk-import", response_model=BulkImportResponse)
+    def bulk_import(payload: BulkImportRequest, conn: Database) -> BulkImportResponse:
+        """Run bulk JPG/PNG import from a local folder."""
+        try:
+            media_dir = Path(WorkspaceCatalog().get_active_tree().media_dir)
+        except Exception:
+            media_dir = Path("data/media")
+        try:
+            result = run_bulk_import(
+                conn,
+                folder_path=payload.folder_path,
+                mode=payload.mode,
+                subject_person_id=payload.subject_person_id,
+                media_dir=media_dir,
+                ai_backend=payload.ai_backend,
+                ai_base_url=payload.ai_base_url,
+                model_id=payload.model_id,
+            )
+        except Exception as err:
+            raise HTTPException(status_code=400, detail=str(err)) from err
+        return BulkImportResponse(**result.to_dict())
 
     return router

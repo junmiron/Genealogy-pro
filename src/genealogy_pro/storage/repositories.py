@@ -2301,8 +2301,9 @@ class ProposalRepository(_Writer):
                     " transcript_segment_ids, page_number, claim_type, subject_person_id, value,"
                     " event_date, extracted_text, confidence, model_id, prompt_hash, status,"
                     " decided_at, decision_note, result_claim_id, created_at, updated_at,"
-                    " tombstoned_at)"
-                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    " tombstoned_at, batch_run_id, match_group_id, match_status, match_reason)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,"
+                    " ?)",
                     (
                         proposal.id,
                         proposal.source_id,
@@ -2324,6 +2325,10 @@ class ProposalRepository(_Writer):
                         to_db_datetime(proposal.created_at),
                         None,
                         None,
+                        proposal.batch_run_id,
+                        proposal.match_group_id,
+                        proposal.match_status,
+                        proposal.match_reason,
                     ),
                 ),
             ),
@@ -2352,6 +2357,22 @@ class ProposalRepository(_Writer):
                 (ProposalStatus.PENDING,),
             ).fetchall()
         return tuple(_row_to_proposal(row) for row in rows)
+
+    def pending_siblings(
+        self, match_group_id: str, *, exclude_id: str | None = None
+    ) -> tuple[ProposedEvidence, ...]:
+        """Pending proposals in the same ambiguity group."""
+        if not match_group_id:
+            return ()
+        rows = self._conn.execute(
+            "SELECT * FROM proposed_evidence WHERE status = ? AND match_group_id = ?"
+            " AND tombstoned_at IS NULL ORDER BY created_at, id",
+            (ProposalStatus.PENDING, match_group_id),
+        ).fetchall()
+        result = tuple(_row_to_proposal(row) for row in rows)
+        if exclude_id is None:
+            return result
+        return tuple(p for p in result if p.id != exclude_id)
 
     def decide(
         self,
@@ -2420,6 +2441,7 @@ class ProposalRepository(_Writer):
 
 
 def _row_to_proposal(row: sqlite3.Row) -> ProposedEvidence:
+    keys = set(row.keys())
     return ProposedEvidence(
         id=str(row["id"]),
         source_id=str(row["source_id"]),
@@ -2441,6 +2463,10 @@ def _row_to_proposal(row: sqlite3.Row) -> ProposedEvidence:
         decision_note=row["decision_note"],
         result_claim_id=row["result_claim_id"],
         created_at=from_db_datetime(str(row["created_at"])),
+        batch_run_id=row["batch_run_id"] if "batch_run_id" in keys else None,
+        match_group_id=row["match_group_id"] if "match_group_id" in keys else None,
+        match_status=row["match_status"] if "match_status" in keys else None,
+        match_reason=row["match_reason"] if "match_reason" in keys else None,
     )
 
 

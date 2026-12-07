@@ -887,6 +887,35 @@ export async function ingestDocument(data: DocumentIntakePayload): Promise<Docum
   })) as DocumentIntakeResult;
 }
 
+export type BulkImportResult = {
+  run_id: string;
+  mode: string;
+  folder_path: string;
+  files_discovered: number;
+  files_processed: number;
+  proposals_created: number;
+  unmatched: number;
+  duplicates_skipped: number;
+  failed: number;
+  details: { file?: string; status?: string; proposals?: number; reason?: string; error?: string; person_id?: string; proposal_id?: string }[];
+};
+
+export type BulkImportPayload = {
+  folder_path: string;
+  mode: "selected_person" | "match_existing";
+  subject_person_id?: string;
+  ai_backend?: string;
+  ai_base_url?: string;
+  model_id?: string;
+};
+
+export async function bulkImportDocuments(data: BulkImportPayload): Promise<BulkImportResult> {
+  return (await request("/api/intake/bulk-import", {
+    method: "POST",
+    body: JSON.stringify(data),
+  })) as BulkImportResult;
+}
+
 export type MapEventItem = {
   claim_id: string;
   person_id: string;

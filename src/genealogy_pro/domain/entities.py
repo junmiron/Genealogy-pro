@@ -254,6 +254,10 @@ class ProposedEvidence:
     result_claim_id: str | None = None
     created_at: datetime = field(default_factory=utcnow)
     decided_at: datetime | None = None
+    batch_run_id: str | None = None
+    match_group_id: str | None = None
+    match_status: str | None = None
+    match_reason: str | None = None
 
     def __post_init__(self) -> None:
         _require_text(

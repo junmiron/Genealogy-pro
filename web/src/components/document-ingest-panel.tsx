@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from "react";
-import { DocumentIntakeResult, ingestDocument, fetchAiStatus, AiModel } from "../lib/api";
+import { BulkImportResult, DocumentIntakeResult, bulkImportDocuments, ingestDocument, fetchAiStatus, AiModel } from "../lib/api";
 
 interface DocumentIngestPanelProps {
   knownPeople?: { id: string; label: string }[];
@@ -33,6 +33,11 @@ export function DocumentIngestPanel({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<DocumentIntakeResult | null>(null);
+  const [bulkFolder, setBulkFolder] = useState("");
+  const [bulkMode, setBulkMode] = useState<"selected_person" | "match_existing">("selected_person");
+  const [bulkLoading, setBulkLoading] = useState(false);
+  const [bulkError, setBulkError] = useState("");
+  const [bulkResult, setBulkResult] = useState<BulkImportResult | null>(null);
 
   function cleanPathString(val: string): string {
     return val.trim().replace(/^["']|["']$/g, "").trim();
@@ -473,6 +478,73 @@ export function DocumentIngestPanel({
                 📋 Ir a la Cola de Revisión para Aprobar Hallazgos ({result.proposals_created})
               </button>
             )}
+          </div>
+        )}
+      </div>
+
+      <div className="ingest-grid" style={{ marginTop: "1rem" }}>
+        <form
+          className="ingest-form"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setBulkLoading(true);
+            setBulkError("");
+            setBulkResult(null);
+            try {
+              const res = await bulkImportDocuments({
+                folder_path: bulkFolder.trim(),
+                mode: bulkMode,
+                subject_person_id: bulkMode === "selected_person" ? subjectPersonId || undefined : undefined,
+                ai_backend: aiBackend === "auto" ? undefined : aiBackend,
+                model_id: selectedModel === "__custom__" ? customModel.trim() || undefined : selectedModel.trim() || undefined,
+              });
+              setBulkResult(res);
+            } catch (err) {
+              setBulkError(err instanceof Error ? err.message : "Error en importación masiva");
+            } finally {
+              setBulkLoading(false);
+            }
+          }}
+        >
+          <h3>📁 Importación masiva (JPG/PNG)</h3>
+          <p className="panel-subtitle">Importa una carpeta local recursivamente y crea propuestas de revisión (sin cambios directos al árbol).</p>
+          {bulkError && <div className="error-banner">{bulkError}</div>}
+          <label>
+            <span>Carpeta local:</span>
+            <input type="text" value={bulkFolder} onChange={(e) => setBulkFolder(e.target.value)} placeholder="C:\ruta\a\carpeta" />
+          </label>
+          <div className="form-row">
+            <label>
+              <span>Modo:</span>
+              <select value={bulkMode} onChange={(e) => setBulkMode(e.target.value as "selected_person" | "match_existing")}>
+                <option value="selected_person">Persona seleccionada (Modo A)</option>
+                <option value="match_existing">Coincidir personas existentes (Modo B)</option>
+              </select>
+            </label>
+          </div>
+          <button type="submit" className="btn-primary" disabled={bulkLoading || !bulkFolder.trim() || (bulkMode === "selected_person" && !subjectPersonId)}>
+            {bulkLoading ? "Importando carpeta..." : "Importar carpeta JPG/PNG"}
+          </button>
+        </form>
+
+        {bulkResult && (
+          <div className="ingest-result-card">
+            <div className="result-header">
+              <span className="badge-success">✓ Importación masiva completada</span>
+              <span className="media-id-tag">{bulkResult.run_id}</span>
+            </div>
+            <div className="result-meta">
+              <p><strong>Descubiertos:</strong> {bulkResult.files_discovered}</p>
+              <p><strong>Procesados:</strong> {bulkResult.files_processed}</p>
+              <p><strong>Propuestas:</strong> {bulkResult.proposals_created}</p>
+              <p><strong>No coincididos:</strong> {bulkResult.unmatched}</p>
+              <p><strong>Duplicados omitidos:</strong> {bulkResult.duplicates_skipped}</p>
+              <p><strong>Fallidos:</strong> {bulkResult.failed}</p>
+            </div>
+            <div className="transcript-preview">
+              <h4>Detalle (ver detalles):</h4>
+              <pre>{JSON.stringify(bulkResult.details, null, 2)}</pre>
+            </div>
           </div>
         )}
       </div>

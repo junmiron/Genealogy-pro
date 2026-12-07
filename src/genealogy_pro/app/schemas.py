@@ -875,3 +875,25 @@ class DocumentIntakeResponse(BaseModel):
     proposal_ids: list[str]
     ai_backend: str | None = None
     model_id: str | None = None
+
+
+class BulkImportRequest(BaseModel):
+    folder_path: str
+    mode: str = "selected_person"
+    subject_person_id: str | None = None
+    ai_backend: str | None = None
+    ai_base_url: str | None = None
+    model_id: str | None = None
+
+
+class BulkImportResponse(BaseModel):
+    run_id: str
+    mode: str
+    folder_path: str
+    files_discovered: int
+    files_processed: int
+    proposals_created: int
+    unmatched: int
+    duplicates_skipped: int
+    failed: int
+    details: list[dict[str, object]]

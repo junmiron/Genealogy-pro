@@ -169,6 +169,10 @@ def accept(
             "reader can audit"
         )
     proposal = _require_pending(conn, proposal_id)
+    if proposal.match_status == "unmatched":
+        raise NotAcceptableError(
+            f"proposal {proposal_id} is unmatched and cannot be accepted as a fact"
+        )
     claim_type = ClaimType(proposal.claim_type)
     if claim_type not in DEFAULT_EVIDENCE_TYPE:
         raise NotAcceptableError(
@@ -231,6 +235,16 @@ def accept(
             result_claim_id=claim.id,
             at=at,
         )
+        if proposal.match_group_id:
+            for sibling in ProposalRepository(conn).pending_siblings(
+                proposal.match_group_id, exclude_id=proposal_id
+            ):
+                ProposalRepository(conn).decide(
+                    sibling.id,
+                    status=ProposalStatus.REJECTED,
+                    note=f"auto-rejected: sibling accepted ({proposal_id})",
+                    at=at,
+                )
     except BaseException:
         conn.execute("ROLLBACK")
         raise

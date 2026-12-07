@@ -66,6 +66,9 @@ RECORD_TABLES: frozenset[str] = frozenset(
         "contradiction",
         # a machine suggestion waiting for a human (Task 1.12, SPEC §6 rule 1)
         "proposed_evidence",
+        # bulk document intake manifest (v1)
+        "bulk_import_run",
+        "bulk_import_item",
         # an identity suggestion awaiting a human; never a Person merge (M3, SPEC §5)
         "identity_merge_candidate",
         # both alternatives of a disagreement, kept as data so they can be re-scored (SPEC §4)
