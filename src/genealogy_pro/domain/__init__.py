@@ -1,9 +1,9 @@
-"""Canonical domain model (SPEC.md §4).
+"""Canonical domain model (SPEC §4).
 
 Entities, enums and ids come from this package root. Value-object modules — `dates`, `places`,
 `text` — are imported by path instead, so a consumer depends on just what it needs. That is also
 what lets `storage-sqlite` persist dates and chains without importing the normalisers
-(CAPABILITY-MAP).
+(openspec/config.yaml).
 """
 
 from genealogy_pro.domain.entities import (

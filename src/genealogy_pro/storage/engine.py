@@ -1,4 +1,4 @@
-"""SQLite connection settings, introspection and online snapshots (SPEC.md §3 AD-5, §12).
+"""SQLite connection settings, introspection and online snapshots (SPEC §3 AD-5, §12).
 
 Stdlib `sqlite3` only: M0 keeps zero runtime dependencies so a confidence score computed today is
 byte-reproducible in five years (SPEC §1). The pragmas below are not tuning — each one prevents a

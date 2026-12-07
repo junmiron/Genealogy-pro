@@ -1,4 +1,4 @@
-"""Immutable identifiers: UUIDv7 with a three-letter entity prefix (SPEC.md §4).
+"""Immutable identifiers: UUIDv7 with a three-letter entity prefix (SPEC §4).
 
 "Never use names as identifiers" is inherited from the v3 design and kept on purpose. Two things
 matter to a researcher years from now: ids sort by creation time, and an id copied out of a log line

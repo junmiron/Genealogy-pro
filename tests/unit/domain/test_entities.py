@@ -1,4 +1,4 @@
-"""Task 0.2 — the domain vocabulary and entity invariants (SPEC.md §4, §5).
+"""Task 0.2 — the domain vocabulary and entity invariants (SPEC §4, §5).
 
 The v3 design defined "PROVEN" four incompatible ways. This is where that stops: bands come from
 one table, status is a separate lifecycle axis, and thresholds live only in the policy.
@@ -41,7 +41,7 @@ from genealogy_pro.domain.ids import IdPrefix, new_id
 NOW = datetime(2026, 10, 23, 12, 0, 0, tzinfo=UTC)
 
 
-# --- confidence bands: the single table from SPEC.md §5 -------------------------
+# --- confidence bands: the single table from SPEC §5 -------------------------
 
 
 @pytest.mark.parametrize(

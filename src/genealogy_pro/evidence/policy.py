@@ -1,4 +1,4 @@
-"""The single versioned confidence policy (SPEC.md §5).
+"""The single versioned confidence policy (SPEC §5).
 
 v3 wrote the numbers that decide "proven" into four different places and defined `PROVEN` four
 incompatible ways, so one claim could be proven and not-proven at the same time. v4 keeps them here:
@@ -11,7 +11,7 @@ Separating the constants from the formula is what lets a stored score be re-deri
 formula changes, and it keeps a constant nothing reads from becoming code nothing tests.
 
 **Band boundaries are not here.** They live in :mod:`genealogy_pro.domain.enums`, which storage also
-reads, and CAPABILITY-MAP forbids `storage-sqlite` importing this package. So policy *consumes* the
+reads, and openspec/config.yaml forbids `storage-sqlite` importing this package. So policy *consumes* the
 boundaries -- :attr:`min_proven_score` asks ``ConfidenceBand.PROVEN`` for its own floor rather than
 writing 95 down a second time (ADR-004).
 

@@ -1,4 +1,4 @@
-"""Places, jurisdiction chains and the unresolved-place boundary (SPEC.md §4 "Place authority").
+"""Places, jurisdiction chains and the unresolved-place boundary (SPEC §4 "Place authority").
 
 A place written in a record is an *assertion about governance*, not a coordinate. "Ribeira, Galicia"
 meant something different in 1750 than in 1927: provinces were redrawn, and Galician parishes moved

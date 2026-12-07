@@ -1,4 +1,4 @@
-"""Recursive-CTE traversal over claims-as-edges (SPEC.md AD-2, Task 0.8).
+"""Recursive-CTE traversal over claims-as-edges (openspec/specs AD-2, Task 0.8).
 
 The implementation of :class:`~genealogy_pro.domain.graph.GraphStore` for the system of record. Two
 things are worth stating before the SQL, because they explain shapes in it that would otherwise look
@@ -14,7 +14,7 @@ GEDCOM imports; it must produce a short answer, not a hung application.
 **Nothing here decides which claims count.** `statuses` arrives from the caller on every traversal.
 Storage that quietly preferred `PROVEN` claims would hide competing hypotheses exactly when a
 researcher most wants to see them, and storage that quietly included everything would draw a tree
-out of rejected conclusions. Both are policy, and CAPABILITY-MAP keeps policy out of this module.
+out of rejected conclusions. Both are policy, and openspec/config.yaml keeps policy out of this module.
 
 Reads only: writes go through :mod:`genealogy_pro.storage.repositories`, which is where SPEC §4's
 rules bite and the audit trail is written. A traversal that could also write would be a second,

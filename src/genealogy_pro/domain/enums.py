@@ -1,4 +1,4 @@
-"""The domain vocabulary (SPEC.md §4, §5).
+"""The domain vocabulary (SPEC §4, §5).
 
 Two separate axes live here on purpose:
 
@@ -18,7 +18,7 @@ from typing import Final, Self
 
 
 class ConfidenceBand(StrEnum):
-    """Confidence gradation for a claim or relationship. See SPEC.md §5."""
+    """Confidence gradation for a claim or relationship. See SPEC §5."""
 
     SPECULATIVE = "speculative"
     POSSIBLE = "possible"
@@ -52,7 +52,7 @@ class ConfidenceBand(StrEnum):
         return _LOWER_BOUND_BY_BAND[self]
 
 
-#: Band boundaries ARE SPEC.md §5, declared once. `evidence/policy.py` consumes them; it must not
+#: Band boundaries ARE SPEC §5, declared once. `evidence/policy.py` consumes them; it must not
 #: redefine them. Ordered highest first so `from_score` can scan and stop at the first match.
 _BAND_LOWER_BOUNDS: tuple[tuple[int, ConfidenceBand], ...] = (
     (95, ConfidenceBand.PROVEN),
@@ -97,7 +97,7 @@ class ScoreComponent(StrEnum):
     These words are stored one row per component in `claim_score_component.component`, so they
     are vocabulary and not code: renaming a member changes what rows written years ago mean.
     The numbers attached to them live in `evidence/policy.py`; naming the axes here is what
-    lets storage read a component back without importing the evidence engine (CAPABILITY-MAP
+    lets storage read a component back without importing the evidence engine (openspec/config.yaml
     forbids that edge).
     """
 
@@ -109,7 +109,7 @@ class ScoreComponent(StrEnum):
 
 
 class SourceTier(IntEnum):
-    """Source quality hierarchy carried over from the v3 design (SPEC.md §5).
+    """Source quality hierarchy carried over from the v3 design (SPEC §5).
 
     Scores for these tiers live in ``evidence/policy.py``. This enum carries identity, the GEDCOM
     QUAY mapping, and whether a tier can ever stand on its own as proof.
@@ -128,7 +128,7 @@ class SourceTier(IntEnum):
 
     @property
     def can_alone_establish_proof(self) -> bool:
-        """A tree or an oral tradition never satisfies the proof gate on its own (SPEC.md §5)."""
+        """A tree or an oral tradition never satisfies the proof gate on its own (SPEC §5)."""
         return not self.user_generated
 
     @property
@@ -159,12 +159,12 @@ class ProviderKind(StrEnum):
 
     @property
     def produces_conclusions(self) -> bool:
-        """Tree repositories emit hypotheses only ("trust but verify", SPEC.md §3 AD-9)."""
+        """Tree repositories emit hypotheses only ("trust but verify", SPEC §3 AD-9)."""
         return self is not ProviderKind.TREES
 
 
 class EvidenceType(StrEnum):
-    """What a single piece of evidence asserts. Catalogue from SPEC.md §4."""
+    """What a single piece of evidence asserts. Catalogue from SPEC §4."""
 
     BIRTH_DATE = "birth_date"
     BIRTH_PLACE = "birth_place"
@@ -187,7 +187,7 @@ class EvidenceType(StrEnum):
 
 
 class ClaimType(StrEnum):
-    """Genealogical assertion kinds. Catalogue from SPEC.md §4."""
+    """Genealogical assertion kinds. Catalogue from SPEC §4."""
 
     PARENT_CHILD = "parent_child"
     MARRIAGE = "marriage"
@@ -277,7 +277,7 @@ class ComparisonResult(StrEnum):
 
 
 class ConflictSeverity(StrEnum):
-    """How much a contradiction costs the conclusion it sits on (SPEC.md §5 `consistency`).
+    """How much a contradiction costs the conclusion it sits on (SPEC §5 `consistency`).
 
     The two words are not adjectives of emphasis: they select different policy values, major
     scoring consistency at 0.0 and minor at 0.4, and only *major* conflicts block `PROVEN`.
@@ -325,7 +325,7 @@ class TriState(StrEnum):
 
 
 class ProvenanceAction(StrEnum):
-    """Mutations recorded in the append-only provenance log (SPEC.md §4)."""
+    """Mutations recorded in the append-only provenance log (SPEC §4)."""
 
     CREATED = "created"
     UPDATED = "updated"
@@ -352,7 +352,7 @@ class ProofGate:
     is asking for 95, so restating it would create a second boundary free to drift.
 
     These two counts live in `domain` rather than `evidence/policy.py`, where they might
-    otherwise belong, because storage enforces them on every write and CAPABILITY-MAP forbids
+    otherwise belong, because storage enforces them on every write and openspec/config.yaml forbids
     `storage-sqlite` importing the evidence engine. The band table above sets that precedent:
     normative numbers go in the module everything may read, and policy consumes rather than
     defines them.

@@ -1,4 +1,4 @@
-"""Ordered, checksummed migration runner (SPEC.md §12: back up before every migration).
+"""Ordered, checksummed migration runner (SPEC §12: back up before every migration).
 
 The schema is the one thing in this project that outlives every other artefact: a database created
 today has to be readable in ten years, and its contents have to mean what they meant when they were

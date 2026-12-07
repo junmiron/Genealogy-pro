@@ -1,4 +1,4 @@
-"""Genealogical date grammar: reading and writing dates the way records state them (SPEC.md §4).
+"""Genealogical date grammar: reading and writing dates the way records state them (SPEC §4).
 
 The parser is forgiving about *input* and strict about *output*: anything it cannot read comes back
 as :class:`~genealogy_pro.domain.dates.UnparsedDate` carrying the original string — never ``None``,

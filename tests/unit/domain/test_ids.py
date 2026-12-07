@@ -1,4 +1,4 @@
-"""Task 0.2 — identifiers are immutable, time-sortable and self-describing (SPEC.md §4).
+"""Task 0.2 — identifiers are immutable, time-sortable and self-describing (SPEC §4).
 
 "Never use names as identifiers" is inherited from the v3 design and kept verbatim in intent: every
 entity carries a prefixed UUIDv7, so ids sort by creation time and an id copied out of a log

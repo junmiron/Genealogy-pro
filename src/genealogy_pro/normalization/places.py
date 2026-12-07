@@ -1,4 +1,4 @@
-"""Place-string grammar and the resolution port (SPEC.md §4 "Place authority", Task 0.5).
+"""Place-string grammar and the resolution port (SPEC §4 "Place authority", Task 0.5).
 
 A GEDCOM place is one comma-separated string, most specific first: ``San Xoán, Cambados, Pontevedra,
 Galicia, España``. Reading it is easy; deciding what it *means* is not, so this module reads and

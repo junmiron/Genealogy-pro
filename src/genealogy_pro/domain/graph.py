@@ -1,4 +1,4 @@
-"""The graph traversal port (SPEC.md AD-2, CAPABILITY-MAP `domain-model`).
+"""The graph traversal port (openspec/specs AD-2, openspec/config.yaml `domain-model`).
 
 Lineage here is *derived*, never stored: there is no child-of edge anywhere in this application. A
 parent-child relationship exists because a claim says so, which is what lets two competing sets of

@@ -1,4 +1,4 @@
-"""Domain entities (SPEC.md §4).
+"""Domain entities (SPEC §4).
 
 Evidence-first, never lineage-first: ``Source -> Evidence -> Claim -> Person``. Conclusions derive
 from evidence; they are never primary objects. That is why :class:`Claim` carries role edges
@@ -49,7 +49,7 @@ def utcnow() -> datetime:
 
 @dataclass(frozen=True, slots=True)
 class Person:
-    """A human individual. Names are never identifiers (SPEC.md §4)."""
+    """A human individual. Names are never identifiers (SPEC §4)."""
 
     id: str
     normalized_name: str
@@ -116,7 +116,7 @@ class Source:
 
 @dataclass(frozen=True, slots=True)
 class Evidence:
-    """One extracted assertion from one source (SPEC.md §4)."""
+    """One extracted assertion from one source (SPEC §4)."""
 
     id: str
     source_id: str
@@ -140,7 +140,7 @@ class ClaimRole:
     """How a person participates in a claim.
 
     Roles replace direct lineage edges, so two competing sets of parents can both exist against one
-    child (SPEC.md §4).
+    child (SPEC §4).
     """
 
     claim_id: str
@@ -207,7 +207,7 @@ class Associate:
 
 @dataclass(frozen=True, slots=True)
 class Hypothesis:
-    """An unresolved competing explanation. Never deleted (SPEC.md §4)."""
+    """An unresolved competing explanation. Never deleted (SPEC §4)."""
 
     id: str
     statement: str
@@ -283,7 +283,7 @@ class ProposedEvidence:
 
 @dataclass(frozen=True, slots=True)
 class ContradictionSide:
-    """One of the two alternatives that cannot both hold (SPEC.md §4: "Both sides persist").
+    """One of the two alternatives that cannot both hold (SPEC §4: "Both sides persist").
 
     `side` is a number rather than an ordering because storage points at the winner by number
     (`contradiction.preferred_side`), and "first" would silently mean "preferred" whenever a
@@ -317,7 +317,7 @@ class ContradictionSide:
 
 @dataclass(frozen=True, slots=True)
 class ContradictionResolution:
-    """How a contradiction stopped blocking (SPEC.md §5's fourth `consistency` state).
+    """How a contradiction stopped blocking (SPEC §5's fourth `consistency` state).
 
     Construction refuses the two shapes that would leave scoring guessing: "resolved in favour"
     with no side named, and "reconciled" with one — the second contradicts itself, since naming
@@ -355,7 +355,7 @@ class ContradictionResolution:
 
 @dataclass(frozen=True, slots=True)
 class Contradiction:
-    """Two assertions that cannot both hold, with both alternatives kept (SPEC.md §4).
+    """Two assertions that cannot both hold, with both alternatives kept (SPEC §4).
 
     `severity` defaults to :attr:`~genealogy_pro.domain.enums.ConflictSeverity.MAJOR`, which
     fails closed: an unclassified disagreement blocks proof rather than passing for harmless.
@@ -412,7 +412,7 @@ class Contradiction:
 
 @dataclass(frozen=True, slots=True)
 class MediaObject:
-    """A photograph, scan or PDF, either held locally or still remote (SPEC.md §4).
+    """A photograph, scan or PDF, either held locally or still remote (SPEC §4).
 
     A row points at a file, a URL, or both: the URL is provenance and survives local caching, so a
     fetched object keeps the address it came from. ``sha256`` is the content address of local bytes

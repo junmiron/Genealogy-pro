@@ -5,7 +5,7 @@ comes out -- in 2026 or in 2036, on any machine. That is what lets a conclusion 
 a model change, an import, or a decade of other edits, and it is why every constant lives in
 :mod:`genealogy_pro.evidence.policy` rather than here: this module composes numbers, it does not own
 them. The result type is the domain's :class:`~genealogy_pro.domain.scoring.ComponentScores`, so
-storage can persist a score without importing anything from this package (CAPABILITY-MAP).
+storage can persist a score without importing anything from this package (openspec/config.yaml).
 
 The gate that turns a score into `PROVEN` status is *not* here either. It needs counts only storage
 has -- distinct sources, distinct root originals, provenance completeness -- and lives in

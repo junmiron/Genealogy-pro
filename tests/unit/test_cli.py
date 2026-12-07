@@ -1,6 +1,6 @@
 """Task 0.1 — the `gpro` command-line entry point exists and dispatches predictably.
 
-The CLI is stdlib `argparse` on purpose: M0 has no runtime dependencies (SPEC.md §3 AD-5), and every
+The CLI is stdlib `argparse` on purpose: M0 has no runtime dependencies (SPEC §3 AD-5), and every
 later milestone adds a subcommand here rather than inventing a second entry point.
 """
 

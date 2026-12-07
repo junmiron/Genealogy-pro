@@ -1,4 +1,4 @@
-"""Genealogical date value objects and three-valued comparison (SPEC.md §4, Task 0.3).
+"""Genealogical date value objects and three-valued comparison (SPEC §4, Task 0.3).
 
 The behaviour under test is the one that silently corrupts research if it is wrong: an uncertain
 date must stay uncertain. Every test here asserts either that uncertainty survives or that a

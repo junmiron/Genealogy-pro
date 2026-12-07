@@ -1,4 +1,4 @@
-"""Name normalisation and variant comparison (SPEC.md §4, Task 0.4).
+"""Name normalisation and variant comparison (SPEC §4, Task 0.4).
 
 Two rules shape this module.
 

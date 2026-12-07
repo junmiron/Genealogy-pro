@@ -1,4 +1,4 @@
-"""Genealogical date grammar (SPEC.md §4, Task 0.3).
+"""Genealogical date grammar (SPEC §4, Task 0.3).
 
 Two properties matter more than any other here: nothing is invented, and nothing is thrown away.
 A missing day stays missing; text we cannot understand comes back as :class:`UnparsedDate` with the

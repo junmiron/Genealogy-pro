@@ -1,4 +1,4 @@
-"""Genealogical date values and three-valued comparison (SPEC.md §4).
+"""Genealogical date values and three-valued comparison (SPEC §4).
 
 Two rules shape everything here, both of them consequences of "evidence-first, never invent":
 
@@ -11,7 +11,7 @@ Two rules shape everything here, both of them consequences of "evidence-first, n
    hide them — so the third value is not a fallback, it is the honest answer.
 
 The type lives in ``domain`` rather than ``normalization`` because storage must persist parsed
-dates without importing the grammar (see the dependency direction in CAPABILITY-MAP.md): this
+dates without importing the grammar (see the dependency direction in openspec/config.yaml): this
 module holds *what a date is*, :mod:`genealogy_pro.normalization.dates` holds *how one is written*.
 
 No calendar conversion happens anywhere in this module. A Julian and a Gregorian assertion about
@@ -405,7 +405,7 @@ def _hull_of(left: DateExtent | None, right: DateExtent | None) -> DateExtent | 
 
 
 def compare_dates(left: GenealogicalDate, right: GenealogicalDate) -> ComparisonResult:
-    """Three-valued comparison (SPEC.md §4). Symmetric, and never a guess.
+    """Three-valued comparison (SPEC §4). Symmetric, and never a guess.
 
     Decides *only* what the pair makes decidable: conflicting when their extents cannot both contain
     one real date, consistent when they can, indeterminate whenever an extent is unknown or the two

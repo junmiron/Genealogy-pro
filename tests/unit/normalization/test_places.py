@@ -1,4 +1,4 @@
-"""Place-string grammar and offline resolution (SPEC.md §4, §7 — Task 0.5).
+"""Place-string grammar and offline resolution (SPEC §4, §7 — Task 0.5).
 
 Two properties matter here and each has a test that would fail loudly if broken:
 

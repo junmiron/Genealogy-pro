@@ -2,7 +2,7 @@
 
 The shape lives in the domain rather than in `evidence/` because both ends of a score need it and
 those ends may not meet: :func:`genealogy_pro.evidence.scoring.score_claim` computes one while
-``ClaimRepository.set_score`` persists one, and CAPABILITY-MAP forbids storage importing the
+``ClaimRepository.set_score`` persists one, and openspec/config.yaml forbids storage importing the
 evidence engine. SPEC §10 names this type `ComponentScores` and imports it from `domain` for that
 reason.
 

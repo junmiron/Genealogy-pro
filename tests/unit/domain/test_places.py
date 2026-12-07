@@ -1,4 +1,4 @@
-"""Place value objects and jurisdiction chains (SPEC.md §4 "Place authority", Task 0.5).
+"""Place value objects and jurisdiction chains (SPEC §4 "Place authority", Task 0.5).
 
 The tests here exist to pin down three failure modes that would each corrupt a tree quietly:
 

@@ -1,7 +1,7 @@
 """The `gpro` command-line entry point.
 
 Stdlib ``argparse`` on purpose: M0 keeps zero runtime dependencies so the deterministic core stays
-byte-reproducible (SPEC.md §3 AD-5). Later milestones add subcommands here rather than introducing a
+byte-reproducible (SPEC §3 AD-5). Later milestones add subcommands here rather than introducing a
 second entry point, and the FastAPI app shell is launched by ``gpro serve``.
 
 Exit codes

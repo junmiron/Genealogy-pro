@@ -1,9 +1,9 @@
-"""The layer boundaries are code, not intention (SPEC §12, CAPABILITY-MAP 'Cycles: none').
+"""The layer boundaries are code, not intention (SPEC §12, openspec/config.yaml 'Cycles: none').
 
 `evidence/` is the reasoning core: a conclusion is reproducible only if the same rows always
 produce the same score. That stops being true the moment the scoring code can reach a model,
 a connector or a request handler, because then a score depends on something outside the
-database. A comment in CAPABILITY-MAP says the boundary is "enforced"; a comment is not an
+database. A comment in openspec/config.yaml says the boundary is "enforced"; a comment is not an
 enforcement. These tests are the enforcement, using only the standard library so the gate
 needs no extra dependency and no network.
 """
@@ -134,7 +134,7 @@ def test_the_domain_layer_imports_nothing_that_can_change_its_answers() -> None:
 
 
 def test_the_package_has_no_import_cycles() -> None:
-    """CAPABILITY-MAP states 'Cycles: none' — a cycle makes that sentence unfalsifiable.
+    """openspec/config.yaml states 'Cycles: none' — a cycle makes that sentence unfalsifiable.
 
     A cycle between the reasoning core and the shell means a test of one quietly runs the
     other, and the boundary above stops meaning anything.

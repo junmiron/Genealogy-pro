@@ -1,4 +1,4 @@
-"""Append-only, hash-chained provenance log (SPEC.md §4).
+"""Append-only, hash-chained provenance log (SPEC §4).
 
 Every mutation in this application writes an entry here. The chain gives each entry the hash of
 its predecessor as `prev_link`, so removing, reordering or grafting an entry breaks every link

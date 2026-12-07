@@ -1,4 +1,4 @@
-"""Turning stored evidence into a stored score (SPEC §5, §13; CAPABILITY-MAP `evidence-engine`).
+"""Turning stored evidence into a stored score (SPEC §5, §13; openspec/config.yaml `evidence-engine`).
 
 Two halves of scoring already exist and neither one runs by itself: :func:`score_claim` is pure
 arithmetic over records someone hands it, and ``ClaimRepository.set_score`` writes a number and its
@@ -13,7 +13,7 @@ against the event it reports — runs the closed form, and persists the result i
 transaction as the write that changed the evidence. It is deliberately the only place a score is
 produced from rows, so a write path cannot quietly invent its own number.
 
-Layering note: this package may read storage (CAPABILITY-MAP), but the arithmetic stays in
+Layering note: this package may read storage (openspec/config.yaml), but the arithmetic stays in
 :mod:`genealogy_pro.evidence.scoring` and the writing stays in
 :mod:`genealogy_pro.storage.repositories`; here they only meet.
 """

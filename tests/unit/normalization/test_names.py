@@ -1,4 +1,4 @@
-"""Name normalisation and variant comparison (SPEC.md §4, Task 0.4).
+"""Name normalisation and variant comparison (SPEC §4, Task 0.4).
 
 Names are the weakest identity signal in genealogy and the one every merge decision leans on, so the
 tests here pin down two things: what a parsed name is *allowed* to claim, and that similarity
