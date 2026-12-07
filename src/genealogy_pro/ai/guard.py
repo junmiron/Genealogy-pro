@@ -31,5 +31,5 @@ def open_read_only(path: str | Path) -> sqlite3.Connection:
     #: SQLite reads the header lazily, so connecting to a text file "succeeds" and the failure
     #: surfaces three calls later, inside a query nobody expected to raise. The probe makes the
     #: guard answer at open time, where the caller can name the bad path (SPEC 11 contract row).
-    conn.execute("SELECT 1")
+    conn.execute("PRAGMA schema_version")
     return conn
