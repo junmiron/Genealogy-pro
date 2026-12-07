@@ -172,10 +172,20 @@ def _check_record(doc: str, lineno: int, path: Path) -> list[Finding]:
     return []
 
 
+def _artifacts_available(root: Path) -> bool:
+    """True when this checkout has local gate artifacts to check against.
+
+    Scratch artifacts are gitignored, so a clean CI checkout cannot prove historical claims.
+    Downgrade missing-artifact findings to warnings there; keep them fatal where artifacts exist.
+    """
+    return (root / ".scratch").is_dir()
+
+
 def _check_citations(doc: str, lineno: int, cited: list[str], root: Path) -> list[Finding]:
     """A citation to a file that is not on disk is the M3 shape: a run nobody can point at."""
+    fatal = _artifacts_available(root)
     return [
-        Finding(doc, lineno, "missing-artifact", f"cites {name}, which is not on disk", True)
+        Finding(doc, lineno, "missing-artifact", f"cites {name}, which is not on disk", fatal)
         for name in cited
         if not resolve(name, root).is_file()
     ]
@@ -204,7 +214,7 @@ def _check_run_claim(doc: str, lineno: int, line: str, logs: list[Path]) -> list
                 lineno,
                 "claim-without-artifact",
                 f"'{named}' cites no artifact on disk",
-                True,
+                _artifacts_available(ROOT),
             )
         ]
     tables = {name: _recorded_verdicts(body) for name, body in _bodies(logs).items()}
