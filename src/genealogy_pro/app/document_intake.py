@@ -17,6 +17,7 @@ from typing import Any, Final
 
 from genealogy_pro.ai.backends import resolve_backend
 from genealogy_pro.ai.lmstudio import ChatClient, HttpTransport, Preflight
+from genealogy_pro.ai.ocr_fallback import try_ocr_image
 from genealogy_pro.ai.transcription import (
     ImagePage,
     transcribe_page,
@@ -251,9 +252,9 @@ class LocalDocumentIntake:
     def _transcribe_image(
         self, path: Path, document_type: str, ai: _AiTarget
     ) -> tuple[str, str | None, str | None]:
-        """Transcribe one image page with the local VLM, or fall back if auto-detecting."""
+        """Transcribe one image page with the local VLM, or OCR fallback if available."""
         if ai.backend == "none":
-            return (self._fallback_text(path, document_type), None, None)
+            return self._ocr_or_placeholder(path, document_type)
 
         backend = resolve_backend(ai.backend)
         url = ai.base_url or backend.base_url()
@@ -261,19 +262,17 @@ class LocalDocumentIntake:
         target_model = _select_vision_model(report, ai.model_id)
 
         if not report.available:
-            return self._fallback_or_raise(
-                path,
-                document_type,
-                ai.backend,
-                f"Servidor {backend.name} no disponible en {url}. {report.reason or ''}",
-            )
+            if ai.backend in _STRICT_BACKENDS:
+                raise RuntimeError(
+                    f"Servidor {backend.name} no disponible en {url}. {report.reason or ''}"
+                )
+            return self._ocr_or_placeholder(path, document_type)
         if target_model is None:
-            return self._fallback_or_raise(
-                path,
-                document_type,
-                ai.backend,
-                f"No se encontró ningún modelo cargado o especificado en {backend.name}.",
-            )
+            if ai.backend in _STRICT_BACKENDS:
+                raise RuntimeError(
+                    f"No se encontró ningún modelo cargado o especificado en {backend.name}."
+                )
+            return self._ocr_or_placeholder(path, document_type)
 
         ctx_len = next(
             (
@@ -298,7 +297,7 @@ class LocalDocumentIntake:
                 raise RuntimeError(
                     f"Fallo de {backend.name} con el modelo '{target_model}': {err}"
                 ) from err
-            return (self._fallback_text(path, document_type), None, None)
+            return self._ocr_or_placeholder(path, document_type)
 
         transcript = (
             "\n".join(segment.text for segment in answer.segments)
@@ -307,6 +306,15 @@ class LocalDocumentIntake:
         )
         if transcript:
             return (transcript, backend.name, target_model)
+        return self._ocr_or_placeholder(path, document_type)
+
+    def _ocr_or_placeholder(
+        self, path: Path, document_type: str
+    ) -> tuple[str, str | None, str | None]:
+        """Try local OCR engines before falling back to placeholder text."""
+        result = try_ocr_image(path)
+        if result.text:
+            return (result.text, f"ocr:{result.engine}", result.engine)
         return (self._fallback_text(path, document_type), None, None)
 
     def _fallback_or_raise(

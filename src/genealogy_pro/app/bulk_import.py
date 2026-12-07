@@ -303,6 +303,10 @@ def run_bulk_import(  # noqa: PLR0913, PLR0915
                 conn.commit()
                 proposals_created += len(res.proposal_ids)
                 processed += 1
+                engine = getattr(res, "ai_backend", None)
+                detail = f"proposals={len(res.proposal_ids)}" + (
+                    f"; engine={engine}" if engine else ""
+                )
                 _insert_item(
                     conn,
                     run_id=run_id,
@@ -310,7 +314,7 @@ def run_bulk_import(  # noqa: PLR0913, PLR0915
                     file_hash=file_hash,
                     status="proposed",
                     match_status="confident",
-                    detail=f"proposals={len(res.proposal_ids)}",
+                    detail=detail,
                     media_id=res.media_id,
                 )
                 details.append(
@@ -334,6 +338,8 @@ def run_bulk_import(  # noqa: PLR0913, PLR0915
             decision = match_existing_people(fact, candidates)
             if decision.status == "unmatched":
                 unmatched += 1
+                engine = getattr(res, "ai_backend", None)
+                detail = decision.reason + (f"; engine={engine}" if engine else "")
                 _insert_item(
                     conn,
                     run_id=run_id,
@@ -341,7 +347,7 @@ def run_bulk_import(  # noqa: PLR0913, PLR0915
                     file_hash=file_hash,
                     status="unmatched",
                     match_status="unmatched",
-                    detail=decision.reason,
+                    detail=detail,
                     media_id=res.media_id,
                 )
                 details.append(
@@ -379,6 +385,12 @@ def run_bulk_import(  # noqa: PLR0913, PLR0915
                             "claim_type": claim.claim_type,
                         }
                     )
+            engine = getattr(res, "ai_backend", None)
+            detail = (
+                f"proposals={len(decision.person_ids) * max(1, len(claims))}; {decision.reason}"
+            )
+            if engine:
+                detail = f"{detail}; engine={engine}"
             _insert_item(
                 conn,
                 run_id=run_id,
@@ -386,7 +398,7 @@ def run_bulk_import(  # noqa: PLR0913, PLR0915
                 file_hash=file_hash,
                 status="proposed",
                 match_status=decision.status,
-                detail=f"proposals={len(decision.person_ids) * max(1, len(claims))}; {decision.reason}",  # noqa: E501
+                detail=detail,
                 media_id=res.media_id,
             )
             processed += 1
