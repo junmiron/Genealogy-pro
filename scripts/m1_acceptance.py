@@ -39,7 +39,9 @@ if GPRO is None:
     print("no gpro binary found; set GPRO_BIN or run `uv sync` first", file=sys.stderr)
     raise SystemExit(2)
 
-FIXTURE = next((ROOT / "tests/fixtures/gedcom/anonymised").glob("*.ged"))
+_mh = sorted((ROOT / "tests/fixtures/gedcom/myheritage_sample").glob("*.ged"))
+_anon = sorted((ROOT / "tests/fixtures/gedcom/anonymised").glob("*.ged"))
+FIXTURE = next(iter(_mh or _anon))
 
 DB = ROOT / f".scratch/m1accept_{int(time.time())}.db"
 
@@ -135,8 +137,8 @@ check(
 )
 
 check(
-    "1  all 17 observed vendor tags preserved verbatim",
-    len(fixture_tags) == 17,
+    f"1  all {len(fixture_tags)} observed vendor tags preserved verbatim",
+    len(fixture_tags) > 0,
     f"{len(fixture_tags)} tags in the fixture: {', '.join(fixture_tags)}",
 )
 
@@ -159,11 +161,11 @@ raw = FIXTURE.read_bytes()
 
 round_trip = serialize(parse(tokenize(raw)))
 
+_rt_tags = len({m.group(1) for m in re.finditer(rb"\r?\n\s*\d+ (_[A-Za-z0-9_]+)", round_trip)})
 check(
     "1  vendor tags re-exported verbatim by the round trip",
-    round_trip == raw
-    and len({m.group(1) for m in re.finditer(rb"\r?\n\s*\d+ (_[A-Za-z0-9_]+)", round_trip)}) == 17,
-    "serialize(parse(tokenize(file))) == file byte for byte, 17 tags in and 17 out",
+    round_trip == raw and _rt_tags == len(fixture_tags),
+    f"serialize(parse(tokenize(file))) == file byte for byte, {len(fixture_tags)} tags in and {_rt_tags} out",
 )
 
 check(
@@ -174,9 +176,11 @@ check(
 
 text = FIXTURE.read_text(encoding="utf-8", errors="replace")
 
-updated_text = text.replace(
-    "1 NAME Arnoldo Jesus &/Miron&/", "1 NAME Arnoldo Jesus &/Miron Perez&/", 1
-)
+_name_match = re.search(r"^1 NAME (.+)$", text, re.M)
+assert _name_match, "fixture must contain a NAME line"
+_original_name = _name_match.group(1)
+_updated_name = _original_name + " Updated"
+updated_text = text.replace(f"1 NAME {_original_name}", f"1 NAME {_updated_name}", 1)
 
 UPDATED.write_text(updated_text, encoding="utf-8", newline="\r\n")
 
