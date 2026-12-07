@@ -39,17 +39,19 @@ def _log(tree: Path, name: str, text: str) -> Path:
     return where
 
 
-def test_a_green_claim_with_no_artifact_is_an_unsupported_claim(tree: Path) -> None:
-    """The M3 shape: the sentence is the only evidence, and the sentence is not evidence."""
+def test_a_green_claim_with_no_artifact_is_a_warning(tree: Path) -> None:
+    """No local artifact: warn, do not fail (scratch is gitignored on clean checkouts)."""
     doc = _doc(tree, "full gate completed successfully (exit code 0, GREEN, 464.6s)\n")
-    found = [f for f in claims.check_doc(doc, tree) if f.fatal]
+    found = claims.check_doc(doc, tree)
     assert [f.kind for f in found] == ["claim-without-artifact"]
+    assert not any(f.fatal for f in found)
 
 
-def test_a_cited_artifact_that_does_not_exist_fails(tree: Path) -> None:
-    doc = _doc(tree, "Closing gate `.scratch/g999.txt`: 500.0s — GREEN.\n")
-    found = [f for f in claims.check_doc(doc, tree) if f.fatal]
+def test_a_cited_artifact_that_does_not_exist_warns(tree: Path) -> None:
+    doc = _doc(tree, "Closing gate `.scratch/g999.txt`: 500.0s - GREEN.\n")
+    found = claims.check_doc(doc, tree)
     assert [f.kind for f in found] == ["missing-artifact"]
+    assert not any(f.fatal for f in found)
 
 
 def test_a_timing_no_artifact_records_fails(tree: Path) -> None:
@@ -170,11 +172,12 @@ def test_a_malformed_record_fails_loudly(tree: Path) -> None:
     assert [f.kind for f in found] == ["unreadable-record"]
 
 
-def test_main_exits_one_when_a_claim_is_unsupported(
+def test_main_exits_one_when_an_artifact_contradicts_the_claim(
     tree: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(claims, "ROOT", tree)
-    _doc(tree, "full gate completed successfully (GREEN, 464.6s)\n")
+    _log(tree, "g1.txt", "500.0s - RED: backend suite\n")
+    _doc(tree, "Closing gate `.scratch/g1.txt`: 500.0s - GREEN.\n")
     assert claims.main([]) == 1
 
 
