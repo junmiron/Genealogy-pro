@@ -279,7 +279,11 @@ def _lineage_sql(direction: _Direction, status_count: int) -> str:
     origin_roles = ", ".join(f":origin{index}" for index in range(len(direction.origin_roles)))
     target_roles = ", ".join(f":target{index}" for index in range(len(direction.target_roles)))
     # Unknown words are kept (and then refused by `read_vocabulary`); known-but-unrequested dropped.
-    status_filter = f"(c.status IN ({requested}) OR c.status NOT IN ({known}))"
+    # When every known status is requested, the predicate is always true.
+    if status_count == len(_KNOWN_STATUSES):
+        status_filter = "1=1"
+    else:
+        status_filter = f"(c.status IN ({requested}) OR c.status NOT IN ({known}))"
     return _LINEAGE_SQL_TEMPLATE.format(
         origin_roles=origin_roles,
         target_roles=target_roles,
@@ -352,9 +356,13 @@ def _relatives_sql(status_count: int) -> str:
     requested = ", ".join(f":status{index}" for index in range(status_count))
     known = ", ".join(f":known{index}" for index in range(len(_KNOWN_STATUSES)))
     parents = ", ".join(f":parent{index}" for index in range(len(_PARENT_ROLES)))
+    if status_count == len(_KNOWN_STATUSES):
+        status_filter = "1=1"
+    else:
+        status_filter = f"(c.status IN ({requested}) OR c.status NOT IN ({known}))"
     return _RELATIVES_SQL_TEMPLATE.format(
         parent_roles=parents,
-        status_filter=f"(c.status IN ({requested}) OR c.status NOT IN ({known}))",
+        status_filter=status_filter,
     )
 
 
