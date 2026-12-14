@@ -165,7 +165,8 @@ _rt_tags = len({m.group(1) for m in re.finditer(rb"\r?\n\s*\d+ (_[A-Za-z0-9_]+)"
 check(
     "1  vendor tags re-exported verbatim by the round trip",
     round_trip == raw and _rt_tags == len(fixture_tags),
-    f"serialize(parse(tokenize(file))) == file byte for byte, {len(fixture_tags)} tags in and {_rt_tags} out",
+    f"serialize(parse(tokenize(file))) == file byte for byte, "
+    f"{len(fixture_tags)} tags in and {_rt_tags} out",
 )
 
 check(
