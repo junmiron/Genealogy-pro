@@ -50,6 +50,8 @@ def _proposal(proposal: ProposedEvidence) -> ProposalModel:
         transcript_segment_ids=list(proposal.transcript_segment_ids),
         page_number=proposal.page_number,
         confidence=proposal.confidence,
+        match_status=proposal.match_status,
+        match_reason=proposal.match_reason,
         decision_note=proposal.decision_note,
         result_claim_id=proposal.result_claim_id,
         created_at=proposal.created_at,

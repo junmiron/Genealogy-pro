@@ -1,6 +1,6 @@
 import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { DocumentIngestPanel } from "./document-ingest-panel";
+import { ArrivalSummary, DocumentIngestPanel, canSubmitWithoutFile } from "./document-ingest-panel";
 
 describe("DocumentIngestPanel", () => {
   it("renders the document intake panel with file explorer mode and tabs", () => {
@@ -40,5 +40,39 @@ describe("DocumentIngestPanel", () => {
 
     // Action button
     expect(html).toContain("Procesar Documento con VLM");
+  });
+});
+
+describe("arrival records", () => {
+  it("pasted text alone can be submitted for an arrival type, and only there", () => {
+    expect(canSubmitWithoutFile("immigration_record", "Apellido\tNombre")).toBe(true);
+    expect(canSubmitWithoutFile("immigration_manifest", " row ")).toBe(true);
+    expect(canSubmitWithoutFile("birth_certificate", "texto")).toBe(false);
+    expect(canSubmitWithoutFile("immigration_record", "   ")).toBe(false);
+  });
+
+  it("lists the arrival record type in the document selector", () => {
+    const html = renderToString(<DocumentIngestPanel knownPeople={[]} />);
+    expect(html).toContain("Registro de Arribo / Inmigración (CEMLA)");
+  });
+
+  it("shows the rows read and the reason for each row left out", () => {
+    const html = renderToString(
+      <ArrivalSummary
+        rows={["FERREIRO\tMANUEL\t19", "GOMEZ\tJUAN\t30"]}
+        reasons={["name 'GOMEZ JUAN' against 'Manuel Ferreiro': similarity 0.30"]}
+      />
+    );
+    expect(html).toContain("Filas leídas");
+    expect(html).toContain("FERREIRO");
+    expect(html).toContain("GOMEZ");
+    expect(html).toContain("similarity 0.30");
+  });
+
+  it("shows the page's own warning when only part of the results was copied", () => {
+    const html = renderToString(
+      <ArrivalSummary rows={["FERREIRO\tMANUEL"]} reasons={[]} warning="read 1 of 12 results" />
+    );
+    expect(html).toContain("read 1 of 12 results");
   });
 });

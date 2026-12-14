@@ -84,6 +84,9 @@ class _Gateway(BaseHTTPRequestHandler):
     vision: ClassVar[bool] = True
     broken_extraction: ClassVar[bool] = False
     fields: ClassVar[dict[str, Any]] = FIELDS
+    transcript: ClassVar[list[dict[str, Any]]] = TRANSCRIPT
+    #: When set, a text request is answered as an arrival extraction instead of a field record.
+    arrival_rows: ClassVar[list[dict[str, Any]] | None] = None
     requests: ClassVar[list[str]] = []
     #: Called while the page is being read, to stand in for the researcher pressing Ctrl-C.
     interrupt: ClassVar[Any] = None
@@ -120,12 +123,28 @@ class _Gateway(BaseHTTPRequestHandler):
                 self._json(
                     {
                         "model": body["model"],
-                        "choices": [{"message": {"content": json.dumps({"segments": TRANSCRIPT})}}],
+                        "choices": [
+                            {
+                                "message": {
+                                    "content": json.dumps({"segments": type(self).transcript})
+                                }
+                            }
+                        ],
                     }
                 )
             return
         if type(self).broken_extraction:
             self._json({"model": body["model"], "choices": [{"message": {"content": "not json"}}]})
+            return
+        if type(self).arrival_rows is not None:
+            self._json(
+                {
+                    "model": body["model"],
+                    "choices": [
+                        {"message": {"content": json.dumps({"rows": type(self).arrival_rows})}}
+                    ],
+                }
+            )
             return
         self._json(
             {
@@ -151,6 +170,8 @@ def gateway() -> Any:
     _Gateway.vision = True
     _Gateway.broken_extraction = False
     _Gateway.fields = FIELDS
+    _Gateway.transcript = TRANSCRIPT
+    _Gateway.arrival_rows = None
     _Gateway.requests = []
     _Gateway.interrupt = None
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), _Gateway)
@@ -226,7 +247,13 @@ def corridor(
     return db_path, page, gateway, library
 
 
-def transcribe(db_path: Path, page: Path, gateway: str, library: Path) -> int:
+def transcribe(
+    db_path: Path,
+    page: Path,
+    gateway: str,
+    library: Path,
+    record_type: str = "parish_baptism",
+) -> int:
     return main(
         [
             "ai",
@@ -243,11 +270,44 @@ def transcribe(db_path: Path, page: Path, gateway: str, library: Path) -> int:
             "--person",
             PERSON_ID,
             "--record-type",
-            "parish_baptism",
+            record_type,
             "--media-library",
             str(library),
         ]
     )
+
+
+def test_an_arrival_page_does_not_propose_a_birth_year(
+    db_path: Path,
+    page: Path,
+    gateway: str,
+    tmp_path: Path,
+) -> None:
+    """The page names a birth year and an arrival; only the arrival becomes a proposal."""
+    _Gateway.transcript = [
+        {"text": "Nacido en 1884 en Pontevedra", "confidence": 0.9},
+        {
+            "text": "Arribó Jacobo Outeiral a Buenos Aires en 1903 a bordo del Cap Roca",
+            "confidence": 0.8,
+        },
+    ]
+    _Gateway.arrival_rows = [
+        {
+            "name": "Jacobo Outeiral",
+            "arrival_date": "1903",
+            "ship": "Cap Roca",
+            "destination": "Buenos Aires",
+            "quote": "Arribó Jacobo Outeiral a Buenos Aires en 1903 a bordo del Cap Roca",
+        }
+    ]
+
+    assert transcribe(db_path, page, gateway, tmp_path / "media", "immigration_record") == EXIT_OK
+
+    proposals = _rows(db_path, "SELECT claim_type, value, event_date FROM proposed_evidence")
+    assert len(proposals) == 1
+    assert proposals[0]["claim_type"] == "migration"
+    assert proposals[0]["event_date"] == "1903"
+    assert not _rows(db_path, "SELECT id FROM claim WHERE claim_type = 'birth'")
 
 
 def test_a_page_becomes_segments_and_pending_proposals(

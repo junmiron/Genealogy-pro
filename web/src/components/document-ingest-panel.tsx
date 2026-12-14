@@ -6,6 +6,44 @@ interface DocumentIngestPanelProps {
   onOpenReviewQueue?: () => void;
 }
 
+/** Record types whose rows the server reads as an arrival list. The browser uses this only to
+ *  decide whether pasted text alone can be submitted -- never which rows are proposed. */
+export const ARRIVAL_DOCUMENT_TYPES = new Set([
+  "immigration_record",
+  "immigration_manifest",
+  "passenger_manifest",
+]);
+
+export function canSubmitWithoutFile(documentType: string, pastedText: string): boolean {
+  return ARRIVAL_DOCUMENT_TYPES.has(documentType) && pastedText.trim().length > 0;
+}
+
+/** What the server read and left out, shown as received: the browser chooses nothing here. */
+export function ArrivalSummary({
+  rows,
+  reasons,
+  warning,
+}: {
+  rows: string[];
+  reasons: string[];
+  warning?: string | null;
+}) {
+  return (
+    <div className="arrival-summary">
+      {warning && <div className="error-banner">{warning}</div>}
+      <h4>Filas leídas ({rows.length}):</h4>
+      <pre>{rows.join("\n\n")}</pre>
+      <h4>No propuesto:</h4>
+      <ul>
+        {reasons.length === 0 ? <li>todas las filas se propusieron</li> : null}
+        {reasons.map((reason, index) => (
+          <li key={index}>{reason}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export function DocumentIngestPanel({
   knownPeople = [],
   onOpenReviewQueue,
@@ -128,17 +166,20 @@ export function DocumentIngestPanel({
   async function handleIngest(e: React.FormEvent) {
     e.preventDefault();
 
-    if (activeMode === "file_explorer") {
-      if (!selectedFile || !fileBase64) {
-        setError("Por favor seleccione un archivo usando el explorador de archivos.");
-        return;
-      }
-    } else {
-      const cleaned = cleanPathString(filePath);
-      if (!cleaned) {
-        setError("Por favor indique la ruta del archivo local o use el explorador de archivos.");
-        return;
-      }
+    const cleanedPath = cleanPathString(filePath);
+    const hasFile =
+      activeMode === "file_explorer"
+        ? Boolean(selectedFile && fileBase64)
+        : Boolean(cleanedPath);
+    // An arrival record may be pasted text alone: a copied results table needs no file.
+    const pastedOnly = canSubmitWithoutFile(docType, manualText);
+    if (!hasFile && !pastedOnly) {
+      setError(
+        activeMode === "file_explorer"
+          ? "Por favor seleccione un archivo usando el explorador de archivos."
+          : "Por favor indique la ruta del archivo local o use el explorador de archivos."
+      );
+      return;
     }
 
     setLoading(true);
@@ -151,27 +192,24 @@ export function DocumentIngestPanel({
         : (selectedModel.trim() || customModel.trim() || undefined);
 
     try {
+      const common = {
+        document_type: docType,
+        subject_person_id: subjectPersonId || undefined,
+        title: title.trim() || undefined,
+        raw_text: manualText.trim() || undefined,
+        ai_backend: aiBackend === "auto" ? undefined : aiBackend,
+        model_id: effectiveModel,
+      };
       const payload =
-        activeMode === "file_explorer"
+        activeMode === "file_explorer" && selectedFile && fileBase64
           ? {
               file_content_base64: fileBase64,
-              file_name: selectedFile?.name || "documento_adjunto.jpg",
-              document_type: docType,
-              subject_person_id: subjectPersonId || undefined,
-              title: title.trim() || undefined,
-              raw_text: manualText.trim() || undefined,
-              ai_backend: aiBackend === "auto" ? undefined : aiBackend,
-              model_id: effectiveModel,
+              file_name: selectedFile.name || "documento_adjunto.jpg",
+              ...common,
             }
-          : {
-              file_path: cleanPathString(filePath),
-              document_type: docType,
-              subject_person_id: subjectPersonId || undefined,
-              title: title.trim() || undefined,
-              raw_text: manualText.trim() || undefined,
-              ai_backend: aiBackend === "auto" ? undefined : aiBackend,
-              model_id: effectiveModel,
-            };
+          : activeMode === "manual_path" && cleanedPath
+          ? { file_path: cleanedPath, ...common }
+          : common;
 
       const res = await ingestDocument(payload);
       setResult(res);
@@ -314,6 +352,7 @@ export function DocumentIngestPanel({
                 <option value="marriage_certificate">Acta de Matrimonio</option>
                 <option value="death_certificate">Partida de Defunción / Entierro</option>
                 <option value="immigration_manifest">Manifiesto de Inmigración / Pasaporte</option>
+                <option value="immigration_record">Registro de Arribo / Inmigración (CEMLA)</option>
                 <option value="letter">Carta Familiar Manuscrita</option>
                 <option value="note">Nota de Investigación / Testamento</option>
                 <option value="photo">Fotografía de Retrato</option>
@@ -425,13 +464,20 @@ export function DocumentIngestPanel({
           </label>
 
           <label>
-            <span>Transcripción Manual o Pistas Paleográficas (Opcional):</span>
+            <span>Transcripción Manual, Texto Pegado o Pistas Paleográficas (Opcional):</span>
             <textarea
               rows={3}
               placeholder="Deje vacío para que el modelo VLM local transcriba la imagen automáticamente..."
               value={manualText}
               onChange={(e) => setManualText(e.target.value)}
             />
+            {ARRIVAL_DOCUMENT_TYPES.has(docType) && (
+              <span className="input-tip">
+                Para tablas de resultados (CEMLA y similares), pegue el texto copiado desde el
+                encabezado de la página hacia abajo -- no suba una captura: la captura puede
+                perder las columnas que quedan a la derecha.
+              </span>
+            )}
           </label>
 
           <button type="submit" className="btn-primary" disabled={loading}>
@@ -463,6 +509,14 @@ export function DocumentIngestPanel({
                 <strong>Propuestas de Evidencia Generadas:</strong> {result.proposals_created}
               </p>
             </div>
+
+            {(result.arrival_rows?.length ?? 0) > 0 || (result.arrival_reasons?.length ?? 0) > 0 ? (
+              <ArrivalSummary
+                rows={result.arrival_rows ?? []}
+                reasons={result.arrival_reasons ?? []}
+                warning={result.arrival_warning}
+              />
+            ) : null}
 
             <div className="transcript-preview">
               <h4>Transcripción Extraída:</h4>

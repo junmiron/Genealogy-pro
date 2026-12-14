@@ -29,6 +29,8 @@ function entry(confidence: number | null = 91): QueueEntry {
       transcript_segment_ids: [],
       page_number: 21,
       confidence,
+      match_status: null,
+      match_reason: null,
       decision_note: null,
       result_claim_id: null,
       created_at: "2026-10-31T09:00:00Z",
@@ -142,5 +144,57 @@ describe("what the reviewer is shown", () => {
       />
     );
     expect(html).toContain("no confidence reported");
+  });
+});
+
+describe("an uncertain arrival row", () => {
+  function arrival(matchStatus: string | null, matchReason: string | null): QueueEntry {
+    const base = entry();
+    return {
+      ...base,
+      proposal: {
+        ...base.proposal,
+        claim_type: "migration",
+        extracted_text:
+          "Apellido\tNombre\tBarco\nFERREIRO\tMANUEL\tCONTE GRANDE",
+        value: "Buenos Aires",
+        event_date: "1950-05-28",
+        match_status: matchStatus,
+        match_reason: matchReason,
+      },
+    };
+  }
+
+  function renderArrival(one: QueueEntry): string {
+    return renderToString(
+      <ProposalCard
+        entry={one}
+        note="checked against the page"
+        value={one.proposal.value ?? ""}
+        eventDate={one.proposal.event_date ?? ""}
+        busy={false}
+        onNote={() => undefined}
+        onValue={() => undefined}
+        onEventDate={() => undefined}
+        onAccept={() => undefined}
+        onReject={() => undefined}
+      />
+    );
+  }
+
+  it("says it is uncertain, and why", () => {
+    const html = renderArrival(arrival("uncertain", "name similarity 0.70 below the threshold"));
+    expect(html).toContain("Uncertain match");
+    expect(html).toContain("name similarity 0.70 below the threshold");
+  });
+
+  it("a confident row carries no uncertainty label", () => {
+    expect(renderArrival(arrival("confident", "name match"))).not.toContain("Uncertain match");
+  });
+
+  it("keeps the extract's line breaks and tabs, so the row stays a row", () => {
+    const html = renderArrival(arrival("uncertain", "why"));
+    expect(html).toContain("Apellido\tNombre\tBarco\nFERREIRO");
+    expect(html).toContain("white-space:pre-wrap");
   });
 });

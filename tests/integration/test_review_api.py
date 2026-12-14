@@ -298,3 +298,22 @@ def test_a_decided_entry_is_still_readable_from_the_queue(
     assert entry["proposal"]["status"] == "rejected"
     assert entry["proposal"]["decision_note"] == "wrong page"
     assert client.get("/api/review/queue").json() == []
+
+
+def test_the_queue_shows_why_an_arrival_row_is_uncertain(
+    world: tuple[World, TestClient],
+) -> None:
+    """An uncertain suggestion carries its match status and reason to the screen."""
+    ctx, client = world
+    proposal = ctx.suggestion(claim_type=ClaimType.MIGRATION)
+    with ctx.connection() as conn:
+        conn.execute(
+            "UPDATE proposed_evidence SET match_status = ?, match_reason = ? WHERE id = ?",
+            ("uncertain", "name similarity 0.70 below the match threshold", proposal.id),
+        )
+        conn.commit()
+
+    entry = client.get("/api/review/queue").json()[0]
+
+    assert entry["proposal"]["match_status"] == "uncertain"
+    assert entry["proposal"]["match_reason"] == ("name similarity 0.70 below the match threshold")

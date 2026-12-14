@@ -49,7 +49,16 @@ export function ProposalCard({
         <span>{eventLabel(entry)}</span>
       </div>
 
-      <blockquote>{entry.proposal.extracted_text}</blockquote>
+      {/* pre-wrap keeps the source's line breaks and tabs: a pasted results table is only
+          readable row by row, and collapsing it would put every passenger on one line. */}
+      <blockquote style={{ whiteSpace: "pre-wrap" }}>{entry.proposal.extracted_text}</blockquote>
+
+      {entry.proposal.match_status === "uncertain" && (
+        <p className="uncertain-match">
+          Uncertain match
+          {entry.proposal.match_reason ? `: ${entry.proposal.match_reason}` : ""}
+        </p>
+      )}
 
       <dl className="proposal-meta">
         <div>

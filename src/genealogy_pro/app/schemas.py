@@ -52,6 +52,12 @@ class ProposalModel(BaseModel):
 
     confidence: int | None
 
+    #: How an arrival row was matched to its person, and why. Additive: other proposals send
+    #: null, and the browser only decides how to *show* them -- never which rows are proposed.
+    match_status: str | None = None
+
+    match_reason: str | None = None
+
     decision_note: str | None
 
     result_claim_id: str | None
@@ -875,6 +881,11 @@ class DocumentIntakeResponse(BaseModel):
     proposal_ids: list[str]
     ai_backend: str | None = None
     model_id: str | None = None
+    #: Arrival records: the passenger rows read, one reason per row not queued, and the page's
+    #: own warning when it stated more results than were read. Additive: other types send none.
+    arrival_rows: list[str] = []
+    arrival_reasons: list[str] = []
+    arrival_warning: str | None = None
 
 
 class BulkImportRequest(BaseModel):

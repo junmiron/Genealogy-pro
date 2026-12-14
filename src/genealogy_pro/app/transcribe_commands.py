@@ -35,6 +35,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Final
 
+from genealogy_pro.ai.arrivals import ARRIVAL_PROMPT_HASH, extract_arrivals
 from genealogy_pro.ai.backends import resolve_backend
 from genealogy_pro.ai.extraction import CitationPackage, extract_record
 from genealogy_pro.ai.lmstudio import (
@@ -58,6 +59,15 @@ from genealogy_pro.app.exit_codes import EXIT_FAILURE, EXIT_OK
 from genealogy_pro.capture.media import AddedMedia, CaptureOptions, add_file, guess_mime
 from genealogy_pro.domain.entities import Person, Source
 from genealogy_pro.domain.enums import ActorKind
+from genealogy_pro.review.arrivals import (
+    ALIAS_HASH,
+    ARRIVAL_RECORD_TYPES,
+    PARSER_ID,
+    ArrivalContext,
+    ArrivalRow,
+    parse_arrivals,
+    plan_arrivals,
+)
 from genealogy_pro.review.intake import IntakeContext, IntakeReport, proposals_from_extraction
 from genealogy_pro.storage.engine import EngineError, connect
 from genealogy_pro.storage.repositories import (
@@ -210,6 +220,8 @@ def _read_the_page(job: PageJob) -> tuple[TranscriptionAnswer, IntakeReport]:
         settings=TranscriptionSettings(timeout=job.timeout, cancel=job.cancel),
     )
     transcript = "\n".join(segment.text for segment in answer.segments)
+    if job.record_type in ARRIVAL_RECORD_TYPES:
+        return answer, _arrival_intake(job, transcript)
     record = extract_record(
         job.client,
         model=answer.model,
@@ -237,6 +249,69 @@ def _read_the_page(job: PageJob) -> tuple[TranscriptionAnswer, IntakeReport]:
             page_number=job.page_number,
         ),
     )
+
+
+def _arrival_intake(job: PageJob, transcript: str) -> IntakeReport:
+    """The web upload's arrival rules, applied to a transcribed page.
+
+    A delimited table is read with no model; free text goes through the arrival extractor,
+    which checks every value against its own row. A birth year on the page is not an arrival
+    date: only the row's arrival field becomes the proposal's date.
+    """
+    parsed = parse_arrivals(transcript)
+    rows = parsed.rows
+    model_id = PARSER_ID
+    prompt_hash = ALIAS_HASH
+    if not rows:
+        extracted = extract_arrivals(
+            job.client,
+            model=job.vision.model_id,
+            transcript=transcript,
+            package=CitationPackage.from_text(
+                f"{job.source.citation}\n{transcript}",
+                identifiers=(job.source.id, job.person.id),
+            ),
+            budget=job.budget,
+        )
+        rows = tuple(
+            ArrivalRow(
+                name=row.name,
+                age=row.age,
+                origin=row.origin,
+                birth_place=row.birth_place,
+                departure_port=row.departure_port,
+                ship=row.ship,
+                arrival_date=row.arrival_date,
+                destination=row.destination,
+                quote=row.quote,
+                heading_quote=row.heading_quote,
+            )
+            for row in extracted
+        )
+        model_id = job.vision.model_id
+        prompt_hash = ARRIVAL_PROMPT_HASH
+    if not rows:
+        return IntakeReport(
+            proposals=(),
+            skipped=(parsed.reason or "no arrival row could be read from the page",),
+        )
+    plan = plan_arrivals(
+        rows,
+        person=job.person,
+        context=ArrivalContext(
+            source_id=job.source.id,
+            subject_person_id=job.person.id,
+            media_id=job.media_id,
+            page_number=job.page_number,
+            model_id=model_id,
+            prompt_hash=prompt_hash,
+        ),
+        stated_total=parsed.stated_total,
+    )
+    skipped = [outcome.reason for outcome in plan.outcomes if outcome.status == "not_proposed"]
+    if plan.warning:
+        skipped.append(plan.warning)
+    return IntakeReport(proposals=plan.proposals, skipped=tuple(skipped))
 
 
 def _write_corridor(

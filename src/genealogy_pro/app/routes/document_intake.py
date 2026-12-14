@@ -20,6 +20,7 @@ from genealogy_pro.app.schemas import (
     DocumentIntakeRequest,
     DocumentIntakeResponse,
 )
+from genealogy_pro.review.arrivals import ARRIVAL_RECORD_TYPES
 from genealogy_pro.storage.workspace import WorkspaceCatalog
 
 Database = Annotated[sqlite3.Connection, Depends(get_connection)]
@@ -58,6 +59,14 @@ def build_document_intake_router() -> APIRouter:  # noqa: PLR0915
             staged_dir.mkdir(parents=True, exist_ok=True)
             staged_file = staged_dir / safe_name
             staged_file.write_bytes(file_bytes)
+            target_path = staged_file
+        elif payload.raw_text and payload.document_type in ARRIVAL_RECORD_TYPES:
+            #: A pasted results table has no file to upload; staging it as text keeps one media
+            #: and source path for both ways in (design decision 7).
+            staged_dir = Path("data/media/.staging") / uuid.uuid4().hex[:10]
+            staged_dir.mkdir(parents=True, exist_ok=True)
+            staged_file = staged_dir / "arrival_record.txt"
+            staged_file.write_text(payload.raw_text, encoding="utf-8")
             target_path = staged_file
         elif payload.file_path:
             clean_path = payload.file_path.strip().strip('"').strip("'")
@@ -109,6 +118,9 @@ def build_document_intake_router() -> APIRouter:  # noqa: PLR0915
             proposal_ids=list(res.proposal_ids),
             ai_backend=res.ai_backend,
             model_id=res.model_id,
+            arrival_rows=list(res.arrival_rows),
+            arrival_reasons=list(res.arrival_reasons),
+            arrival_warning=res.arrival_warning,
         )
 
     @router.post("/bulk-import", response_model=BulkImportResponse)

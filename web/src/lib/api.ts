@@ -19,6 +19,9 @@ export type Proposal = {
   transcript_segment_ids: string[];
   page_number: number | null;
   confidence: number | null;
+  /** How an arrival row was matched to its person, and why; null for other proposals. */
+  match_status: string | null;
+  match_reason: string | null;
   decision_note: string | null;
   result_claim_id: string | null;
   created_at: string;
@@ -865,6 +868,10 @@ export type DocumentIntakeResult = {
   proposal_ids: string[];
   ai_backend?: string | null;
   model_id?: string | null;
+  /** Arrival records only: passenger lines read, reasons for lines not queued, page warning. */
+  arrival_rows?: string[];
+  arrival_reasons?: string[];
+  arrival_warning?: string | null;
 };
 
 export type DocumentIntakePayload = {

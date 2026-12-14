@@ -23,6 +23,8 @@ function proposal(partial: Partial<Proposal> = {}): Proposal {
     event_date: "1884-01-03",
     extracted_text: "nació el 3 de enero de 1884",
     confidence: 93,
+    match_status: null,
+    match_reason: null,
     model_id: "qwen2.5-7b-instruct",
     prompt_hash: "a".repeat(64),
     status: "pending",

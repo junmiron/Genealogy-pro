@@ -27,6 +27,8 @@ function entry(overrides: Partial<QueueEntry["proposal"]> = {}): QueueEntry {
       transcript_segment_ids: [],
       page_number: 21,
       confidence: 91,
+      match_status: null,
+      match_reason: null,
       decision_note: null,
       result_claim_id: null,
       created_at: "2026-10-31T09:00:00Z",
