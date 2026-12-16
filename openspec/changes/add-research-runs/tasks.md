@@ -15,9 +15,12 @@
 
 ## 3. API and screen
 
-- [ ] 3.1 Add routes to create a run, list items, confirm, paste and read the log; verify with API tests.
-- [ ] 3.2 Show the queue, states and paste box in the deep research panel; verify with vitest tests.
+- [x] 3.1 Add routes to create a run, list items, confirm, paste and read the log; verify with API tests.
+  - 2026-12-16: `tests/integration/test_research_runs_api.py` 12 passed; `uv run python scripts/gate.py --full` GREEN (2828 passed, every SPEC §11 branch tier OK).
+- [x] 3.2 Show the queue, states and paste box in the deep research panel; verify with vitest tests.
+  - 2026-12-16: `deep-research-queue.interaction.test.tsx` 5 passed; web gate `tsc --noEmit`, 260 vitest tests passed, `vite build` OK.
 
 ## 4. Verification
 
-- [ ] 4.1 Run `uv run python scripts/gate.py --full`, the web tests and `openspec validate add-research-runs --strict`; report commands, exit codes and counts.
+- [x] 4.1 Run `uv run python scripts/gate.py --full`, the web tests and `openspec validate add-research-runs --strict`; report commands, exit codes and counts.
+  - 2026-12-16: `gate.py --full` exit 0, GREEN, 2828 passed, every SPEC §11 branch tier OK; `npm run test` (web) exit 0, 46 files, 260 passed; `openspec validate add-research-runs --strict` exit 0, change is valid.
