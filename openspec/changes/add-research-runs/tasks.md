@@ -3,9 +3,10 @@
 ## 1. Queue and log
 
 - [x] 1.1 Add migration `0013_research_run.sql` and its repository; verify with migration and round-trip tests, including backup and restore.
-- [ ] 1.2 Build the queue in `research/runs.py`; verify determinism, de-duplication across two people, and source fit by record type and years.
-- [ ] 1.3 Apply the living-status rule; verify living people get no item and unknown ones get `needs_confirmation`.
-- [ ] 1.4 Record outcomes; verify nothing-found entries block re-queueing and failed ones do not.
+- [x] 1.2 Build the queue in `research/runs.py`; verify determinism, de-duplication across two people, and source fit by record type and years.
+  - 2026-12-16: year fit is deferred by the resolved design (packs do not declare register coverage yet); fit is by record type, and an item never claims a source covers its years.
+- [x] 1.3 Apply the living-status rule; verify living people get no item and unknown ones get `needs_confirmation`.
+- [x] 1.4 Record outcomes; verify nothing-found entries block re-queueing and failed ones do not.
 
 ## 2. Results
 

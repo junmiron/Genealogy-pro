@@ -144,8 +144,10 @@ class ResearchRunRepository:
             raise ResearchRunError(
                 "an item needs a search key; otherwise it can never be found again"
             )
-        if not surnames:
-            raise ResearchRunError("an item needs at least one surname spelling")
+        if not surnames and state is not ResearchItemState.SKIPPED:
+            raise ResearchRunError(
+                "an item needs at least one surname spelling; a skipped person has no search"
+            )
         if not person_ids:
             raise ResearchRunError("an item needs at least one person it is searched for")
         if self.run(run_id) is None:
