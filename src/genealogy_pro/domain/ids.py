@@ -50,6 +50,9 @@ class IdPrefix(StrEnum):
     PROVENANCE_EVENT = "PVE"
     RESEARCH_QUESTION = "RQS"
     RESEARCH_TASK = "RTK"
+    RESEARCH_RUN = "RUN"
+    RESEARCH_ITEM = "RIT"
+    RESEARCH_LOG = "RLG"
     REPORT = "REP"
 
 

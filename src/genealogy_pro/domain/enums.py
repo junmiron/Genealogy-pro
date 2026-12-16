@@ -375,6 +375,27 @@ class ProofGate:
     min_authority_backed_sources: int = 1
 
 
+class ResearchItemState(StrEnum):
+    """Where one queued search sits. `failed` stays eligible; a finished search does not."""
+
+    PENDING = "pending"
+    NEEDS_CONFIRMATION = "needs_confirmation"
+    WAITING_USER = "waiting_user"
+    FOUND = "found"
+    NOTHING_FOUND = "nothing_found"
+    FAILED = "failed"
+    SKIPPED = "skipped"
+
+
+class ResearchLogOutcome(StrEnum):
+    """What one search came back with, kept even when it found nothing."""
+
+    FOUND = "found"
+    NOTHING_FOUND = "nothing_found"
+    FAILED = "failed"
+    SKIPPED = "skipped"
+
+
 #: The single instance every gate check reads. Changing proof standards means changing this and the
 #: policy version, never editing a comparison in whichever module happens to be checking.
 PROOF_GATE: Final[ProofGate] = ProofGate()
