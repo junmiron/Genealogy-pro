@@ -10,8 +10,8 @@
 
 ## 2. Results
 
-- [ ] 2.1 Accept pasted results on an item through the existing intake; verify with a synthetic multi-row arrivals table that only pending proposals are written and every candidate is returned.
-- [ ] 2.2 Flag a result of 100 rows from CEMLA as possibly cut short; verify with a synthetic fixture.
+- [x] 2.1 Accept pasted results on an item through the existing intake; verify with a synthetic multi-row arrivals table that only pending proposals are written and every candidate is returned.
+- [x] 2.2 Flag a result of 100 rows from CEMLA as possibly cut short; verify with a synthetic fixture.
 
 ## 3. API and screen
 

@@ -19,8 +19,8 @@ CREATE TABLE research_run_item (
     year_to         INTEGER,
     person_ids_json TEXT NOT NULL CHECK (json_valid(person_ids_json)),
     state           TEXT NOT NULL DEFAULT 'pending'
-                    CHECK (state IN ('pending', 'needs_confirmation', 'waiting_user', 'found',
-                                     'nothing_found', 'failed', 'skipped')),
+                    CHECK (state IN ('pending', 'needs_confirmation', 'waiting_user', 'running',
+                                     'done', 'skipped')),
     state_reason    TEXT NOT NULL DEFAULT '',
     created_at      TEXT NOT NULL,
     updated_at      TEXT NOT NULL,

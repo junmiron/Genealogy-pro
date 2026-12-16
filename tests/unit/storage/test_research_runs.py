@@ -111,7 +111,7 @@ def test_an_item_state_changes_with_its_reason(
     assert updated.state is ResearchItemState.WAITING_USER
     assert updated.state_reason == "needs a captcha"
     with pytest.raises(ResearchRunError):
-        runs.set_item_state("RIT-missing", ResearchItemState.FAILED)
+        runs.set_item_state("RIT-missing", ResearchItemState.DONE)
 
 
 def test_a_finished_search_is_not_queued_again_but_a_failure_is(

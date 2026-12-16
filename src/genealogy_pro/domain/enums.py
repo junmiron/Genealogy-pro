@@ -376,14 +376,13 @@ class ProofGate:
 
 
 class ResearchItemState(StrEnum):
-    """Where one queued search sits. `failed` stays eligible; a finished search does not."""
+    """Where one queued search sits. The log carries the outcome; `done` only says it ended."""
 
     PENDING = "pending"
     NEEDS_CONFIRMATION = "needs_confirmation"
     WAITING_USER = "waiting_user"
-    FOUND = "found"
-    NOTHING_FOUND = "nothing_found"
-    FAILED = "failed"
+    RUNNING = "running"
+    DONE = "done"
     SKIPPED = "skipped"
 
 
