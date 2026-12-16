@@ -11,37 +11,62 @@ The view fetches and renders. It computes nothing, and there is no percentage in
 
 import { useEffect, useState } from "react";
 
-import { AiStatus, Coverage, fetchAiStatus, fetchCoverage } from "../lib/api";
+import { AiStatus, Coverage } from "../lib/api";
+import { LOCALES, useLocale } from "../lib/i18n";
+import { workspaceStore } from "../lib/use-workspace";
+import { readAiStatus, readCoverage } from "../lib/workspace-reads";
 import { AiStatusPanel } from "../components/ai-status";
 import { CoveragePanel } from "../components/coverage-panel";
 
+/** The locale override: the one control that writes `gp.locale`. */
+export function LocaleSwitch() {
+  const { locale, setLocale, t } = useLocale();
+  return (
+    <fieldset className="locale-switch">
+      <legend>{t("locale.heading")}</legend>
+      {LOCALES.map((option) => (
+        <button
+          key={option}
+          type="button"
+          aria-pressed={locale === option}
+          onClick={() => setLocale(option)}
+        >
+          {t(option === "es" ? "locale.es" : "locale.en")}
+        </button>
+      ))}
+    </fieldset>
+  );
+}
+
 export function Dashboard() {
+  const { t } = useLocale();
   const [coverage, setCoverage] = useState<Coverage | null>(null);
   const [ai, setAi] = useState<AiStatus | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(true);
 
   useEffect(() => {
-    fetchCoverage()
+    readCoverage(workspaceStore)
       .then((report) => {
         setCoverage(report);
         setError("");
       })
       .catch((cause: unknown) => {
-        setError(cause instanceof Error ? cause.message : "the coverage report could not be read");
+        setError(cause instanceof Error ? cause.message : t("dashboard.coverageError"));
       })
       .finally(() => setBusy(false));
 
-    // A separate fetch on purpose: a model server that is down is a fact about the AI panel, not a
+    // A separate read on purpose: a model server that is down is a fact about the AI panel, not a
     // reason the coverage report cannot be read (SPEC §14 acceptance 7).
-    fetchAiStatus()
+    readAiStatus(workspaceStore)
       .then((report) => setAi(report))
       .catch(() => setAi(null));
   }, []);
 
   return (
     <section className="dashboard">
-      {busy && <p>Reading the database…</p>}
+      <LocaleSwitch />
+      {busy && <p>{t("dashboard.reading")}</p>}
       {error !== "" && <p className="dashboard-error">{error}</p>}
       {!busy && error === "" && <CoveragePanel coverage={coverage} />}
       <AiStatusPanel status={ai} />

@@ -8,21 +8,21 @@ import {
   TimelineEntry,
 } from "../lib/api";
 import { bandWords, witnessWords } from "../lib/tree-format";
+import { useLocale } from "../lib/i18n";
 import { ChainPanel } from "./chain-panel";
 
 interface LifeStoryTimelineProps {
-  initialPersonId?: string;
-  knownPeople?: { id: string; label: string }[];
+  personId?: string;
   onOpenPersonPage?: (personId: string) => void;
   onOpenTree?: (personId: string) => void;
 }
 
 export function LifeStoryTimeline({
-  initialPersonId,
-  knownPeople = [],
+  personId = "",
   onOpenTree,
 }: LifeStoryTimelineProps) {
-  const [selectedPersonId, setSelectedPersonId] = useState(initialPersonId || "");
+  const { t } = useLocale();
+  const selectedPersonId = personId;
   const [page, setPage] = useState<PersonPage | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -44,18 +44,6 @@ export function LifeStoryTimeline({
   const [chainError, setChainError] = useState("");
 
   useEffect(() => {
-    if (!selectedPersonId && knownPeople.length > 0) {
-      setSelectedPersonId(knownPeople[0].id);
-    }
-  }, [knownPeople, selectedPersonId]);
-
-  useEffect(() => {
-    if (initialPersonId) {
-      setSelectedPersonId(initialPersonId);
-    }
-  }, [initialPersonId]);
-
-  useEffect(() => {
     if (!selectedPersonId) return;
     loadPerson(selectedPersonId);
   }, [selectedPersonId]);
@@ -68,7 +56,7 @@ export function LifeStoryTimeline({
       const data = await fetchPersonPage(id);
       setPage(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Error cargando cronología del ancestro");
+      setError(err instanceof Error ? err.message : t("life.loadError"));
       setPage(null);
     } finally {
       setLoading(false);
@@ -82,7 +70,7 @@ export function LifeStoryTimeline({
       const c = await fetchChain(claimId);
       setActiveChain(c);
     } catch (err) {
-      setChainError(err instanceof Error ? err.message : "Error cargando cadena de evidencia GPS");
+      setChainError(err instanceof Error ? err.message : t("life.chainError"));
     } finally {
       setChainLoading(false);
     }
@@ -105,7 +93,7 @@ export function LifeStoryTimeline({
       setNewEventValue("");
       await loadPerson(selectedPersonId);
     } catch (err) {
-      setMilestoneError(err instanceof Error ? err.message : "Error guardando hito");
+      setMilestoneError(err instanceof Error ? err.message : t("life.milestoneError"));
     } finally {
       setSavingMilestone(false);
     }
@@ -115,34 +103,34 @@ export function LifeStoryTimeline({
   function getEventMeta(event: string) {
     const ev = event.toLowerCase();
     if (ev.includes("birth") || ev.includes("nacimiento")) {
-      return { icon: "👶", title: "Nacimiento", vital: true };
+      return { icon: "👶", title: t("life.event.birth"), vital: true };
     }
     if (ev.includes("baptism") || ev.includes("bautismo")) {
-      return { icon: "⛪", title: "Bautismo", vital: true };
+      return { icon: "⛪", title: t("life.event.baptism"), vital: true };
     }
     if (ev.includes("death") || ev.includes("defuncion") || ev.includes("fallecimiento")) {
-      return { icon: "🕊️", title: "Defunción", vital: true };
+      return { icon: "🕊️", title: t("life.event.death"), vital: true };
     }
     if (ev.includes("burial") || ev.includes("sepultura")) {
-      return { icon: "🪦", title: "Sepultura", vital: true };
+      return { icon: "🪦", title: t("life.event.burial"), vital: true };
     }
     if (ev.includes("marriage") || ev.includes("matrimonio")) {
-      return { icon: "💍", title: "Matrimonio", vital: true };
+      return { icon: "💍", title: t("life.event.marriage"), vital: true };
     }
     if (ev.includes("residence") || ev.includes("censo")) {
-      return { icon: "🏡", title: "Residencia / Censo", vital: true };
+      return { icon: "🏡", title: t("life.event.residence"), vital: true };
     }
     if (ev.includes("occupation") || ev.includes("profesion")) {
-      return { icon: "💼", title: "Ocupación / Oficio", vital: false };
+      return { icon: "💼", title: t("life.event.occupation"), vital: false };
     }
     if (ev.includes("migration") || ev.includes("emigra") || ev.includes("inmigra")) {
-      return { icon: "🚢", title: "Emigración / Llegada", vital: true };
+      return { icon: "🚢", title: t("life.event.migration"), vital: true };
     }
     if (ev.includes("parent_child") || ev.includes("parent")) {
-      return { icon: "👨‍👩‍👧", title: "Vínculo Familiar", vital: true };
+      return { icon: "👨‍👩‍👧", title: t("life.event.parent"), vital: true };
     }
     if (ev.includes("name")) {
-      return { icon: "🔤", title: "Variante de Nombre", vital: false };
+      return { icon: "🔤", title: t("life.event.name"), vital: false };
     }
     return { icon: "📜", title: event, vital: false };
   }
@@ -161,13 +149,13 @@ export function LifeStoryTimeline({
   }, [page, filterMode]);
 
   function computeAgeText(anchorYear: number | null, isBirth: boolean, isDeath: boolean): string {
-    if (isBirth) return "Nacimiento (Edad 0)";
+    if (isBirth) return t("life.ageBirth");
     if (anchorYear !== null && birthYear !== null && anchorYear >= birthYear) {
       const age = anchorYear - birthYear;
-      return isDeath ? `Defunción (a los ${age} años)` : `A los ${age} años`;
+      return isDeath ? t("life.ageDeathAt", { age }) : t("life.ageAt", { age });
     }
-    if (isDeath) return "Defunción";
-    return anchorYear !== null ? `Año ${anchorYear}` : "Fecha estimada";
+    if (isDeath) return t("life.deathWord");
+    return anchorYear !== null ? t("life.year", { year: anchorYear }) : t("life.estimatedDate");
   }
 
   function getBandBadgeClass(band: string | null) {
@@ -179,42 +167,32 @@ export function LifeStoryTimeline({
   }
 
   return (
-    <section className="life-story-timeline-root" aria-label="biographical timeline">
+    <section className="life-story-timeline-root" aria-label={t("life.aria")}>
       {/* Top Controls & Selector */}
       <div className="timeline-header-bar">
         <div className="timeline-title-area">
-          <h2>📅 Línea de Tiempo Biográfica (MyHeritage Style)</h2>
-          <p className="timeline-subtitle">
-            Cronología de vida continua con cálculo de edades, hitos vitales, y verificación GPS en cada evento.
-          </p>
+          <h2>{t("life.title")}</h2>
+          <p className="timeline-subtitle">{t("life.subtitle")}</p>
         </div>
 
         <div className="person-picker-group">
-          <label htmlFor="timeline-person-select">Seleccionar Ancestro:</label>
-          <select
-            id="timeline-person-select"
-            value={selectedPersonId}
-            onChange={(e) => setSelectedPersonId(e.target.value)}
-          >
-            {knownPeople.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.label} [{p.id.slice(0, 10)}]
-              </option>
-            ))}
-          </select>
+          {/* The shell's person control owns selection; this view only reads the context. */}
+          <span className="person-context-label">
+            {t("life.ancestor", { name: selectedPersonId || t("life.noneSelected") })}
+          </span>
           <button
             type="button"
             className="btn-add-milestone"
             onClick={() => setShowAddModal(true)}
             disabled={!page}
           >
-            + Agregar Hito Vital
+            {t("life.addMilestone")}
           </button>
         </div>
       </div>
 
       {error && <div className="error-banner">{error}</div>}
-      {loading && <div className="timeline-loading">Cargando cronología de vida...</div>}
+      {loading && <div className="timeline-loading">{t("life.loading")}</div>}
 
       {page && (
         <>
@@ -231,23 +209,23 @@ export function LifeStoryTimeline({
                 {page.person.birth_year && page.person.death_year && (
                   <span className="lifespan-duration">
                     {" "}
-                    ({page.person.death_year - page.person.birth_year} años)
+                    ({t("life.years", { count: page.person.death_year - page.person.birth_year })})
                   </span>
                 )}
               </div>
               <div className="hero-meta-pills">
                 <span className={`pill-living pill-${page.living.status.replace(/\s+/g, "-")}`}>
                   {page.living.status === "living"
-                    ? "🟢 Persona Viva"
+                    ? t("life.living")
                     : page.living.status === "not living"
-                    ? "🕊️ Fallecido"
-                    : "⚪ Estado Desconocido"}
+                    ? t("life.deceased")
+                    : t("life.unknownLiving")}
                 </span>
                 <span className="pill-witnesses">
-                  📄 {page.timeline.witness_count} extracto(s) documental(es)
+                  📄 {t("life.extracts", { count: page.timeline.witness_count })}
                 </span>
                 <span className="pill-milestones">
-                  ⭐ {page.timeline.entries.length} hitos cronológicos
+                  ⭐ {t("life.milestones", { count: page.timeline.entries.length })}
                 </span>
               </div>
             </div>
@@ -258,7 +236,7 @@ export function LifeStoryTimeline({
                   className="btn-tree-link"
                   onClick={() => onOpenTree(page.person.id)}
                 >
-                  🌳 Ver en Árbol
+                  {t("life.openTree")}
                 </button>
               </div>
             )}
@@ -271,28 +249,30 @@ export function LifeStoryTimeline({
               className={`filter-pill ${filterMode === "all" ? "active" : ""}`}
               onClick={() => setFilterMode("all")}
             >
-              🌟 Todos los Hitos ({page.timeline.entries.length})
+              {t("life.all", { count: page.timeline.entries.length })}
             </button>
             <button
               type="button"
               className={`filter-pill ${filterMode === "vitals" ? "active" : ""}`}
               onClick={() => setFilterMode("vitals")}
             >
-              👶 Hitos Vitales ({page.timeline.entries.filter((e) => getEventMeta(e.event).vital).length})
+              {t("life.vitals", {
+                count: page.timeline.entries.filter((e) => getEventMeta(e.event).vital).length,
+              })}
             </button>
             <button
               type="button"
               className={`filter-pill ${filterMode === "undated" ? "active" : ""}`}
               onClick={() => setFilterMode("undated")}
             >
-              ❓ Hechos Sin Fecha ({page.timeline.undated.length})
+              {t("life.undated", { count: page.timeline.undated.length })}
             </button>
             <button
               type="button"
               className={`filter-pill ${filterMode === "rejected" ? "active" : ""}`}
               onClick={() => setFilterMode("rejected")}
             >
-              🚫 Descartados ({page.timeline.rejected.length})
+              {t("life.rejected", { count: page.timeline.rejected.length })}
             </button>
           </div>
 
@@ -302,7 +282,7 @@ export function LifeStoryTimeline({
 
             {visibleEntries.length === 0 ? (
               <div className="timeline-empty-notice">
-                <p>No se encontraron eventos para esta categoría de filtro.</p>
+                <p>{t("life.empty")}</p>
               </div>
             ) : (
               visibleEntries.map((entry: TimelineEntry, idx: number) => {
@@ -326,7 +306,10 @@ export function LifeStoryTimeline({
                           {meta.icon} {meta.title}
                         </span>
                         <span className="event-date-written">
-                          {entry.as_written || (entry.anchor_year ? `Año ${entry.anchor_year}` : "Fecha no indicada")}
+                          {entry.as_written ||
+                            (entry.anchor_year
+                              ? t("life.year", { year: entry.anchor_year })
+                              : t("life.noDate"))}
                         </span>
                       </div>
 
@@ -348,7 +331,7 @@ export function LifeStoryTimeline({
                           className="btn-chain-trigger"
                           onClick={() => handleOpenChain(entry.claim_id)}
                         >
-                          Ver Cadena GPS ↗
+                          {t("life.openChain")}
                         </button>
                       </div>
                     </div>
@@ -365,7 +348,7 @@ export function LifeStoryTimeline({
         <div className="modal-overlay" role="dialog" aria-modal="true">
           <div className="modal-content-card">
             <div className="modal-header">
-              <h3>➕ Agregar Hito Vital a la Cronología</h3>
+              <h3>{t("life.addTitle")}</h3>
               <button
                 type="button"
                 className="btn-modal-close"
@@ -379,38 +362,38 @@ export function LifeStoryTimeline({
 
             <form onSubmit={handleAddMilestone} className="add-milestone-form">
               <label>
-                <span>Tipo de Hito / Evento:</span>
+                <span>{t("life.eventType")}</span>
                 <select
                   value={newEventType}
                   onChange={(e) => setNewEventType(e.target.value)}
                 >
-                  <option value="birth">👶 Nacimiento</option>
-                  <option value="baptism">⛪ Bautismo</option>
-                  <option value="marriage">💍 Matrimonio</option>
-                  <option value="residence">🏡 Residencia / Domicilio</option>
-                  <option value="occupation">💼 Profesión / Oficio</option>
-                  <option value="migration">🚢 Emigración / Barco</option>
-                  <option value="death">🕊️ Defunción / Fallecimiento</option>
-                  <option value="burial">🪦 Sepultura</option>
-                  <option value="name_variant">🔤 Variante de Nombre</option>
+                  <option value="birth">{t("life.option.birth")}</option>
+                  <option value="baptism">{t("life.option.baptism")}</option>
+                  <option value="marriage">{t("life.option.marriage")}</option>
+                  <option value="residence">{t("life.option.residence")}</option>
+                  <option value="occupation">{t("life.option.occupation")}</option>
+                  <option value="migration">{t("life.option.migration")}</option>
+                  <option value="death">{t("life.option.death")}</option>
+                  <option value="burial">{t("life.option.burial")}</option>
+                  <option value="name_variant">{t("life.option.name")}</option>
                 </select>
               </label>
 
               <label>
-                <span>Fecha (según documento o aprox.):</span>
+                <span>{t("life.dateLabel")}</span>
                 <input
                   type="text"
-                  placeholder="ej. 14 de Mayo de 1884, hacia 1910, ABT 1925"
+                  placeholder={t("life.datePlaceholder")}
                   value={newEventDate}
                   onChange={(e) => setNewEventDate(e.target.value)}
                 />
               </label>
 
               <label>
-                <span>Lugar o Detalle Documental:</span>
+                <span>{t("life.valueLabel")}</span>
                 <input
                   type="text"
-                  placeholder="ej. Génova, Liguria, Italia / Barco Tomaso di Savoia / Sastre"
+                  placeholder={t("life.valuePlaceholder")}
                   value={newEventValue}
                   onChange={(e) => setNewEventValue(e.target.value)}
                 />
@@ -422,14 +405,14 @@ export function LifeStoryTimeline({
                   className="btn-cancel"
                   onClick={() => setShowAddModal(false)}
                 >
-                  Cancelar
+                  {t("dialog.cancel")}
                 </button>
                 <button
                   type="submit"
                   className="btn-primary"
                   disabled={savingMilestone}
                 >
-                  {savingMilestone ? "Guardando hito..." : "Guardar en Cronología"}
+                  {savingMilestone ? t("life.saving") : t("life.save")}
                 </button>
               </div>
             </form>
@@ -445,16 +428,16 @@ export function LifeStoryTimeline({
             onClick={(e) => e.stopPropagation()}
           >
             <div className="drawer-header">
-              <h3>🛡️ Cadena de Evidencia GPS (Genealogical Proof Standard)</h3>
+              <h3>{t("life.chainTitle")}</h3>
               <button
                 type="button"
                 className="btn-modal-close"
                 onClick={() => setActiveChain(null)}
               >
-                ✕ Cerrar
+                ✕ {t("dialog.close")}
               </button>
             </div>
-            {chainLoading && <p>Cargando trazabilidad GPS...</p>}
+            {chainLoading && <p>{t("life.chainLoading")}</p>}
             {chainError && <div className="error-banner">{chainError}</div>}
             <ChainPanel chain={activeChain} />
           </div>

@@ -16,7 +16,7 @@ describe("dashboard before the coverage report exists", () => {
   const html = renderToString(<Dashboard />);
 
   it("says it is reading rather than reporting", () => {
-    expect(html).toContain("Reading the database");
+    expect(html).toContain("Leyendo la base de datos");
   });
 
   it("shows no coverage numbers it has not read", () => {
@@ -35,13 +35,15 @@ describe("dashboard before the coverage report exists", () => {
   });
 
   it("makes no decision on the researcher's behalf", () => {
-    expect(html).not.toContain("<button");
+    // The locale override is a preference, not a research decision: strip it before checking.
+    const withoutLocaleSwitch = html.replace(/<fieldset[\s\S]*?<\/fieldset>/, "");
+    expect(withoutLocaleSwitch).not.toContain("<button");
   });
 
   it("names the model server as unprobed rather than assuming it is there", () => {
     // SPEC §14 acceptance 7: an AI affordance that has not been demonstrated is stated as absent.
     // A panel that rendered nothing at all would be indistinguishable from one that broke.
-    expect(html).toContain("Model server");
-    expect(html).toContain("Not asked yet");
+    expect(html).toContain("Servidor de modelo");
+    expect(html).toContain("Aún no consultado");
   });
 });

@@ -6,9 +6,10 @@ shown* (depth, whether gaps are drawn as dashed edges), never the rule that deci
 that stays in the policy object on the server.
 */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { Chain, fetchChain, fetchPersonPage, PersonPage, scanConflicts, SweepReport } from "../lib/api";
+import { useLocale } from "../lib/i18n";
 import { livingWords, redactionNote } from "../lib/living-wording";
 import { reportUrl } from "../lib/report-links";
 import { identityLine } from "../lib/tree-format";
@@ -17,8 +18,14 @@ import { ConflictsPanel } from "../components/conflicts-panel";
 import { TimelinePanel } from "../components/timeline-panel";
 import { TreePanel } from "../components/tree-panel";
 
-export function PersonPageView() {
-  const [personId, setPersonId] = useState("");
+interface PersonPageViewProps {
+  /** A person requested by the shell (tree click, coverage, claim link); the form still accepts ids. */
+  personId?: string;
+}
+
+export function PersonPageView({ personId: requestedPersonId = "" }: PersonPageViewProps = {}) {
+  const { t } = useLocale();
+  const [personId, setPersonId] = useState(requestedPersonId);
   const [generations, setGenerations] = useState(5);
   const [showGaps, setShowGaps] = useState(false);
   const [page, setPage] = useState<PersonPage | null>(null);
@@ -41,7 +48,7 @@ export function PersonPageView() {
       // triggers must describe the same read, and state has not settled yet when the handler runs.
       setPage(await fetchPersonPage(id, depth, gaps));
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "the page could not be read");
+      setError(cause instanceof Error ? cause.message : t("personPage.pageError"));
       setPage(null);
     } finally {
       setBusy(false);
@@ -58,7 +65,7 @@ export function PersonPageView() {
       setPage(await fetchPersonPage(id, generations, showGaps));
       setSweep(report);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "the sweep could not be run");
+      setError(cause instanceof Error ? cause.message : t("personPage.sweepError"));
     } finally {
       setBusy(false);
     }
@@ -70,9 +77,20 @@ export function PersonPageView() {
       setChain(await fetchChain(claimId));
     } catch (cause) {
       setChain(null);
-      setChainError(cause instanceof Error ? cause.message : "the chain could not be read");
+      setChainError(cause instanceof Error ? cause.message : t("personPage.chainError"));
     }
   }
+
+  // The shell can request a person by id (tree, coverage, claim). The id is state from then on:
+  // the form and the depth controls keep working exactly as before.
+  useEffect(() => {
+    const id = requestedPersonId.trim();
+    if (id === "") return;
+    setPersonId(id);
+    load(id, generations, showGaps);
+    // Only a new request re-reads; generations and showGaps are read at request time.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [requestedPersonId]);
 
   // A page already on screen is a snapshot of one read. Changing depth or the gap toggle without
   // re-reading would show a picture the server never produced, so a change to a control on a
@@ -84,7 +102,7 @@ export function PersonPageView() {
   }
 
   return (
-    <section className="person-page">
+    <section className="person-page" aria-label="Person page">
       <form
         className="person-search"
         onSubmit={(event) => {
@@ -93,7 +111,7 @@ export function PersonPageView() {
         }}
       >
         <label>
-          <span>Person id</span>
+          <span>{t("personPage.personId")}</span>
           <input
             type="text"
             value={personId}
@@ -103,7 +121,7 @@ export function PersonPageView() {
           />
         </label>
         <label>
-          <span>Generations</span>
+          <span>{t("personPage.generations")}</span>
           <input
             type="number"
             value={generations}
@@ -118,10 +136,10 @@ export function PersonPageView() {
             checked={showGaps}
             onChange={(event) => reloadIfLoaded(personId.trim(), generations, event.target.checked)}
           />
-          <span>draw the gaps as dashed lines</span>
+          <span>{t("personPage.showGaps")}</span>
         </label>
         <button type="submit" disabled={busy || personId.trim() === ""}>
-          {busy ? "reading…" : "Read the tree"}
+          {busy ? t("personPage.reading") : t("personPage.read")}
         </button>
       </form>
 
@@ -138,9 +156,9 @@ export function PersonPageView() {
           )}
           <p className="report-link">
             <a href={reportUrl(page.person.id)} rel="noopener">
-              Print this person's report
+              {t("personPage.printReport")}
             </a>
-            — the same page `gpro report person {page.person.id}` writes
+            — {t("personPage.reportNote", { id: page.person.id })}
           </p>
           <TreePanel tree={page.tree} onOpenChain={openChain} />
           <TimelinePanel timeline={page.timeline} onOpenChain={openChain} />

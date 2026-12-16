@@ -4,17 +4,21 @@ import {
   importGedcom,
   inspectGedcom,
 } from "../lib/api";
+import { Dialog } from "./dialog";
 
 interface GedcomStudioModalProps {
   isOpen: boolean;
   onClose: () => void;
   onImportComplete?: () => void;
+  /** Refreshes the workspace after an import; replaces a full page reload. */
+  onRefresh?: () => void;
 }
 
 export function GedcomStudioModal({
   isOpen,
   onClose,
   onImportComplete,
+  onRefresh,
 }: GedcomStudioModalProps) {
   const [filePath, setFilePath] = useState(
     "tests/fixtures/gedcom/myheritage_sample/o3zdwk_0880415ab6qjd250aj39cw_A.ged"
@@ -27,8 +31,6 @@ export function GedcomStudioModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<GedcomOperationResponse | null>(null);
-
-  if (!isOpen) return null;
 
   function handleFileSelected(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -108,15 +110,11 @@ export function GedcomStudioModal({
   }
 
   return (
-    <div className="modal-backdrop">
-      <div className="modal-dialog gedcom-modal">
-        <div className="modal-header">
-          <h3>📦 Importar Archivo GEDCOM (MyHeritage / FamilySearch / Estándar)</h3>
-          <button type="button" className="btn-close" onClick={onClose}>
-            ✕
-          </button>
-        </div>
-
+    <Dialog
+      open={isOpen}
+      title="📦 Importar Archivo GEDCOM (MyHeritage / FamilySearch / Estándar)"
+      onClose={onClose}
+    >
         <div className="gedcom-intro-box">
           <p>
             Importe árboles genealógicos en formato <strong>GEDCOM 5.5.1</strong> con
@@ -283,7 +281,7 @@ export function GedcomStudioModal({
                   className="btn-primary"
                   onClick={() => {
                     onClose();
-                    window.location.reload();
+                    onRefresh?.();
                   }}
                 >
                   🌳 Ver Árbol Genealógico Actualizado
@@ -292,7 +290,6 @@ export function GedcomStudioModal({
             )}
           </div>
         )}
-      </div>
-    </div>
+    </Dialog>
   );
 }

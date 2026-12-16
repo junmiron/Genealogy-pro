@@ -15,7 +15,7 @@ describe("person page before any read", () => {
   const html = renderToString(<PersonPageView />);
 
   it("asks for a person instead of asserting one", () => {
-    expect(html).toContain("Person id");
+    expect(html).toContain("Id de la persona");
     // No tree, no chronology, no witness count: nothing about a family is on screen yet.
     expect(html).not.toContain("Chronology");
     expect(html).not.toContain("lines drawn at");
@@ -24,7 +24,7 @@ describe("person page before any read", () => {
 
   it("will not submit an empty search", () => {
     expect(html).toContain("disabled");
-    expect(html).toContain("Read the tree");
+    expect(html).toContain("Leer el árbol");
   });
 
   it("defaults to the depth the read model defaults to", () => {
@@ -36,7 +36,7 @@ describe("person page before any read", () => {
 
   it("draws gaps only when the researcher asks for them", () => {
     expect(html).not.toContain("checked");
-    expect(html).toContain("draw the gaps as dashed lines");
+    expect(html).toContain("dibujar los huecos como líneas punteadas");
   });
 
   it("prints no percentage anywhere on the page", () => {

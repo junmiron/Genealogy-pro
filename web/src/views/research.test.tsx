@@ -75,17 +75,17 @@ describe("research view first paint", () => {
   const html = renderToString(<Research />);
 
   it("asks the question and offers both M4 surfaces", () => {
-    expect(html).toContain("Research question");
-    expect(html).toContain("Search the archive");
-    expect(html).toContain("Plan this question");
+    expect(html).toContain("Pregunta de investigación");
+    expect(html).toContain("Buscar en el archivo");
+    expect(html).toContain("Planificar esta pregunta");
     // The configuration the engine will use is on screen, not implicit.
-    expect(html).toContain("Token budget");
-    expect(html).toContain("Also search by meaning");
+    expect(html).toContain("Presupuesto de tokens");
+    expect(html).toContain("Buscar también por significado");
   });
 
   it("invents no evidence before the question is asked", () => {
-    expect(html).not.toContain("evidence item(s)");
-    expect(html).not.toContain("Left out by the budget");
+    expect(html).not.toContain("elemento(s) de evidencia");
+    expect(html).not.toContain("Dejado fuera por el presupuesto");
   });
 });
 
@@ -93,13 +93,13 @@ describe("the evidence package", () => {
   const text = visible(renderToString(<EvidencePackage pkg={ANSWERED} />));
 
   it("states the cost of the answer beside the budget it was cut to", () => {
-    expect(text).toContain("40 of 800 tokens used");
+    expect(text).toContain("40 de 800 tokens usados");
   });
 
   it("discloses what the budget left out", () => {
-    expect(text).toContain("Left out by the budget: 3");
+    expect(text).toContain("Dejado fuera por el presupuesto: 3");
     expect(text).toContain("token budget cut");
-    expect(text).toContain("not the whole archive");
+    expect(text).toContain("no es todo el archivo");
   });
 
   it("shows the quotation with the record it came from", () => {
@@ -113,12 +113,12 @@ describe("a refusal is an answer, not an empty result", () => {
   const text = visible(html);
 
   it("says in plain language that it will not answer, and why", () => {
-    expect(text).toContain("It will not answer this question from this corpus");
+    expect(text).toContain("No responderá esta pregunta con este corpus");
     expect(text).toContain("3 is the minimum this system will answer on");
   });
 
   it("does not present a refusal as a normal zero-item result", () => {
-    expect(text).not.toContain("0 evidence item(s)");
+    expect(text).not.toContain("0 elemento(s) de evidencia");
   });
 
   it("styles it as an answer rather than a fault", () => {
@@ -138,13 +138,13 @@ describe("the plan and its gaps", () => {
   });
 
   it("separates what the corpus delivered from what it still owes", () => {
-    expect(text).toContain("Found in the corpus");
-    expect(text).toContain("a source (a document)");
-    expect(text).toContain("Still missing");
-    expect(text).toContain("a proof argument (your reasoning, written down)");
+    expect(text).toContain("Encontrado en el corpus");
+    expect(text).toContain("registro de fuente");
+    expect(text).toContain("Todavía falta");
+    expect(text).toContain("un argumento de prueba (su razonamiento, por escrito)");
   });
 
   it("says what the gap report is measured against", () => {
-    expect(text).toContain("what a search for this question returned");
+    expect(text).toContain("lo que devolvió una búsqueda para esta pregunta");
   });
 });

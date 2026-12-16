@@ -5,12 +5,16 @@ import {
   deleteCustomSource,
   fetchCustomSources,
 } from "../lib/api";
+import { ConfirmDialog } from "./dialog";
+import { useLocale } from "../lib/i18n";
 
 export function CustomSourcesPanel() {
+  const { t } = useLocale();
   const [sources, setSources] = useState<CustomSource[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [pendingDelete, setPendingDelete] = useState<CustomSource | null>(null);
 
   // Form state
   const [name, setName] = useState("");
@@ -32,7 +36,7 @@ export function CustomSourcesPanel() {
       const data = await fetchCustomSources();
       setSources(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Error cargando fuentes web");
+      setError(err instanceof Error ? err.message : t("sources.loadError"));
     } finally {
       setLoading(false);
     }
@@ -45,7 +49,7 @@ export function CustomSourcesPanel() {
   async function handleAdd(e: React.FormEvent) {
     e.preventDefault();
     if (!name.trim() || !baseUrl.trim() || !urlTemplate.trim()) {
-      setError("Nombre, URL base y plantilla de búsqueda son obligatorios.");
+      setError(t("sources.required"));
       return;
     }
     setError("");
@@ -64,25 +68,25 @@ export function CustomSourcesPanel() {
         tier: Number(tier),
         description: description.trim(),
       });
-      setSuccess(`Fuente "${name}" agregada exitosamente.`);
+      setSuccess(t("sources.added", { name }));
       setName("");
       setBaseUrl("");
       setUrlTemplate("");
       setDescription("");
       await loadSources();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Error guardando fuente");
+      setError(err instanceof Error ? err.message : t("sources.saveError"));
     }
   }
 
   async function handleDelete(id: string, sourceName: string) {
-    if (!confirm(`¿Eliminar fuente "${sourceName}"?`)) return;
+    setPendingDelete(null);
     setError("");
     try {
       await deleteCustomSource(id);
       await loadSources();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Error eliminando fuente");
+      setError(err instanceof Error ? err.message : t("sources.deleteError", { name: sourceName }));
     }
   }
 
@@ -93,13 +97,10 @@ export function CustomSourcesPanel() {
     : "";
 
   return (
-    <section className="custom-sources-panel" aria-label="custom web sources">
+    <section className="custom-sources-panel" aria-label={t("sources.aria")}>
       <div className="panel-header">
-        <h2>🌐 Fuentes Web de Investigación Adicionales</h2>
-        <p className="panel-subtitle">
-          Agregue repositorios, archivos parroquiales o registros gubernamentales abiertos fuera de los packs
-          por país.
-        </p>
+        <h2>{t("sources.title")}</h2>
+        <p className="panel-subtitle">{t("sources.subtitle")}</p>
       </div>
 
       {error && <div className="error-banner">{error}</div>}
@@ -107,13 +108,10 @@ export function CustomSourcesPanel() {
 
       <div className="sources-container">
         <div className="sources-list-card">
-          <h3>Fuentes Configuradas ({sources.length})</h3>
-          {loading && <p>Cargando fuentes...</p>}
+          <h3>{t("sources.configured", { count: sources.length })}</h3>
+          {loading && <p>{t("sources.loading")}</p>}
           {!loading && sources.length === 0 && (
-            <p className="empty-note">
-              No hay fuentes manuales agregadas aún. Complete el formulario para incorporar archivos estatales,
-              portales parroquiales o índices de inmigración.
-            </p>
+            <p className="empty-note">{t("sources.empty")}</p>
           )}
           <ul className="custom-sources-list">
             {sources.map((s) => (
@@ -121,13 +119,13 @@ export function CustomSourcesPanel() {
                 <div className="source-header">
                   <strong>{s.name}</strong>
                   <span className="source-country-badge">{s.country || "GLOBAL"}</span>
-                  <span className="source-tier-badge">Tier {s.tier}</span>
+                  <span className="source-tier-badge">{t("sources.tier", { tier: s.tier })}</span>
                 </div>
                 <div className="source-meta">
                   <a href={s.base_url} target="_blank" rel="noreferrer" className="source-link">
                     {s.base_url}
                   </a>
-                  <p className="source-desc">{s.description || "Sin descripción"}</p>
+                  <p className="source-desc">{s.description || t("sources.noDescription")}</p>
                   <p className="source-template">
                     <code>{s.search_url_template}</code>
                   </p>
@@ -142,9 +140,9 @@ export function CustomSourcesPanel() {
                 <button
                   type="button"
                   className="btn-delete"
-                  onClick={() => handleDelete(s.id, s.name)}
+                  onClick={() => setPendingDelete(s)}
                 >
-                  Eliminar
+                  {t("sources.delete")}
                 </button>
               </li>
             ))}
@@ -152,13 +150,13 @@ export function CustomSourcesPanel() {
         </div>
 
         <div className="sources-form-card">
-          <h3>+ Agregar Nueva Fuente Web</h3>
+          <h3>{t("sources.addTitle")}</h3>
           <form onSubmit={handleAdd} className="source-form">
             <label>
-              <span>Nombre del Portal o Archivo:</span>
+              <span>{t("sources.name")}</span>
               <input
                 type="text"
-                placeholder="ej. PARES Portal de Archivos Españoles"
+                placeholder={t("sources.namePlaceholder")}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 required
@@ -166,7 +164,7 @@ export function CustomSourcesPanel() {
             </label>
 
             <label>
-              <span>URL Base:</span>
+              <span>{t("sources.baseUrl")}</span>
               <input
                 type="url"
                 placeholder="https://pares.cultura.gob.es/"
@@ -177,7 +175,7 @@ export function CustomSourcesPanel() {
             </label>
 
             <label>
-              <span>Plantilla de Búsqueda (use &#123;surname&#125; y &#123;given_name&#125;):</span>
+              <span>{t("sources.urlTemplate")}</span>
               <input
                 type="text"
                 placeholder="https://pares.cultura.gob.es/search?q={surname}+{given_name}"
@@ -189,7 +187,7 @@ export function CustomSourcesPanel() {
 
             <div className="form-row">
               <label>
-                <span>País (ISO 2):</span>
+                <span>{t("sources.country")}</span>
                 <input
                   type="text"
                   maxLength={2}
@@ -201,18 +199,18 @@ export function CustomSourcesPanel() {
               </label>
 
               <label>
-                <span>Nivel de Evidencia (Tier):</span>
+                <span>{t("sources.tierLabel")}</span>
                 <select value={tier} onChange={(e) => setTier(Number(e.target.value))}>
-                  <option value={1}>Tier 1 - Primario / Oficial</option>
-                  <option value={2}>Tier 2 - Índice / Registro Civil</option>
-                  <option value={3}>Tier 3 - Transcripción</option>
-                  <option value={4}>Tier 4 - Portal Colaborativo</option>
+                  <option value={1}>{t("sources.tier1")}</option>
+                  <option value={2}>{t("sources.tier2")}</option>
+                  <option value={3}>{t("sources.tier3")}</option>
+                  <option value={4}>{t("sources.tier4")}</option>
                 </select>
               </label>
             </div>
 
             <label>
-              <span>Tipos de Registro (separados por coma):</span>
+              <span>{t("sources.recordTypes")}</span>
               <input
                 type="text"
                 placeholder="civil, parish, immigration, census"
@@ -222,10 +220,10 @@ export function CustomSourcesPanel() {
             </label>
 
             <label>
-              <span>Notas o Descripción:</span>
+              <span>{t("sources.description")}</span>
               <textarea
                 rows={2}
-                placeholder="Instrucciones sobre qué expedientes contiene este portal..."
+                placeholder={t("sources.descriptionPlaceholder")}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
               />
@@ -233,23 +231,23 @@ export function CustomSourcesPanel() {
 
             {urlTemplate && (
               <div className="url-preview-box">
-                <h4>🧪 Vista Previa de Búsqueda</h4>
+                <h4>{t("sources.previewTitle")}</h4>
                 <div className="preview-inputs">
                   <input
                     type="text"
-                    placeholder="Apellido"
+                    placeholder={t("sources.surname")}
                     value={testSurname}
                     onChange={(e) => setTestSurname(e.target.value)}
                   />
                   <input
                     type="text"
-                    placeholder="Nombre"
+                    placeholder={t("sources.givenName")}
                     value={testGivenName}
                     onChange={(e) => setTestGivenName(e.target.value)}
                   />
                 </div>
                 <p className="preview-url">
-                  <strong>Enlace generado:</strong>{" "}
+                  <strong>{t("sources.generatedLink")}</strong>{" "}
                   <a href={previewUrl} target="_blank" rel="noreferrer">
                     {previewUrl}
                   </a>
@@ -258,11 +256,23 @@ export function CustomSourcesPanel() {
             )}
 
             <button type="submit" className="btn-primary">
-              Guardar Fuente
+              {t("sources.save")}
             </button>
           </form>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        title={t("sources.deleteTitle")}
+        message={t("sources.deleteMessage", { name: pendingDelete?.name ?? "" })}
+        confirmLabel={t("sources.confirmDelete")}
+        danger
+        onConfirm={() => {
+          if (pendingDelete) handleDelete(pendingDelete.id, pendingDelete.name);
+        }}
+        onCancel={() => setPendingDelete(null)}
+      />
     </section>
   );
 }

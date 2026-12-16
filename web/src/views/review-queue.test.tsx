@@ -21,12 +21,12 @@ describe("review queue before the server has answered", () => {
   });
 
   it("states plainly that a machine read is not a fact", () => {
-    expect(html).toContain("Nothing below is a fact until you say so");
+    expect(html).toContain("Nada de esto es un hecho hasta que usted lo diga");
   });
 
   it("keeps the proof gate in the wording", () => {
     // Accepting makes a hypothesis; SPEC §5 still has to be satisfied before anything is proven.
-    expect(html).toContain("the proof gate still has to agree");
+    expect(html).toContain("la puerta de prueba todavía tiene que coincidir");
   });
 
   it("prints no percentage", () => {
@@ -35,7 +35,7 @@ describe("review queue before the server has answered", () => {
 
   it("reports a filter rather than a verdict when the queue is empty", () => {
     const rendered = renderToString(<ReviewQueue person="PER-1" />);
-    expect(rendered).toContain("Loading the queue");
-    expect(rendered).not.toContain("Nothing waiting.");
+    expect(rendered).toContain("Cargando la cola");
+    expect(rendered).not.toContain("Nada en espera.");
   });
 });

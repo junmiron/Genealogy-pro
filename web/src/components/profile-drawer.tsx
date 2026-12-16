@@ -9,6 +9,8 @@ import {
   updatePersonCanvas,
 } from "../lib/api";
 import { relationLabel } from "../lib/tree-format";
+import { ConfirmDialog } from "./dialog";
+import { ErrorBanner } from "./error-banner";
 
 interface ProfileDrawerProps {
   node: TreeNode | null;
@@ -40,14 +42,22 @@ export function ProfileDrawer({
   const [living, setLiving] = useState("unknown");
   const [savingEdit, setSavingEdit] = useState(false);
   const [editError, setEditError] = useState("");
+  const [loadError, setLoadError] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [pending, setPending] = useState<
+    { kind: "unlink"; rel: PersonRelationship } | { kind: "delete" } | null
+  >(null);
 
   async function loadRelationships(personId: string) {
     setLoadingRels(true);
     try {
       const rels = await fetchPersonRelationships(personId);
       setRelationships(rels);
-    } catch {
+    } catch (cause) {
       setRelationships([]);
+      setLoadError(
+        cause instanceof Error ? cause.message : "No se pudieron cargar las relaciones."
+      );
     } finally {
       setLoadingRels(false);
     }
@@ -91,7 +101,11 @@ export function ProfileDrawer({
           if (pg.living) setLiving(pg.living.status);
         }
       })
-      .catch(() => {});
+      .catch((cause) => {
+        setLoadError(
+          cause instanceof Error ? cause.message : "No se pudo leer la ficha completa."
+        );
+      });
   }, [node]);
 
   if (!node) return null;
@@ -133,8 +147,8 @@ export function ProfileDrawer({
 
   async function handleUnlinkRelationship(rel: PersonRelationship) {
     if (!node) return;
-    const confirmMsg = `¿Desvincular relación (${rel.label}) con "${rel.name}"?`;
-    if (!window.confirm(confirmMsg)) return;
+    setActionError("");
+    setPending(null);
 
     setRelActionBusy(rel.claim_id);
     try {
@@ -142,7 +156,7 @@ export function ProfileDrawer({
       await loadRelationships(node.person_id);
       if (onPersonUpdated) onPersonUpdated();
     } catch (err) {
-      alert(err instanceof Error ? err.message : "Error al desvincular parentesco.");
+      setActionError(err instanceof Error ? err.message : "Error al desvincular parentesco.");
     } finally {
       setRelActionBusy(null);
     }
@@ -150,15 +164,15 @@ export function ProfileDrawer({
 
   async function handleDeletePerson() {
     if (!node) return;
-    const confirmMsg = `¿Eliminar a "${node.label}" del árbol genealógico? Esta acción retirará a la persona y sus relaciones en este árbol.`;
-    if (!window.confirm(confirmMsg)) return;
+    setActionError("");
+    setPending(null);
 
     try {
       await deletePersonCanvas(node.person_id);
       onClose();
       if (onPersonUpdated) onPersonUpdated();
     } catch (err) {
-      alert(err instanceof Error ? err.message : "Error eliminando persona.");
+      setActionError(err instanceof Error ? err.message : "Error eliminando persona.");
     }
   }
 
@@ -180,6 +194,8 @@ export function ProfileDrawer({
       </div>
 
       <div className="drawer-body">
+        <ErrorBanner message={loadError} />
+        <ErrorBanner message={actionError} />
         {/* Switcher: Details vs Edit */}
         <div style={{ display: "flex", gap: "6px", marginBottom: "12px" }}>
           <button
@@ -442,7 +458,7 @@ export function ProfileDrawer({
                       </div>
                       <button
                         type="button"
-                        onClick={() => handleUnlinkRelationship(rel)}
+                        onClick={() => setPending({ kind: "unlink", rel })}
                         disabled={relActionBusy === rel.claim_id}
                         title="Desvincular esta relación"
                         style={{
@@ -511,7 +527,7 @@ export function ProfileDrawer({
 
               <button
                 type="button"
-                onClick={handleDeletePerson}
+                onClick={() => setPending({ kind: "delete" })}
                 style={{
                   background: "transparent",
                   color: "#dc2626",
@@ -529,6 +545,25 @@ export function ProfileDrawer({
           </>
         )}
       </div>
+
+      <ConfirmDialog
+        open={pending !== null}
+        title={pending?.kind === "unlink" ? "Desvincular relación" : "Eliminar persona"}
+        message={
+          pending?.kind === "unlink"
+            ? `¿Desvincular relación (${pending.rel.label}) con "${pending.rel.name}"?`
+            : pending?.kind === "delete"
+              ? `¿Eliminar a "${node.label}" del árbol genealógico? Esta acción retirará a la persona y sus relaciones en este árbol.`
+              : ""
+        }
+        confirmLabel={pending?.kind === "unlink" ? "Desvincular" : "Eliminar"}
+        danger
+        onConfirm={() => {
+          if (pending?.kind === "unlink") handleUnlinkRelationship(pending.rel);
+          else if (pending?.kind === "delete") handleDeletePerson();
+        }}
+        onCancel={() => setPending(null)}
+      />
     </aside>
   );
 }

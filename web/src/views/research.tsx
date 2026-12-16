@@ -23,39 +23,42 @@ import {
   ResearchPlan,
   RetrievalOptions,
 } from "../lib/api";
+import { useLocale, type MessageKey } from "../lib/i18n";
 
 /** What the plan asks for, in the words a researcher uses rather than the schema's. */
-const KIND_LABELS: Record<string, string> = {
-  source: "a source (a document)",
-  evidence_extract: "an evidence extract (a quotation)",
-  claim: "a claim (your hypothesis, written down)",
-  proof_argument: "a proof argument (your reasoning, written down)",
+const KIND_LABELS: Record<string, MessageKey> = {
+  source: "research.kind.source",
+  evidence_extract: "research.kind.evidence",
+  claim: "research.kind.claim",
+  proof_argument: "research.kind.proof",
 };
-
-function describe(kind: string): string {
-  return KIND_LABELS[kind] ?? kind;
-}
 
 /** The evidence package as the engine decided it — including the case where it declined to answer. */
 export function EvidencePackage({ pkg }: { pkg: GraphragPackage }) {
+  const { t } = useLocale();
   return (
     <div className="research-package" aria-live="polite">
       {pkg.refusal_reason ? (
         <p className="research-refusal" role="status">
-          It will not answer this question from this corpus: {pkg.refusal_reason}
+          {t("research.refusal", { reason: pkg.refusal_reason })}
         </p>
       ) : (
         <p>
-          {pkg.results.length} evidence item(s); {pkg.token_count} of {pkg.token_budget} tokens used.
+          {t("research.tokens", {
+            count: pkg.results.length,
+            used: pkg.token_count,
+            budget: pkg.token_budget,
+          })}
         </p>
       )}
 
       {/* Stated even when the count is zero: "nothing was left out" is a claim the researcher can
           act on, and its absence would leave them guessing whether this list is the whole archive. */}
       <p className="caveat">
-        Left out by the budget: {pkg.omitted_evidence.count}
-        {pkg.omitted_evidence.reason ? ` (${pkg.omitted_evidence.reason})` : ""}. This list is not
-        the whole archive.
+        {t("research.omitted", {
+          count: pkg.omitted_evidence.count,
+          reason: pkg.omitted_evidence.reason ? ` (${pkg.omitted_evidence.reason})` : "",
+        })}
       </p>
 
       {pkg.results.map((item) => (
@@ -63,8 +66,8 @@ export function EvidencePackage({ pkg }: { pkg: GraphragPackage }) {
           <h3>{item.title ?? item.id}</h3>
           {item.text && <blockquote>{item.text}</blockquote>}
           <p className="caveat">
-            {item.kind === "source" ? "source record" : "evidence extract"} · score{" "}
-            {item.score.toFixed(2)}
+            {item.kind === "source" ? t("research.kind.source") : t("research.kind.evidence")} ·{" "}
+            {t("research.score")} {item.score.toFixed(2)}
           </p>
           {item.citation && <code>{item.citation}</code>}
         </article>
@@ -75,48 +78,48 @@ export function EvidencePackage({ pkg }: { pkg: GraphragPackage }) {
 
 /** The plan, and the gap between what it asks for and what the corpus delivered for it. */
 export function PlanSection({ plan }: { plan: ResearchPlan }) {
+  const { t } = useLocale();
+  const describe = (kind: string) => (KIND_LABELS[kind] ? t(KIND_LABELS[kind]) : kind);
   return (
     <div className="research-plan" aria-live="polite">
-      <h3>Plan for “{plan.question}”</h3>
-      <p className="queue-note">
-        {plan.tasks.length} task(s), in the order the rules put them. The same question over the same
-        database gives the same plan, which is what makes it resumable.
-      </p>
+      <h3>{t("research.planTitle", { question: plan.question })}</h3>
+      <p className="queue-note">{t("research.planNote", { count: plan.tasks.length })}</p>
       <ol className="plan-tasks">
         {plan.tasks.map((task) => (
           <li key={task.id}>
             {task.description}
             <span className="caveat">
               {" "}
-              · needs {describe(task.evidence_type ?? "")} · priority {task.priority} ·{" "}
-              {task.status}
+              {t("research.taskMeta", {
+                type: describe(task.evidence_type ?? ""),
+                priority: task.priority,
+                status: task.status,
+              })}
             </span>
           </li>
         ))}
       </ol>
       <dl className="plan-gaps">
-        <dt>Found in the corpus</dt>
+        <dt>{t("research.found")}</dt>
         <dd>
           {plan.observed_evidence.length > 0
             ? plan.observed_evidence.map(describe).join(", ")
-            : "nothing yet"}
+            : t("research.nothingYet")}
         </dd>
-        <dt>Still missing</dt>
+        <dt>{t("research.missing")}</dt>
         <dd>
           {plan.gap_report.missing.length > 0
             ? plan.gap_report.missing.map(describe).join(", ")
-            : "nothing the plan asked for is missing"}
+            : t("research.nothingMissing")}
         </dd>
       </dl>
-      <p className="caveat">
-        “Still missing” is measured against what a search for this question returned, not against the
-        plan’s own task list — and a claim or a proof argument stays missing until you write it down.
-      </p>
+      <p className="caveat">{t("research.missingNote")}</p>
     </div>
   );
 }
 
 export function Research() {
+  const { t } = useLocale();
   const [question, setQuestion] = useState("");
   const [tokenBudget, setTokenBudget] = useState(800);
   const [useEmbeddings, setUseEmbeddings] = useState(true);
@@ -162,25 +165,22 @@ export function Research() {
 
   return (
     <section className="research" aria-labelledby="research-title">
-      <h2 id="research-title">Research question</h2>
-      <p className="queue-note">
-        Ask in words. The archive answers with the evidence it can stand behind, what that answer
-        cost, and — when it will not answer — why.
-      </p>
+      <h2 id="research-title">{t("research.title")}</h2>
+      <p className="queue-note">{t("research.note")}</p>
 
       <form onSubmit={submit}>
         <label>
-          Question
+          {t("research.question")}
           <input
             name="question"
             value={question}
             onChange={(event) => setQuestion(event.target.value)}
-            placeholder="Who witnessed the baptism of Xoan in 1884?"
+            placeholder={t("research.questionPlaceholder")}
             required
           />
         </label>
         <label>
-          Token budget
+          {t("research.tokenBudget")}
           <input
             type="number"
             min={0}
@@ -190,7 +190,7 @@ export function Research() {
           />
         </label>
         <label className="research-toggle">
-          Also search by meaning
+          {t("research.useEmbeddings")}
           <input
             type="checkbox"
             checked={useEmbeddings}
@@ -198,10 +198,10 @@ export function Research() {
           />
         </label>
         <button type="submit" name="action" value="search" disabled={busy}>
-          {busy ? "Working…" : "Search the archive"}
+          {busy ? t("research.working") : t("research.search")}
         </button>
         <button type="submit" name="action" value="plan" disabled={busy}>
-          Plan this question
+          {t("research.plan")}
         </button>
       </form>
 

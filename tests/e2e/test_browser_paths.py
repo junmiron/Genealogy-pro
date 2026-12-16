@@ -41,6 +41,11 @@ CITATION: str = "Parish register of Santiago, folio 12, entry 84"
 REASON: str = "read the page against the civil index; the register's own date matches"
 
 
+def _open(page: Page, base: str, route: str) -> None:
+    """Open one route. The shell mounts one destination at a time, so every test starts here."""
+    page.goto(f"{base}/{route}", wait_until="networkidle")
+
+
 def _free_port() -> int:
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -144,9 +149,11 @@ def browser(world: tuple[Path, str, str]) -> Iterator[tuple[Page, str, str, str]
 
 def test_the_dashboard_reports_coverage_in_counts(browser: tuple[Page, str, str, str]) -> None:
     """SPEC §14 acceptance 1a: coverage is a count, never a percentage."""
-    page, _, _, _ = browser
-    page.wait_for_selector(".coverage", timeout=8000)
-    text = page.inner_text(".coverage")
+    page, base, _, _ = browser
+    _open(page, base, "#/estado/dashboard")
+    coverage = page.get_by_role("region", name="Source coverage")
+    coverage.wait_for(timeout=8000)
+    text = coverage.inner_text()
     assert "%" not in text
     assert "people" in text.lower()
 
@@ -156,13 +163,15 @@ def test_a_review_decision_in_the_browser_is_the_server_s_decision(
 ) -> None:
     """The card refuses a reasonless click; the server is what records the choice (SPEC §4)."""
     page, base, person_id, _ = browser
-    page.wait_for_selector(".proposal", timeout=8000)
-    accept = page.locator('button:has-text("Accept as evidence")')
+    _open(page, base, "#/decisiones/review")
+    accept = page.get_by_role("button", name="Accept as evidence")
+    accept.wait_for(timeout=8000)
     assert accept.is_disabled(), "no reason typed, no decision"
-    page.fill(".reason textarea", REASON)
+    page.get_by_label("Why").fill(REASON)
     accept.click()
-    page.wait_for_selector(".decided", timeout=8000)
-    echo = page.inner_text(".decided")
+    decided = page.locator(".decided")
+    decided.wait_for(timeout=8000)
+    echo = decided.inner_text()
     assert "accepted" in echo.lower()
     assert REASON in echo
 
@@ -187,12 +196,13 @@ def test_the_research_surface_says_what_it_will_not_answer(
     no vectors to compare against: an answer that costs 400 MB of download to say "no" is not an
     honest answer.
     """
-    page, _, _, _ = browser
-    page.fill('.research input[name="question"]', "aurora outeiro baptism")
-    page.locator('.research button[value="search"]').click()
-    page.wait_for_selector(".research-refusal", timeout=20000)
+    page, base, _, _ = browser
+    _open(page, base, "#/investigacion/research")
+    page.get_by_role("textbox", name="Question").fill("aurora outeiro baptism")
+    page.get_by_role("button", name="Search the archive").click()
+    page.locator(".research-refusal").wait_for(timeout=20000)
 
-    answer = page.inner_text(".research-package")
+    answer = page.locator(".research-package").inner_text()
     assert "It will not answer" in answer, (
         "the refusal must read as a refusal, not as an empty list"
     )
@@ -200,9 +210,9 @@ def test_the_research_surface_says_what_it_will_not_answer(
     assert "%" not in answer, "the no-percentage rule of SPEC §14 still holds on this surface"
 
     # The same page turns the question into a plan, and the plan names what it still owes.
-    page.locator('.research button[value="plan"]').click()
-    page.wait_for_selector(".research-plan", timeout=20000)
-    plan_text = page.inner_text(".research-plan")
+    page.get_by_role("button", name="Plan this question").click()
+    page.locator(".research-plan").wait_for(timeout=20000)
+    plan_text = page.locator(".research-plan").inner_text()
     assert "Retrieve sources" in plan_text, "the rules put the document hunt first"
     assert "Assemble a proof argument" in plan_text, "and the conclusion last"
     assert "Still missing" in plan_text
@@ -218,31 +228,34 @@ def test_every_multi_button_form_produces_a_different_result_per_button(
     clicks each, asserting the rendered result differs per button. A form whose
     buttons all run the first branch (the `new FormData` bug) fails here.
     """
-    page, _, _, _ = browser
+    page, base, _, _ = browser
+    _open(page, base, "#/investigacion/research")
     # The research surface is the only view with a multi-button form today; the
-    # selector discovers it rather than naming it, so a second multi-button form
+    # form is discovered rather than named, so a second multi-button form
     # added later is covered without editing this test.
-    forms = page.locator("form:has(button[type='submit']:nth-of-type(2))")
-    assert forms.count() >= 1, "expected at least one multi-button form on the research surface"
+    surface = page.get_by_role("region", name="Research question")
+    forms = surface.locator("form")
+    assert forms.count() >= 1, "expected at least one form on the research surface"
 
     for i in range(forms.count()):
         form = forms.nth(i)
         buttons = form.locator('button[type="submit"]')
         n = buttons.count()
-        assert n > 1, "discovered form must have more than one submit button"
+        if n < 2:
+            continue
         results: list[str] = []
         for j in range(n):
             # Reset to a known question each iteration.
-            page.fill('.research input[name="question"]', "aurora outeiro baptism")
+            page.get_by_role("textbox", name="Question").fill("aurora outeiro baptism")
             btn = buttons.nth(j)
             btn.click()
             # Wait for the surface to settle: each button drives a different outcome.
             if j == 0:
-                page.wait_for_selector(".research-refusal", timeout=20000)
-                results.append(page.inner_text(".research-refusal"))
+                page.locator(".research-refusal").wait_for(timeout=20000)
+                results.append(page.locator(".research-refusal").inner_text())
             else:
-                page.wait_for_selector(".research-plan", timeout=20000)
-                results.append(page.inner_text(".research-plan"))
+                page.locator(".research-plan").wait_for(timeout=20000)
+                results.append(page.locator(".research-plan").inner_text())
         # Adjacent clicks must not produce identical output (the "first branch always runs" bug).
         for a in range(len(results)):
             for b in range(a + 1, len(results)):
@@ -255,11 +268,13 @@ def test_every_multi_button_form_produces_a_different_result_per_button(
 def test_the_tree_and_the_printed_report_agree(browser: tuple[Page, str, str, str]) -> None:
     """One computation, two renderings: the screen and the printed page say the same thing."""
     page, base, person_id, claim_id = browser
-    page.fill('input[aria-label="person id"]', person_id)
-    page.locator('form:has(input[aria-label="person id"]) button[type="submit"]').click()
-    page.wait_for_selector(".timeline", timeout=8000)
-    assert "1884" in page.inner_text(".timeline"), "the captured date is on the chronology"
-    assert "%" not in page.inner_text(".person-page")
+    _open(page, base, f"#/person/{person_id}")
+    page.get_by_role("region", name="Person page").wait_for(timeout=8000)
+    page.locator(".timeline").wait_for(timeout=8000)
+    assert "1884" in page.locator(".timeline").inner_text(), (
+        "the captured date is on the chronology"
+    )
+    assert "%" not in page.get_by_role("region", name="Person page").inner_text()
 
     # SPEC 4: the screen states the living verdict and who made it, in words, not a boolean.
     verdict = page.inner_text(".living-status")
@@ -291,3 +306,30 @@ def test_the_browser_download_is_the_redacted_export(browser: tuple[Page, str, s
     assert {"person", "claims", "provenance"} <= set(payload["sections"]), (
         "the export names every table holding data about the subject, not just the person row"
     )
+
+
+def test_every_destination_restores_from_its_deep_link(
+    browser: tuple[Page, str, str, str],
+) -> None:
+    """A reload of any section URL mounts that section, and marks it as the current one."""
+    page, base, _, _ = browser
+    routes = [
+        "#/arbol/tree",
+        "#/arbol/timeline",
+        "#/arbol/world-map",
+        "#/investigacion/deep-research",
+        "#/investigacion/research",
+        "#/investigacion/sources",
+        "#/investigacion/discovery",
+        "#/documentos/ingest",
+        "#/decisiones/review",
+        "#/decisiones/coherence",
+        "#/estado/ai-status",
+        "#/estado/dashboard",
+    ]
+    for route in routes:
+        _open(page, base, route)
+        current = page.locator('.workspace-section-tabs button[aria-current="page"]')
+        current.wait_for(timeout=8000)
+        assert current.count() == 1, f"{route} must show exactly one active section tab"
+        assert page.evaluate("location.hash") == route

@@ -7,6 +7,9 @@ import {
   WorkspaceTree,
 } from "../lib/api";
 import { GedcomStudioModal } from "./gedcom-studio-modal";
+import { ConfirmDialog, Dialog } from "./dialog";
+import { DESTINATION_ORDER, DESTINATIONS, destinationOf } from "../lib/routes";
+import { useLocale, type MessageKey } from "../lib/i18n";
 
 interface WorkspaceHeaderProps {
   activeTab: string;
@@ -14,13 +17,13 @@ interface WorkspaceHeaderProps {
   onTreeChanged?: () => void;
 }
 
-const AVAILABLE_PACKS = [
-  { id: "all", label: "🌐 Todos los Países / Multi-origen (Recomendado)", desc: "AR, ES, IT, PL, US (Ideal para familias con ramas de inmigración combinadas)" },
-  { id: "ar", label: "🇦🇷 Argentina", desc: "CEMLA, Archivo General de la Nación, Registro Civil, Censos 1869/1895" },
-  { id: "es", label: "🇪🇸 España", desc: "PARES, Archivos Diocesanos, Registro Civil, BNE" },
-  { id: "it", label: "🇮🇹 Italia", desc: "Portale Antenati, CISEI Emigrazione, Registri Parrocchiali" },
-  { id: "pl", label: "🇵🇱 Polonia", desc: "Geneteka (PTG), Szukaj w Archiwach, BaSIA, Polona" },
-  { id: "us", label: "🇺🇸 Estados Unidos", desc: "NARA, Ellis Island, Censos Federales" },
+const AVAILABLE_PACKS: Array<{ id: string; label: MessageKey; desc: MessageKey }> = [
+  { id: "all", label: "header.pack.all.label", desc: "header.pack.all.desc" },
+  { id: "ar", label: "header.pack.ar.label", desc: "header.pack.ar.desc" },
+  { id: "es", label: "header.pack.es.label", desc: "header.pack.es.desc" },
+  { id: "it", label: "header.pack.it.label", desc: "header.pack.it.desc" },
+  { id: "pl", label: "header.pack.pl.label", desc: "header.pack.pl.desc" },
+  { id: "us", label: "header.pack.us.label", desc: "header.pack.us.desc" },
 ];
 
 export function WorkspaceHeader({
@@ -28,6 +31,7 @@ export function WorkspaceHeader({
   onSelectTab,
   onTreeChanged,
 }: WorkspaceHeaderProps) {
+  const { t } = useLocale();
   const [trees, setTrees] = useState<WorkspaceTree[]>([]);
   const [activeTree, setActiveTree] = useState<WorkspaceTree | null>(null);
   const [isCreatingTree, setIsCreatingTree] = useState(false);
@@ -46,8 +50,10 @@ export function WorkspaceHeader({
       setTrees(list);
       const active = list.find((t) => t.is_active) ?? list[0] ?? null;
       setActiveTree(active);
-    } catch {
-      // Fallback silently if trees endpoint is pending
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : t("header.loadError")
+      );
     }
   }
 
@@ -63,7 +69,7 @@ export function WorkspaceHeader({
       await loadTrees();
       if (onTreeChanged) onTreeChanged();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Error cambiando de árbol");
+      setError(err instanceof Error ? err.message : t("header.switchError"));
     }
   }
 
@@ -76,7 +82,7 @@ export function WorkspaceHeader({
       await loadTrees();
       if (onTreeChanged) onTreeChanged();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Error al eliminar el árbol");
+      setError(err instanceof Error ? err.message : t("header.deleteError"));
     } finally {
       setDeleting(false);
     }
@@ -99,7 +105,7 @@ export function WorkspaceHeader({
   async function handleCreateTree(e: React.FormEvent) {
     e.preventDefault();
     if (!newTreeName.trim()) {
-      setError("El nombre del árbol es requerido.");
+      setError(t("header.nameRequired"));
       return;
     }
     setSaving(true);
@@ -118,7 +124,7 @@ export function WorkspaceHeader({
       await loadTrees();
       if (onTreeChanged) onTreeChanged();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Error creando nuevo árbol");
+      setError(err instanceof Error ? err.message : t("header.createError"));
     } finally {
       setSaving(false);
     }
@@ -131,19 +137,23 @@ export function WorkspaceHeader({
     return pack.toUpperCase().split(",").join(" · ");
   }
 
-  const tabs = [
-    { id: "tree", label: "🌳 Árbol Genealógico", icon: "🌳" },
-    { id: "timeline", label: "📅 Línea de Tiempo", icon: "📅" },
-    { id: "world-map", label: "🗺️ Mapa Mundial", icon: "🗺️" },
-    { id: "coherence", label: "🛡️ Coherencia & Alertas", icon: "🛡️" },
-    { id: "deep-research", label: "🧭 Agente Deep Research", icon: "🧭" },
-    { id: "ingest", label: "📥 Ingesta Documental VLM", icon: "📥" },
-    { id: "sources", label: "🌐 Fuentes & Archivos Web", icon: "🌐" },
-    { id: "review", label: "📋 Revisión & Hallazgos", icon: "📋" },
-    { id: "research", label: "🔍 Búsqueda & GraphRAG", icon: "🔍" },
-    { id: "ai-status", label: "🤖 Servidor IA (LM Studio/Strata)", icon: "🤖" },
-    { id: "person", label: "👤 Ficha & Cronología", icon: "👤" },
-  ];
+  const SECTION_LABELS: Record<string, MessageKey> = {
+    tree: "nav.section.tree",
+    timeline: "nav.section.timeline",
+    "world-map": "nav.section.world-map",
+    coherence: "nav.section.coherence",
+    "deep-research": "nav.section.deep-research",
+    research: "nav.section.research",
+    sources: "nav.section.sources",
+    discovery: "nav.section.discovery",
+    ingest: "nav.section.ingest",
+    review: "nav.section.review",
+    "ai-status": "nav.section.ai-status",
+    dashboard: "nav.section.dashboard",
+  };
+
+  const activeDestination = destinationOf(activeTab);
+  const isPersonView = activeTab === "person";
 
   return (
     <header className="workspace-main-header">
@@ -152,31 +162,32 @@ export function WorkspaceHeader({
           <span className="brand-logo">🌿</span>
           <div className="brand-text">
             <h1 className="app-title">Genealogy Pro</h1>
-            <span className="app-tagline">MyHeritage Local-First · Evidencia de Grado Forense</span>
+            <span className="app-tagline">{t("header.tagline")}</span>
           </div>
         </div>
 
         {/* Tree Selector & Switcher */}
         <div className="workspace-tree-controls">
           <label className="tree-selector-label">
-            <span className="tree-label-text">Árbol Activo:</span>
+            <span className="tree-label-text">{t("header.activeTree")}</span>
             <select
-              aria-label="select tree"
+              aria-label={t("header.selectTree")}
               className="tree-select"
               value={activeTree?.id ?? ""}
               onChange={(e) => handleSwitchTree(e.target.value)}
             >
-              {trees.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name} ({t.person_count} personas) {t.is_active ? "★" : ""}
+              {trees.map((tree) => (
+                <option key={tree.id} value={tree.id}>
+                  {tree.name} ({t("header.personCount", { count: tree.person_count })}){" "}
+                  {tree.is_active ? "★" : ""}
                 </option>
               ))}
             </select>
           </label>
 
           {activeTree && (
-            <span className="pack-badge" title="Packs de Registros Abiertos configurados">
-              Packs: {formatPackBadge(activeTree.active_pack)}
+            <span className="pack-badge" title={t("header.packsTitle")}>
+              {t("header.packs", { packs: formatPackBadge(activeTree.active_pack) })}
             </span>
           )}
 
@@ -185,7 +196,7 @@ export function WorkspaceHeader({
               type="button"
               className="btn-delete-tree"
               onClick={() => setConfirmDeleteTree(activeTree)}
-              title="Eliminar este árbol del espacio de trabajo"
+              title={t("header.deleteTreeTitle")}
               style={{
                 background: "#fee2e2",
                 color: "#b91c1c",
@@ -197,7 +208,7 @@ export function WorkspaceHeader({
                 fontSize: "0.85rem",
               }}
             >
-              🗑️ Eliminar
+              {t("header.deleteTree")}
             </button>
           )}
 
@@ -205,18 +216,18 @@ export function WorkspaceHeader({
             type="button"
             className="btn-new-tree"
             onClick={() => setIsCreatingTree(true)}
-            title="Crear un nuevo árbol genealógico independiente"
+            title={t("header.newTreeTitle")}
           >
-            + Nuevo Árbol
+            {t("header.newTree")}
           </button>
 
           <button
             type="button"
             className="btn-import-gedcom"
             onClick={() => setIsGedcomModalOpen(true)}
-            title="Importar archivo GEDCOM de MyHeritage, FamilySearch o estándar"
+            title={t("header.importGedcomTitle")}
           >
-            📥 Importar GEDCOM
+            {t("header.importGedcom")}
           </button>
         </div>
       </div>
@@ -241,109 +252,93 @@ export function WorkspaceHeader({
               fontWeight: 600,
             }}
           >
-            🌳 Volver a Árbol Predeterminado
+            {t("header.resetTree")}
           </button>
         </div>
       )}
 
-      {/* Main Navigation Tabs */}
-      <nav className="workspace-nav-tabs" aria-label="main navigation">
-        {tabs.map((tab) => (
+      {/* Main Navigation: destinations, then the sections of the active one */}
+      <nav className="workspace-nav-tabs" aria-label={t("nav.mainLabel")}>
+        {DESTINATION_ORDER.map((destination) => (
           <button
-            key={tab.id}
+            key={destination}
             type="button"
-            className={`nav-tab-btn ${activeTab === tab.id ? "active" : ""}`}
-            onClick={() => onSelectTab(tab.id)}
+            className={`nav-tab-btn ${activeDestination === destination && !isPersonView ? "active" : ""}`}
+            onClick={() => onSelectTab(DESTINATIONS[destination].sections[0])}
+            aria-current={activeDestination === destination && !isPersonView ? "page" : undefined}
           >
-            {tab.label}
+            {t(DESTINATIONS[destination].label)}
           </button>
         ))}
+        <button
+          type="button"
+          className={`nav-tab-btn ${isPersonView ? "active" : ""}`}
+          onClick={() => onSelectTab("person")}
+          aria-current={isPersonView ? "page" : undefined}
+        >
+          {t("nav.personTab")}
+        </button>
       </nav>
 
-      {/* Confirm Delete Tree Modal */}
-      {confirmDeleteTree && (
-        <div className="modal-backdrop">
-          <div className="modal-dialog">
-            <div className="modal-header">
-              <h3 style={{ color: "#b91c1c" }}>⚠️ Eliminar Árbol Genealógico</h3>
-              <button
-                type="button"
-                className="btn-close"
-                onClick={() => setConfirmDeleteTree(null)}
-              >
-                ✕
-              </button>
-            </div>
-            <div style={{ padding: "16px 0", fontSize: "0.95rem", lineHeight: 1.5 }}>
-              <p>
-                ¿Estás seguro de que deseas eliminar permanentemente el árbol{" "}
-                <strong>{confirmDeleteTree.name}</strong> ({confirmDeleteTree.person_count} personas)?
-              </p>
-              <p style={{ color: "#ef4444", fontSize: "0.85rem", marginTop: "10px" }}>
-                Esta acción eliminará de forma irreversible su base de datos local y todos los
-                registros asociados a este árbol.
-              </p>
-            </div>
-            <div className="modal-actions">
-              <button
-                type="button"
-                className="btn-secondary"
-                onClick={() => setConfirmDeleteTree(null)}
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                style={{
-                  background: "#dc2626",
-                  color: "#fff",
-                  border: "none",
-                  padding: "8px 16px",
-                  borderRadius: "6px",
-                  fontWeight: 600,
-                  cursor: "pointer",
-                }}
-                onClick={() => handleDeleteTree(confirmDeleteTree.id)}
-                disabled={deleting}
-              >
-                {deleting ? "Eliminando..." : "Sí, Eliminar Árbol"}
-              </button>
-            </div>
-          </div>
-        </div>
+      {!isPersonView && (
+        <nav className="workspace-section-tabs" aria-label={t("nav.sectionLabel")}>
+          {DESTINATIONS[activeDestination].sections.map((section) => (
+            <button
+              key={section}
+              type="button"
+              className={`section-tab-btn ${activeTab === section ? "active" : ""}`}
+              onClick={() => onSelectTab(section)}
+              aria-current={activeTab === section ? "page" : undefined}
+            >
+              {SECTION_LABELS[section] ? t(SECTION_LABELS[section]) : section}
+            </button>
+          ))}
+        </nav>
       )}
 
+      {/* Confirm Delete Tree Modal */}
+      <ConfirmDialog
+        open={confirmDeleteTree !== null}
+        title={t("header.deleteTitle")}
+        message={
+          confirmDeleteTree
+            ? t("header.deleteMessage", {
+                name: confirmDeleteTree.name,
+                count: confirmDeleteTree.person_count,
+              })
+            : ""
+        }
+        confirmLabel={deleting ? t("header.deleting") : t("header.confirmDelete")}
+        danger
+        onConfirm={() => {
+          if (confirmDeleteTree) handleDeleteTree(confirmDeleteTree.id);
+        }}
+        onCancel={() => setConfirmDeleteTree(null)}
+      />
+
       {/* Create Tree Modal */}
-      {isCreatingTree && (
-        <div className="modal-backdrop">
-          <div className="modal-dialog" style={{ maxWidth: "560px" }}>
-            <div className="modal-header">
-              <h3>🌱 Crear Nuevo Árbol Genealógico</h3>
-              <button
-                type="button"
-                className="btn-close"
-                onClick={() => setIsCreatingTree(false)}
-              >
-                ✕
-              </button>
-            </div>
-            <form onSubmit={handleCreateTree} className="modal-form">
+      <Dialog
+        open={isCreatingTree}
+        title={t("header.createTitle")}
+        onClose={() => setIsCreatingTree(false)}
+      >
+        <form onSubmit={handleCreateTree} className="modal-form">
               <label>
-                <span>Nombre del Árbol:</span>
+                <span>{t("header.treeName")}</span>
                 <input
                   type="text"
                   required
-                  placeholder="ej. Familia Mirón - Ramas Argentina, Polonia, España e Italia"
+                  placeholder={t("header.treeNamePlaceholder")}
                   value={newTreeName}
                   onChange={(e) => setNewTreeName(e.target.value)}
                 />
               </label>
 
               <label>
-                <span>Descripción:</span>
+                <span>{t("header.description")}</span>
                 <textarea
                   rows={2}
-                  placeholder="ej. Abuelos nacidos en Polonia y España, bisabuela en Italia, descendientes en Argentina..."
+                  placeholder={t("header.descriptionPlaceholder")}
                   value={newTreeDesc}
                   onChange={(e) => setNewTreeDesc(e.target.value)}
                 />
@@ -351,10 +346,10 @@ export function WorkspaceHeader({
 
               <div className="pack-selection-group" style={{ margin: "12px 0" }}>
                 <span style={{ display: "block", fontWeight: 600, marginBottom: "6px", fontSize: "0.9rem" }}>
-                  Packs de Registros & Corredores Migratorios:
+                  {t("header.packsLabel")}
                 </span>
                 <p style={{ fontSize: "0.8rem", color: "#64748b", marginBottom: "8px" }}>
-                  Seleccione uno o más países para que sus archivos, parroquias y registros civiles abiertos estén disponibles en la investigación.
+                  {t("header.packsHelp")}
                 </p>
                 <div style={{ display: "flex", flexDirection: "column", gap: "6px", maxHeight: "200px", overflowY: "auto", border: "1px solid #e2e8f0", padding: "8px", borderRadius: "6px" }}>
                   {AVAILABLE_PACKS.map((pack) => {
@@ -380,10 +375,10 @@ export function WorkspaceHeader({
                         />
                         <div style={{ display: "flex", flexDirection: "column" }}>
                           <span style={{ fontSize: "0.85rem", fontWeight: isChecked ? 600 : 500 }}>
-                            {pack.label}
+                            {t(pack.label)}
                           </span>
                           <span style={{ fontSize: "0.75rem", color: "#64748b" }}>
-                            {pack.desc}
+                            {t(pack.desc)}
                           </span>
                         </div>
                       </label>
@@ -398,16 +393,14 @@ export function WorkspaceHeader({
                   className="btn-secondary"
                   onClick={() => setIsCreatingTree(false)}
                 >
-                  Cancelar
+                  {t("header.cancel")}
                 </button>
                 <button type="submit" className="btn-primary" disabled={saving}>
-                  {saving ? "Creando..." : "Crear Árbol"}
+                  {saving ? t("header.creating") : t("header.create")}
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </Dialog>
 
       {/* Import GEDCOM Modal */}
       <GedcomStudioModal
@@ -417,6 +410,7 @@ export function WorkspaceHeader({
           loadTrees();
           if (onTreeChanged) onTreeChanged();
         }}
+        onRefresh={onTreeChanged}
       />
     </header>
   );

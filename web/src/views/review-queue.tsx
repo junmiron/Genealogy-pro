@@ -10,10 +10,12 @@ import { useEffect, useState } from "react";
 
 import { acceptProposal, ApiError, fetchQueue, QueueEntry, rejectProposal } from "../lib/api";
 import { decisionFor, endorsementOf, Endorsement, Outcome } from "../lib/decisions";
+import { useLocale } from "../lib/i18n";
 import { ProposalCard } from "../components/proposal-card";
 
 
 export function ReviewQueue({ person }: { person?: string }) {
+  const { t } = useLocale();
   const [entries, setEntries] = useState<QueueEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -80,16 +82,13 @@ export function ReviewQueue({ person }: { person?: string }) {
   }
 
   return (
-    <section className="queue">
-      <h1>Review queue</h1>
-      <p className="queue-note">
-        A machine read a page. Nothing below is a fact until you say so — accepting makes it a
-        hypothesis, and the proof gate still has to agree.
-      </p>
+    <section className="queue" aria-label="Review queue">
+      <h1>{t("review.title")}</h1>
+      <p className="queue-note">{t("review.note")}</p>
 
-      {loading && <p>Loading the queue…</p>}
+      {loading && <p>{t("review.loading")}</p>}
       {error && <p role="alert" className="error">{error}</p>}
-      {!loading && entries.length === 0 && <p className="empty">Nothing waiting.</p>}
+      {!loading && entries.length === 0 && <p className="empty">{t("review.empty")}</p>}
 
       {entries.map((entry) => (
         <ProposalCard

@@ -4,12 +4,7 @@ import { ArrivalSummary, DocumentIngestPanel, canSubmitWithoutFile } from "./doc
 
 describe("DocumentIngestPanel", () => {
   it("renders the document intake panel with file explorer mode and tabs", () => {
-    const knownPeople = [
-      { id: "PER-100", label: "Stanislaw Polonia (1890-1960)" },
-      { id: "PER-101", label: "Maria Kowalska (1895-1972)" },
-    ];
-
-    const html = renderToString(<DocumentIngestPanel knownPeople={knownPeople} />);
+    const html = renderToString(<DocumentIngestPanel personId="PER-100" />);
 
     // Header & description
     expect(html).toContain("Ingesta de Archivos Locales &amp; Transcripción VLM");
@@ -28,8 +23,8 @@ describe("DocumentIngestPanel", () => {
     expect(html).toContain("Partida de Nacimiento / Bautismo");
     expect(html).toContain("Acta de Matrimonio");
     expect(html).toContain("Partida de Defunción / Entierro");
-    expect(html).toContain("Stanislaw Polonia");
-    expect(html).toContain("Maria Kowalska");
+    expect(html).toContain("PER-100");
+    expect(html).not.toContain("Vincular a Persona del Árbol (Opcional)");
 
     // VLM Backends & Model selection
     expect(html).toContain("Auto-detectar (Strata / LM Studio)");
@@ -52,7 +47,7 @@ describe("arrival records", () => {
   });
 
   it("lists the arrival record type in the document selector", () => {
-    const html = renderToString(<DocumentIngestPanel knownPeople={[]} />);
+    const html = renderToString(<DocumentIngestPanel />);
     expect(html).toContain("Registro de Arribo / Inmigración (CEMLA)");
   });
 

@@ -7,8 +7,8 @@ describe("archive discovery first paint", () => {
   const html = renderToString(<ArchiveDiscovery />);
 
   it("provides a name search and does not invent results", () => {
-    expect(html).toContain("Archive discovery");
-    expect(html).toContain("Search archives");
-    expect(html).not.toContain("Open source record");
+    expect(html).toContain("Descubrimiento en archivos");
+    expect(html).toContain("Buscar en archivos");
+    expect(html).not.toContain("Abrir registro de la fuente");
   });
 });

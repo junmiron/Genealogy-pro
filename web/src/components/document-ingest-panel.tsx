@@ -1,8 +1,9 @@
 import { useState, useRef, useEffect } from "react";
 import { BulkImportResult, DocumentIntakeResult, bulkImportDocuments, ingestDocument, fetchAiStatus, AiModel } from "../lib/api";
+import { useLocale } from "../lib/i18n";
 
 interface DocumentIngestPanelProps {
-  knownPeople?: { id: string; label: string }[];
+  personId?: string;
   onOpenReviewQueue?: () => void;
 }
 
@@ -28,14 +29,15 @@ export function ArrivalSummary({
   reasons: string[];
   warning?: string | null;
 }) {
+  const { t } = useLocale();
   return (
     <div className="arrival-summary">
       {warning && <div className="error-banner">{warning}</div>}
-      <h4>Filas leídas ({rows.length}):</h4>
+      <h4>{t("ingest.arrivalRows", { count: rows.length })}</h4>
       <pre>{rows.join("\n\n")}</pre>
-      <h4>No propuesto:</h4>
+      <h4>{t("ingest.arrivalNotProposed")}</h4>
       <ul>
-        {reasons.length === 0 ? <li>todas las filas se propusieron</li> : null}
+        {reasons.length === 0 ? <li>{t("ingest.arrivalAllProposed")}</li> : null}
         {reasons.map((reason, index) => (
           <li key={index}>{reason}</li>
         ))}
@@ -45,9 +47,10 @@ export function ArrivalSummary({
 }
 
 export function DocumentIngestPanel({
-  knownPeople = [],
+  personId = "",
   onOpenReviewQueue,
 }: DocumentIngestPanelProps) {
+  const { t } = useLocale();
   const [activeMode, setActiveMode] = useState<"file_explorer" | "manual_path">(
     "file_explorer"
   );
@@ -59,7 +62,8 @@ export function DocumentIngestPanel({
   const [filePath, setFilePath] = useState("");
   const [docType, setDocType] = useState("birth_certificate");
   const [title, setTitle] = useState("");
-  const [subjectPersonId, setSubjectPersonId] = useState("");
+  // The person comes from the shell's shared context, not a second picker.
+  const subjectPersonId = personId;
   const [manualText, setManualText] = useState("");
   const [aiBackend, setAiBackend] = useState("auto");
   const [serverModels, setServerModels] = useState<AiModel[]>([]);
@@ -131,7 +135,7 @@ export function DocumentIngestPanel({
       setFileBase64(b64 || "");
     };
     reader.onerror = () => {
-      setError("No se pudo leer el archivo seleccionado.");
+      setError(t("ingest.readFileError"));
     };
     reader.readAsDataURL(file);
   }
@@ -176,8 +180,8 @@ export function DocumentIngestPanel({
     if (!hasFile && !pastedOnly) {
       setError(
         activeMode === "file_explorer"
-          ? "Por favor seleccione un archivo usando el explorador de archivos."
-          : "Por favor indique la ruta del archivo local o use el explorador de archivos."
+          ? t("ingest.pickFile")
+          : t("ingest.pickPath")
       );
       return;
     }
@@ -218,7 +222,7 @@ export function DocumentIngestPanel({
       setTitle("");
       setManualText("");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Error procesando archivo local con IA");
+      setError(err instanceof Error ? err.message : t("ingest.ingestError"));
     } finally {
       setLoading(false);
     }
@@ -231,13 +235,10 @@ export function DocumentIngestPanel({
     ));
 
   return (
-    <section className="document-ingest-panel" aria-label="local document intake">
+    <section className="document-ingest-panel" aria-label={t("ingest.aria")}>
       <div className="panel-header">
-        <h2>📥 Ingesta de Archivos Locales & Transcripción VLM</h2>
-        <p className="panel-subtitle">
-          Incorpore partidas de nacimiento, defunción, cartas manuscritas, notas y fotografías.
-          El modelo de visión local (VLM) de LM Studio o Strata transcribe el documento y propone automáticamente hechos para el árbol.
-        </p>
+        <h2>{t("ingest.title")}</h2>
+        <p className="panel-subtitle">{t("ingest.subtitle")}</p>
       </div>
 
       {error && <div className="error-banner">{error}</div>}
@@ -245,7 +246,7 @@ export function DocumentIngestPanel({
       <div className="ingest-grid">
         <form onSubmit={handleIngest} className="ingest-form">
           {/* Mode Selector Tabs */}
-          <div className="ingest-mode-tabs" role="tablist" aria-label="Modo de selección de archivo">
+          <div className="ingest-mode-tabs" role="tablist" aria-label={t("ingest.modeAria")}>
             <button
               type="button"
               role="tab"
@@ -253,7 +254,7 @@ export function DocumentIngestPanel({
               className={`mode-tab-btn ${activeMode === "file_explorer" ? "active" : ""}`}
               onClick={() => setActiveMode("file_explorer")}
             >
-              📂 Explorador de Archivos (Recomendado)
+              {t("ingest.modeExplorer")}
             </button>
             <button
               type="button"
@@ -262,7 +263,7 @@ export function DocumentIngestPanel({
               className={`mode-tab-btn ${activeMode === "manual_path" ? "active" : ""}`}
               onClick={() => setActiveMode("manual_path")}
             >
-              💻 Ruta Local en Disco
+              {t("ingest.modePath")}
             </button>
           </div>
 
@@ -286,17 +287,17 @@ export function DocumentIngestPanel({
                 <div className="dropzone-empty">
                   <div className="dropzone-icon">📁</div>
                   <p className="dropzone-main-text">
-                    Arrastre su documento aquí o pulse para abrir el explorador
+                    {t("ingest.dropMain")}
                   </p>
                   <p className="dropzone-sub-text">
-                    Soporta imágenes (JPG, PNG, WebP), PDFs, actas escaneadas o notas de texto
+                    {t("ingest.dropSub")}
                   </p>
                   <button
                     type="button"
                     className="btn-browse-file"
                     onClick={() => fileInputRef.current?.click()}
                   >
-                    Examinar archivos en tu equipo...
+                    {t("ingest.browse")}
                   </button>
                 </div>
               ) : (
@@ -305,7 +306,7 @@ export function DocumentIngestPanel({
                     <div className="thumbnail-container">
                       <img
                         src={fileBase64}
-                        alt="Vista previa del documento"
+                        alt={t("ingest.previewAlt")}
                         className="doc-preview-thumbnail"
                       />
                     </div>
@@ -322,69 +323,59 @@ export function DocumentIngestPanel({
                     type="button"
                     className="btn-remove-selected-file"
                     onClick={handleClearFile}
-                    title="Quitar archivo seleccionado"
+                    title={t("ingest.removeTitle")}
                   >
-                    ✕ Quitar
+                    {t("ingest.remove")}
                   </button>
                 </div>
               )}
             </div>
           ) : (
             <label>
-              <span>Ruta del Archivo Local (Imagen, PDF o Texto):</span>
+              <span>{t("ingest.pathLabel")}</span>
               <input
                 type="text"
-                placeholder='ej. C:\Users\Nombre\Documentos\partida.jpg'
+                placeholder={t("ingest.pathPlaceholder")}
                 value={filePath}
                 onChange={(e) => setFilePath(e.target.value)}
               />
-              <span className="input-tip">
-                Tip: Puede pegar la ruta copiada desde el Explorador de Windows; las comillas se limpiarán automáticamente.
-              </span>
+              <span className="input-tip">{t("ingest.pathTip")}</span>
             </label>
           )}
 
           <div className="form-row">
             <label>
-              <span>Tipo de Documento:</span>
+              <span>{t("ingest.docType")}</span>
               <select value={docType} onChange={(e) => setDocType(e.target.value)}>
-                <option value="birth_certificate">Partida de Nacimiento / Bautismo</option>
-                <option value="marriage_certificate">Acta de Matrimonio</option>
-                <option value="death_certificate">Partida de Defunción / Entierro</option>
-                <option value="immigration_manifest">Manifiesto de Inmigración / Pasaporte</option>
-                <option value="immigration_record">Registro de Arribo / Inmigración (CEMLA)</option>
-                <option value="letter">Carta Familiar Manuscrita</option>
-                <option value="note">Nota de Investigación / Testamento</option>
-                <option value="photo">Fotografía de Retrato</option>
+                <option value="birth_certificate">{t("ingest.docType.birth")}</option>
+                <option value="marriage_certificate">{t("ingest.docType.marriage")}</option>
+                <option value="death_certificate">{t("ingest.docType.death")}</option>
+                <option value="immigration_manifest">{t("ingest.docType.manifest")}</option>
+                <option value="immigration_record">{t("ingest.docType.immigration")}</option>
+                <option value="letter">{t("ingest.docType.letter")}</option>
+                <option value="note">{t("ingest.docType.note")}</option>
+                <option value="photo">{t("ingest.docType.photo")}</option>
               </select>
             </label>
 
             <label>
-              <span>Vincular a Persona del Árbol (Opcional):</span>
-              <select
-                value={subjectPersonId}
-                onChange={(e) => setSubjectPersonId(e.target.value)}
-              >
-                <option value="">-- Sin vincular a priori --</option>
-                {knownPeople.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.label}
-                  </option>
-                ))}
-              </select>
+              <span>{t("ingest.linkPerson")}</span>
+              <span className="person-context-label">
+                {subjectPersonId || t("ingest.unlinked")}
+              </span>
             </label>
 
             <label>
-              <span>Motor VLM / IA Local:</span>
+              <span>{t("ingest.backend")}</span>
               <select
-                aria-label="motor vlm local"
+                aria-label={t("ingest.backendAria")}
                 value={aiBackend}
                 onChange={(e) => setAiBackend(e.target.value)}
               >
-                <option value="auto">Auto-detectar (Strata / LM Studio)</option>
+                <option value="auto">{t("ingest.backend.auto")}</option>
                 <option value="lmstudio">LM Studio (localhost:1234)</option>
                 <option value="strata">Strata (127.0.0.1:47831)</option>
-                <option value="none">Heurístico / Sin IA (Reglas locales)</option>
+                <option value="none">{t("ingest.backend.none")}</option>
               </select>
             </label>
           </div>
@@ -395,28 +386,28 @@ export function DocumentIngestPanel({
               <div className="model-header-row">
                 <label className="model-label">
                   <span>
-                    Modelo de Visión (VLM) / Inferencia:
-                    {loadingModels && <em className="loading-badge"> (detectando...)</em>}
+                    {t("ingest.modelLabel")}
+                    {loadingModels && <em className="loading-badge"> {t("ingest.detecting")}</em>}
                   </span>
                   {serverModels.length > 0 ? (
                     <select
-                      aria-label="modelo ia seleccionado"
+                      aria-label={t("ingest.modelAria")}
                       value={selectedModel}
                       onChange={(e) => setSelectedModel(e.target.value)}
                     >
-                      <option value="">-- Automático / Primer modelo disponible --</option>
+                      <option value="">{t("ingest.modelAuto")}</option>
                       {serverModels.map((m) => (
                         <option key={m.model_id} value={m.model_id}>
                           {m.model_id} {m.vision ? "👁️ [Visión VLM]" : "💬 [LLM]"} {m.loaded ? "✓" : ""}
                         </option>
                       ))}
-                      <option value="__custom__">✏️ Escribir modelo personalizado...</option>
+                      <option value="__custom__">{t("ingest.modelCustomOption")}</option>
                     </select>
                   ) : (
                     <div className="custom-model-input-group">
                       <input
                         type="text"
-                        aria-label="modelo ia manual"
+                        aria-label={t("ingest.modelManualAria")}
                         placeholder="ej. qwen2.5-vl-7b-instruct o llama-3.2-11b-vision"
                         value={customModel}
                         onChange={(e) => setCustomModel(e.target.value)}
@@ -437,76 +428,73 @@ export function DocumentIngestPanel({
                   type="button"
                   className="btn-refresh-models"
                   onClick={() => refreshModels()}
-                  title="Consultar modelos cargados en el servidor local"
+                  title={t("ingest.refreshModelsTitle")}
                   disabled={loadingModels}
                 >
-                  🔄 {loadingModels ? "Sondeando..." : "Actualizar"}
+                  🔄 {loadingModels ? t("ai.probing") : t("ingest.refresh")}
                 </button>
               </div>
               <span className="input-tip">
                 {serverModels.length > 0
-                  ? "Seleccione el modelo cargado en su servidor local para evitar fallos por modelo no encontrado."
+                  ? t("ingest.modelTip.loaded")
                   : serverReachable === false
-                  ? "No se pudo conectar al servidor local en su puerto predeterminado. Puede especificar el modelo manualmente."
-                  : "No se detectaron modelos cargados. Ingrese el ID del modelo manualmente si está activo en el servidor."}
+                  ? t("ingest.modelTip.unreachable")
+                  : t("ingest.modelTip.none")}
               </span>
             </div>
           )}
 
           <label>
-            <span>Título o Cita Documental:</span>
+            <span>{t("ingest.citationLabel")}</span>
             <input
               type="text"
-              placeholder="ej. Acta de Defunción Registro Civil Resistencia Tomo 4 Folio 12"
+              placeholder={t("ingest.citationPlaceholder")}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
             />
           </label>
 
           <label>
-            <span>Transcripción Manual, Texto Pegado o Pistas Paleográficas (Opcional):</span>
+            <span>{t("ingest.manualLabel")}</span>
             <textarea
               rows={3}
-              placeholder="Deje vacío para que el modelo VLM local transcriba la imagen automáticamente..."
+              placeholder={t("ingest.manualPlaceholder")}
               value={manualText}
               onChange={(e) => setManualText(e.target.value)}
             />
             {ARRIVAL_DOCUMENT_TYPES.has(docType) && (
-              <span className="input-tip">
-                Para tablas de resultados (CEMLA y similares), pegue el texto copiado desde el
-                encabezado de la página hacia abajo -- no suba una captura: la captura puede
-                perder las columnas que quedan a la derecha.
-              </span>
+              <span className="input-tip">{t("ingest.arrivalTip")}</span>
             )}
           </label>
 
           <button type="submit" className="btn-primary" disabled={loading}>
-            {loading ? "Transcribiendo y Extrayendo con VLM..." : "Procesar Documento con VLM"}
+            {loading ? t("ingest.submitting") : t("ingest.submit")}
           </button>
         </form>
 
         {result && (
           <div className="ingest-result-card">
             <div className="result-header">
-              <span className="badge-success">✓ Archivo Ingerido con Éxito</span>
+              <span className="badge-success">{t("ingest.resultSuccess")}</span>
               <span className="media-id-tag">{result.media_id}</span>
             </div>
 
             <div className="result-meta">
               <p>
-                <strong>Biblioteca de Medios:</strong> <code>{result.file_path}</code>
+                <strong>{t("ingest.mediaLibrary")}</strong> <code>{result.file_path}</code>
               </p>
               {result.ai_backend && (
                 <p>
-                  <strong>Procesado por:</strong> {result.ai_backend.toUpperCase()}
+                  <strong>{t("ingest.processedBy")}</strong> {result.ai_backend.toUpperCase()}
                   {result.model_id ? ` (${result.model_id})` : ""}
                 </p>
               )}
               <p>
-                <strong>Segmentos Transcritos:</strong> {result.segments_count} líneas
+                <strong>{t("ingest.segments")}</strong>{" "}
+                {t("ingest.lines", { count: result.segments_count })}
               </p>
               <p>
-                <strong>Propuestas de Evidencia Generadas:</strong> {result.proposals_created}
+                <strong>{t("ingest.proposals")}</strong> {result.proposals_created}
               </p>
             </div>
 
@@ -519,7 +507,7 @@ export function DocumentIngestPanel({
             ) : null}
 
             <div className="transcript-preview">
-              <h4>Transcripción Extraída:</h4>
+              <h4>{t("ingest.transcription")}</h4>
               <pre>{result.transcription}</pre>
             </div>
 
@@ -529,7 +517,7 @@ export function DocumentIngestPanel({
                 className="btn-review-jump"
                 onClick={onOpenReviewQueue}
               >
-                📋 Ir a la Cola de Revisión para Aprobar Hallazgos ({result.proposals_created})
+                {t("ingest.reviewJump", { count: result.proposals_created })}
               </button>
             )}
           </div>
@@ -554,49 +542,49 @@ export function DocumentIngestPanel({
               });
               setBulkResult(res);
             } catch (err) {
-              setBulkError(err instanceof Error ? err.message : "Error en importación masiva");
+              setBulkError(err instanceof Error ? err.message : t("ingest.bulkError"));
             } finally {
               setBulkLoading(false);
             }
           }}
         >
-          <h3>📁 Importación masiva (JPG/PNG)</h3>
-          <p className="panel-subtitle">Importa una carpeta local recursivamente y crea propuestas de revisión (sin cambios directos al árbol).</p>
+          <h3>{t("ingest.bulkTitle")}</h3>
+          <p className="panel-subtitle">{t("ingest.bulkSubtitle")}</p>
           {bulkError && <div className="error-banner">{bulkError}</div>}
           <label>
-            <span>Carpeta local:</span>
+            <span>{t("ingest.bulkFolder")}</span>
             <input type="text" value={bulkFolder} onChange={(e) => setBulkFolder(e.target.value)} placeholder="C:\ruta\a\carpeta" />
           </label>
           <div className="form-row">
             <label>
-              <span>Modo:</span>
+              <span>{t("ingest.bulkMode")}</span>
               <select value={bulkMode} onChange={(e) => setBulkMode(e.target.value as "selected_person" | "match_existing")}>
-                <option value="selected_person">Persona seleccionada (Modo A)</option>
-                <option value="match_existing">Coincidir personas existentes (Modo B)</option>
+                <option value="selected_person">{t("ingest.bulkModeA")}</option>
+                <option value="match_existing">{t("ingest.bulkModeB")}</option>
               </select>
             </label>
           </div>
           <button type="submit" className="btn-primary" disabled={bulkLoading || !bulkFolder.trim() || (bulkMode === "selected_person" && !subjectPersonId)}>
-            {bulkLoading ? "Importando carpeta..." : "Importar carpeta JPG/PNG"}
+            {bulkLoading ? t("ingest.bulkImporting") : t("ingest.bulkImport")}
           </button>
         </form>
 
         {bulkResult && (
           <div className="ingest-result-card">
             <div className="result-header">
-              <span className="badge-success">✓ Importación masiva completada</span>
+              <span className="badge-success">{t("ingest.bulkDone")}</span>
               <span className="media-id-tag">{bulkResult.run_id}</span>
             </div>
             <div className="result-meta">
-              <p><strong>Descubiertos:</strong> {bulkResult.files_discovered}</p>
-              <p><strong>Procesados:</strong> {bulkResult.files_processed}</p>
-              <p><strong>Propuestas:</strong> {bulkResult.proposals_created}</p>
-              <p><strong>No coincididos:</strong> {bulkResult.unmatched}</p>
-              <p><strong>Duplicados omitidos:</strong> {bulkResult.duplicates_skipped}</p>
-              <p><strong>Fallidos:</strong> {bulkResult.failed}</p>
+              <p><strong>{t("ingest.bulkDiscovered")}</strong> {bulkResult.files_discovered}</p>
+              <p><strong>{t("ingest.bulkProcessed")}</strong> {bulkResult.files_processed}</p>
+              <p><strong>{t("ingest.bulkProposals")}</strong> {bulkResult.proposals_created}</p>
+              <p><strong>{t("ingest.bulkUnmatched")}</strong> {bulkResult.unmatched}</p>
+              <p><strong>{t("ingest.bulkDuplicates")}</strong> {bulkResult.duplicates_skipped}</p>
+              <p><strong>{t("ingest.bulkFailed")}</strong> {bulkResult.failed}</p>
             </div>
             <div className="transcript-preview">
-              <h4>Detalle (ver detalles):</h4>
+              <h4>{t("ingest.bulkDetail")}</h4>
               <pre>{JSON.stringify(bulkResult.details, null, 2)}</pre>
             </div>
           </div>

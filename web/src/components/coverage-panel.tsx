@@ -14,7 +14,7 @@ import { adviceLines, gapCountLine, gapLine, headlineLine } from "../lib/coverag
 export function CoveragePanel({ coverage }: { coverage: Coverage | null }) {
   if (coverage === null) {
     return (
-      <section className="coverage">
+      <section className="coverage" aria-label="Source coverage">
         <h2>Source coverage</h2>
         <p>Nothing loaded yet — import a GEDCOM to see who is sourced.</p>
       </section>
@@ -22,7 +22,7 @@ export function CoveragePanel({ coverage }: { coverage: Coverage | null }) {
   }
 
   return (
-    <section className="coverage">
+    <section className="coverage" aria-label="Source coverage">
       <h2>{headlineLine(coverage)}</h2>
       <p className="coverage-count">{gapCountLine(coverage)}</p>
 

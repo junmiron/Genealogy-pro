@@ -6,9 +6,10 @@ import {
   PersonTrajectory,
   WorldMapData,
 } from "../lib/api";
+import { useLocale } from "../lib/i18n";
 
 interface WorldMapStudioProps {
-  knownPeople?: { id: string; label: string }[];
+  personId?: string;
   onOpenPersonPage?: (personId: string) => void;
   onOpenTimeline?: (personId: string) => void;
 }
@@ -45,16 +46,17 @@ const CONTINENTS_PATHS = [
 ];
 
 export function WorldMapStudio({
-  knownPeople = [],
+  personId = "",
   onOpenPersonPage,
   onOpenTimeline,
 }: WorldMapStudioProps) {
+  const { t } = useLocale();
   const [data, setData] = useState<WorldMapData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  // Filters
-  const [selectedPersonId, setSelectedPersonId] = useState("");
+  // Filters; the person comes from the shell's shared context.
+  const selectedPersonId = personId;
   const [eventTypeFilter, setEventTypeFilter] = useState("all");
   const [selectedYear, setSelectedYear] = useState<number | null>(null);
 
@@ -77,7 +79,7 @@ export function WorldMapStudio({
         setSelectedYear(res.summary.max_year);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Error cargando datos geográficos");
+      setError(err instanceof Error ? err.message : t("map.loadError"));
     } finally {
       setLoading(false);
     }
@@ -190,45 +192,33 @@ export function WorldMapStudio({
   }
 
   return (
-    <section className="world-map-studio" aria-label="world migration map">
+    <section className="world-map-studio" aria-label={t("map.aria")}>
       {/* Top Controls Header */}
       <div className="map-header-bar">
         <div className="map-title-group">
-          <h2>🗺️ Mapa Mundial de Migraciones y Linajes</h2>
-          <p className="map-subtitle">
-            Cartografía histórica interactiva: rutas transatlánticas, asentamientos de familias y dispersión geográfica.
-          </p>
+          <h2>{t("map.title")}</h2>
+          <p className="map-subtitle">{t("map.subtitle")}</p>
         </div>
 
-        {/* Ancestor Selector */}
+        {/* Person context comes from the shell's one control; this view shows what it selected. */}
         <div className="map-selector-group">
-          <label htmlFor="map-person-select">Linaje / Ancestro:</label>
-          <select
-            id="map-person-select"
-            value={selectedPersonId}
-            onChange={(e) => setSelectedPersonId(e.target.value)}
-          >
-            <option value="">🌍 Todos los Ancestros y Rutas</option>
-            {knownPeople.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.label}
-              </option>
-            ))}
-          </select>
+          <span className="map-person-context">
+            {t("map.lineage", { name: selectedPersonId || t("map.allAncestors") })}
+          </span>
         </div>
       </div>
 
       {error && <div className="error-banner">{error}</div>}
-      {loading && <div className="timeline-loading">Cargando cartografía histórica y migraciones...</div>}
+      {loading && <div className="timeline-loading">{t("map.loading")}</div>}
 
       {/* Map Stats Banner */}
       {data && (
         <div className="map-summary-strip">
           <span className="strip-item">
-            📍 <strong>{filteredPlaces.length}</strong> lugares con presencia familiar
+            📍 <strong>{filteredPlaces.length}</strong> {t("map.places")}
           </span>
           <span className="strip-item">
-            🚢 <strong>{filteredCorridors.length}</strong> corredores migratorios
+            🚢 <strong>{filteredCorridors.length}</strong> {t("map.corridors")}
           </span>
           <span className="strip-item">
             🌐 <strong>{data.summary.countries.map(getCountryFlag).join(" ")}</strong> (
@@ -236,7 +226,10 @@ export function WorldMapStudio({
           </span>
           {activeTrajectory && (
             <span className="strip-item highlight-trajectory">
-              🧭 Trayectoria de <strong>{activeTrajectory.person_name}</strong>: {activeTrajectory.steps.length} etapas
+              {t("map.trajectory", {
+                name: activeTrajectory.person_name,
+                count: activeTrajectory.steps.length,
+              })}
             </span>
           )}
         </div>
@@ -251,49 +244,49 @@ export function WorldMapStudio({
             className={`filter-pill ${eventTypeFilter === "all" ? "active" : ""}`}
             onClick={() => setEventTypeFilter("all")}
           >
-            🌟 Todos
+            {t("map.filter.all")}
           </button>
           <button
             type="button"
             className={`filter-pill ${eventTypeFilter === "birth" ? "active" : ""}`}
             onClick={() => setEventTypeFilter("birth")}
           >
-            👶 Nacimientos
+            {t("map.filter.birth")}
           </button>
           <button
             type="button"
             className={`filter-pill ${eventTypeFilter === "marriage" ? "active" : ""}`}
             onClick={() => setEventTypeFilter("marriage")}
           >
-            💍 Matrimonios
+            {t("map.filter.marriage")}
           </button>
           <button
             type="button"
             className={`filter-pill ${eventTypeFilter === "residence" ? "active" : ""}`}
             onClick={() => setEventTypeFilter("residence")}
           >
-            🏡 Residencias
+            {t("map.filter.residence")}
           </button>
           <button
             type="button"
             className={`filter-pill ${eventTypeFilter === "migration" ? "active" : ""}`}
             onClick={() => setEventTypeFilter("migration")}
           >
-            🚢 Migraciones
+            {t("map.filter.migration")}
           </button>
           <button
             type="button"
             className={`filter-pill ${eventTypeFilter === "death" ? "active" : ""}`}
             onClick={() => setEventTypeFilter("death")}
           >
-            🕊️ Defunciones
+            {t("map.filter.death")}
           </button>
         </div>
 
         {/* Chronological Era Slider */}
         {data?.summary.min_year && data?.summary.max_year && (
           <div className="era-slider-group">
-            <span className="slider-label">Época histórica:</span>
+            <span className="slider-label">{t("map.era")}</span>
             <input
               type="range"
               min={data.summary.min_year}
@@ -301,26 +294,26 @@ export function WorldMapStudio({
               value={selectedYear ?? data.summary.max_year}
               onChange={(e) => setSelectedYear(parseInt(e.target.value, 10))}
             />
-            <span className="year-indicator">Hasta {selectedYear}</span>
+            <span className="year-indicator">{t("map.upTo", { year: selectedYear ?? "" })}</span>
             <button
               type="button"
               className="btn-reset-era"
               onClick={() => setSelectedYear(data.summary.max_year)}
             >
-              Ver Todo
+              {t("map.showAll")}
             </button>
           </div>
         )}
 
         {/* Zoom & Pan Controls */}
         <div className="zoom-controls">
-          <button type="button" onClick={handleZoomIn} title="Acercar">
+          <button type="button" onClick={handleZoomIn} title={t("map.zoomIn")}>
             ➕
           </button>
-          <button type="button" onClick={handleZoomOut} title="Alejar">
+          <button type="button" onClick={handleZoomOut} title={t("map.zoomOut")}>
             ➖
           </button>
-          <button type="button" onClick={handleResetView} title="Restablecer vista">
+          <button type="button" onClick={handleResetView} title={t("map.resetView")}>
             ⟲
           </button>
           <span className="zoom-level">{(zoom * 100).toFixed(0)}%</span>
@@ -514,7 +507,7 @@ export function WorldMapStudio({
       {/* Prominent Corridors Quick Filter Strip */}
       {data && data.corridors.length > 0 && (
         <div className="corridors-bar">
-          <span className="corridors-label">Corredores Principales:</span>
+          <span className="corridors-label">{t("map.mainCorridors")}</span>
           <div className="corridor-pills">
             {data.corridors.slice(0, 5).map((cor) => (
               <button
@@ -550,7 +543,7 @@ export function WorldMapStudio({
                 </h3>
                 <span className="coords-subtitle">
                   {selectedPlace.latitude.toFixed(4)}°, {selectedPlace.longitude.toFixed(4)}° ·{" "}
-                  {selectedPlace.events.length} eventos históricos
+                  {t("map.events", { count: selectedPlace.events.length })}
                 </span>
               </div>
               <button
@@ -563,7 +556,7 @@ export function WorldMapStudio({
             </div>
 
             <div className="location-events-list">
-              <h4>Acontecimientos Registrados en este Lugar:</h4>
+              <h4>{t("map.placeEvents")}</h4>
               <ul>
                 {selectedPlace.events.map((ev) => (
                   <li key={ev.claim_id} className="loc-event-item">
@@ -572,7 +565,7 @@ export function WorldMapStudio({
                       <strong>{ev.person_name}</strong>
                       <span className="event-tag">
                         {(ev.event_type || "").toUpperCase()} ·{" "}
-                        {ev.date_str || (ev.anchor_year ? `Año ${ev.anchor_year}` : "Fecha desconocida")}
+                        {ev.date_str || (ev.anchor_year ? t("map.year", { year: ev.anchor_year }) : t("map.unknownDate"))}
                       </span>
                     </div>
                     <div className="event-actions">
@@ -585,7 +578,7 @@ export function WorldMapStudio({
                             onOpenPersonPage(ev.person_id);
                           }}
                         >
-                          👤 Ficha
+                          {t("nav.personTab")}
                         </button>
                       )}
                       {onOpenTimeline && (
@@ -597,7 +590,7 @@ export function WorldMapStudio({
                             onOpenTimeline(ev.person_id);
                           }}
                         >
-                          📅 Cronología
+                          {t("map.chronology")}
                         </button>
                       )}
                     </div>

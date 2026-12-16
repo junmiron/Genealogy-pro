@@ -12,8 +12,10 @@ import {
   fetchIdentityQueue,
   IdentityQueueEntry,
 } from "../lib/api";
+import { useLocale } from "../lib/i18n";
 
 export function IdentityQueue({ person }: { person?: string }) {
+  const { t } = useLocale();
   const [entries, setEntries] = useState<IdentityQueueEntry[]>([]);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
@@ -42,7 +44,7 @@ export function IdentityQueue({ person }: { person?: string }) {
   async function decide(entry: IdentityQueueEntry, outcome: "confirm" | "reject"): Promise<void> {
     const note = notes[entry.candidate.id]?.trim() ?? "";
     if (!note) {
-      setError("Add a reason before recording this identity decision.");
+      setError(t("identity.reasonRequired"));
       return;
     }
     setBusy(entry.candidate.id);
@@ -53,8 +55,8 @@ export function IdentityQueue({ person }: { person?: string }) {
       setEntries((current) => current.filter((item) => item.candidate.id !== entry.candidate.id));
       setMessage(
         result.people_merged
-          ? "Decision recorded."
-          : `Decision recorded (${result.outcome}); the two Person records were not merged.`
+          ? t("identity.recorded")
+          : t("identity.recordedNoMerge", { outcome: result.outcome })
       );
     } catch (exc) {
       setError(exc instanceof ApiError ? exc.message : String(exc));
@@ -65,23 +67,21 @@ export function IdentityQueue({ person }: { person?: string }) {
 
   return (
     <section className="queue identity-queue" aria-labelledby="identity-queue-title">
-      <h2 id="identity-queue-title">Identity review</h2>
-      <p className="queue-note">
-        Source-backed matches are suggestions. A confirmation records your decision; it does not
-        merge or delete people.
-      </p>
-      {loading && <p>Loading identity candidates…</p>}
+      <h2 id="identity-queue-title">{t("identity.title")}</h2>
+      <p className="queue-note">{t("identity.note")}</p>
+      {loading && <p>{t("identity.loading")}</p>}
       {error && <p role="alert" className="error">{error}</p>}
       {message && <p role="status">{message}</p>}
-      {!loading && entries.length === 0 && <p className="empty">Nothing waiting.</p>}
+      {!loading && entries.length === 0 && <p className="empty">{t("identity.empty")}</p>}
       {entries.map(({ candidate, person_a: personA, person_b: personB }) => (
         <article className="identity-card" key={candidate.id}>
           <h3>{personA.label} ↔ {personB.label}</h3>
           <p>
-            {candidate.band.replaceAll("_", " ")} · score {candidate.score} · {candidate.provider_id}
+            {candidate.band.replaceAll("_", " ")} · {t("identity.score")} {candidate.score} ·{" "}
+            {candidate.provider_id}
           </p>
           <p>
-            <code>Source record: {candidate.source_reference}</code>
+            <code>{t("identity.sourceRecord", { ref: candidate.source_reference })}</code>
           </p>
           <p>{candidate.reason}</p>
           <dl>
@@ -93,7 +93,7 @@ export function IdentityQueue({ person }: { person?: string }) {
             ))}
           </dl>
           <label>
-            Decision reason
+            {t("identity.decisionReason")}
             <textarea
               value={notes[candidate.id] ?? ""}
               onChange={(event) =>
@@ -103,10 +103,10 @@ export function IdentityQueue({ person }: { person?: string }) {
           </label>
           <div className="decision-actions">
             <button disabled={busy === candidate.id} onClick={() => decide({ candidate, person_a: personA, person_b: personB }, "confirm")}>
-              Confirm match
+              {t("identity.confirm")}
             </button>
             <button disabled={busy === candidate.id} onClick={() => decide({ candidate, person_a: personA, person_b: personB }, "reject")}>
-              Reject match
+              {t("identity.reject")}
             </button>
           </div>
         </article>

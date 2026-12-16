@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { AiStatus } from "../lib/api";
 import { fetchAiStatus } from "../lib/api";
 import { guidanceLine, modelLine, noteLine, offLine, serverLine } from "../lib/ai-status";
+import { useLocale } from "../lib/i18n";
 
 interface AiStatusPanelProps {
   status: AiStatus | null;
@@ -14,6 +15,7 @@ export function AiStatusPanel({
   onStatusUpdated,
   interactive = false,
 }: AiStatusPanelProps) {
+  const { t } = useLocale();
   const [currentStatus, setCurrentStatus] = useState<AiStatus | null>(status);
   const [selectedBackend, setSelectedBackend] = useState<string>(
     status?.backend || "strata"
@@ -34,7 +36,7 @@ export function AiStatusPanel({
       setCurrentStatus(res);
       if (onStatusUpdated) onStatusUpdated(res);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Error probando servidor IA");
+      setError(err instanceof Error ? err.message : t("ai.probeError"));
     } finally {
       setLoading(false);
     }
@@ -50,15 +52,15 @@ export function AiStatusPanel({
   if (active === null) {
     return (
       <section className="ai-status">
-        <h2>Model server</h2>
-        <p>Not asked yet — run `gpro ai preflight` to see what the server can do.</p>
+        <h2>{t("ai.title")}</h2>
+        <p>{t("ai.notAsked")}</p>
       </section>
     );
   }
 
   return (
     <section className="ai-status">
-      <h2>Model server</h2>
+      <h2>{t("ai.title")}</h2>
 
       {interactive && (
         <div className="ai-backend-controls">
@@ -95,7 +97,7 @@ export function AiStatusPanel({
               onClick={() => handleProbe()}
               disabled={loading}
             >
-              {loading ? "Sondeando..." : "Probar Conexión"}
+              {loading ? t("ai.probing") : t("ai.probe")}
             </button>
           </div>
           {error && <div className="error-banner">{error}</div>}
@@ -116,7 +118,7 @@ export function AiStatusPanel({
 
       {noteLine(active) !== "" && <p className="ai-status-note">{noteLine(active)}</p>}
       {guidanceLine(active) !== "" && <p className="ai-status-guidance">{guidanceLine(active)}</p>}
-      {active.cached && <p className="ai-status-cached">cached probe</p>}
+      {active.cached && <p className="ai-status-cached">{t("ai.cached")}</p>}
     </section>
   );
 }
