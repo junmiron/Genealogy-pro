@@ -18,8 +18,9 @@
 
 ## 4. Screen
 
-- [ ] 4.1 Add the A2UI adapter and captcha and candidate cards; verify with vitest tests.
+- [x] 4.1 Add the A2UI adapter and captcha and candidate cards; verify with vitest tests.
 - [ ] 4.2 Offer the search button only on permitted sources; verify a manual source shows link and paste box only.
+  - 2026-12-16: blocked. The offer belongs on the research run item, and `add-research-runs` has not implemented that panel yet.
 
 ## 5. Verification
 
