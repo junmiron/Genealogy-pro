@@ -6,15 +6,50 @@ import {
   fetchPacksSources,
   investigatePerson,
   OpenRegisterSource,
+  ResearchLead,
   searchOpenRegisters,
 } from "../lib/api";
+import { ErrorBanner } from "./error-banner";
 
 interface DeepResearchPanelProps {
-  knownPeople?: { id: string; label: string }[];
+  personId?: string;
 }
 
-export function DeepResearchPanel({ knownPeople = [] }: DeepResearchPanelProps) {
-  const [selectedPersonId, setSelectedPersonId] = useState("");
+/** One prioritized lead, with how it may be searched and why.
+ *
+ * The method comes from the source's access profile on the server; the panel only shows it. A
+ * lead that says `manual` is not a broken link -- it is one that has to be opened by hand. */
+export function LeadCard({ lead }: { lead: ResearchLead }) {
+  return (
+    <div className={`lead-card priority-${lead.priority}`}>
+      <div className="lead-header">
+        <span className="lead-category-tag">{(lead.category || "").toUpperCase()}</span>
+        <span className="lead-country-badge">{lead.country}</span>
+        <span className="lead-priority-badge">Prioridad {lead.priority}</span>
+      </div>
+      <div className="lead-body">
+        <strong>{lead.source_name}</strong>
+        <p>{lead.lead_description}</p>
+        <p className="lead-access">
+          Acceso: <strong>{lead.access_method ?? "manual"}</strong>
+          {lead.access_reason ? ` - ${lead.access_reason}` : ""}
+        </p>
+      </div>
+      <a
+        href={lead.search_url}
+        target="_blank"
+        rel="noreferrer"
+        className="btn-open-search"
+      >
+        Abrir Búsqueda en Registro ↗
+      </a>
+    </div>
+  );
+}
+
+export function DeepResearchPanel({ personId = "" }: DeepResearchPanelProps) {
+  // The shell's person control owns selection; this panel reads it.
+  const selectedPersonId = personId;
   const [countryFilter, setCountryFilter] = useState("");
   const [aiBackend, setAiBackend] = useState("auto");
   const [serverModels, setServerModels] = useState<AiModel[]>([]);
@@ -25,7 +60,7 @@ export function DeepResearchPanel({ knownPeople = [] }: DeepResearchPanelProps) 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  async function refreshModels(backendToProbe?: string) {
+  async function refreshModels(backendToProbe?: string, force = false) {
     const target = backendToProbe || aiBackend;
     if (target === "none") {
       setServerModels([]);
@@ -34,7 +69,7 @@ export function DeepResearchPanel({ knownPeople = [] }: DeepResearchPanelProps) 
     setLoadingModels(true);
     try {
       const probeTarget = target === "auto" ? undefined : target;
-      const status = await fetchAiStatus(probeTarget, undefined, true);
+      const status = await fetchAiStatus(probeTarget, undefined, force);
       if (status.models && status.models.length > 0) {
         setServerModels(status.models);
         const exists = status.models.some((m) => m.model_id === selectedModel);
@@ -46,8 +81,11 @@ export function DeepResearchPanel({ knownPeople = [] }: DeepResearchPanelProps) 
       } else {
         setServerModels([]);
       }
-    } catch {
+    } catch (cause) {
       setServerModels([]);
+      setError(
+        cause instanceof Error ? cause.message : "No se pudieron detectar los modelos del servidor IA."
+      );
     } finally {
       setLoadingModels(false);
     }
@@ -66,18 +104,12 @@ export function DeepResearchPanel({ knownPeople = [] }: DeepResearchPanelProps) 
   const [searching, setSearching] = useState(false);
   const [searchResults, setSearchResults] = useState<OpenRegisterSource[]>([]);
 
-  useEffect(() => {
-    if (knownPeople.length > 0 && !selectedPersonId) {
-      setSelectedPersonId(knownPeople[0].id);
-    }
-  }, [knownPeople, selectedPersonId]);
-
   async function loadCatalog(country?: string) {
     try {
       const data = await fetchPacksSources(country);
       setSources(data);
-    } catch {
-      // Ignored
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "No se pudo cargar el catálogo de fuentes.");
     }
   }
 
@@ -125,8 +157,8 @@ export function DeepResearchPanel({ knownPeople = [] }: DeepResearchPanelProps) 
         year: searchYear ? parseInt(searchYear, 10) : undefined,
       });
       setSearchResults(data);
-    } catch {
-      // Ignored
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "No se pudieron buscar registros.");
     } finally {
       setSearching(false);
     }
@@ -142,7 +174,7 @@ export function DeepResearchPanel({ knownPeople = [] }: DeepResearchPanelProps) 
         </p>
       </div>
 
-      {error && <div className="error-banner">{error}</div>}
+      <ErrorBanner message={error} />
 
       <div className="research-agent-grid">
         {/* Investigation form */}
@@ -150,17 +182,10 @@ export function DeepResearchPanel({ knownPeople = [] }: DeepResearchPanelProps) 
           <h3>🤖 Iniciar Investigación en Línea de Ancestro</h3>
           <form onSubmit={handleInvestigate} className="investigate-form">
             <label>
-              <span>Seleccionar Ancestro a Investigar:</span>
-              <select
-                value={selectedPersonId}
-                onChange={(e) => setSelectedPersonId(e.target.value)}
-              >
-                {knownPeople.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.label} [{p.id.slice(0, 10)}]
-                  </option>
-                ))}
-              </select>
+              <span>Ancestro a Investigar:</span>
+              <span className="person-context-label">
+                {selectedPersonId || "ninguno seleccionado"}
+              </span>
             </label>
 
             <label>
@@ -238,7 +263,7 @@ export function DeepResearchPanel({ knownPeople = [] }: DeepResearchPanelProps) 
                   <button
                     type="button"
                     className="btn-refresh-models"
-                    onClick={() => refreshModels()}
+                    onClick={() => refreshModels(aiBackend, true)}
                     title="Consultar modelos cargados en el servidor local"
                     disabled={loadingModels}
                   >
@@ -289,25 +314,7 @@ export function DeepResearchPanel({ knownPeople = [] }: DeepResearchPanelProps) 
               <div className="leads-list">
                 <strong>Pistas Priorizadas en Registros Abiertos ({dossier.leads.length}):</strong>
                 {dossier.leads.map((lead) => (
-                  <div key={lead.source_id} className={`lead-card priority-${lead.priority}`}>
-                    <div className="lead-header">
-                      <span className="lead-category-tag">{(lead.category || "").toUpperCase()}</span>
-                      <span className="lead-country-badge">{lead.country}</span>
-                      <span className="lead-priority-badge">Prioridad {lead.priority}</span>
-                    </div>
-                    <div className="lead-body">
-                      <strong>{lead.source_name}</strong>
-                      <p>{lead.lead_description}</p>
-                    </div>
-                    <a
-                      href={lead.search_url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="btn-open-search"
-                    >
-                      Abrir Búsqueda en Registro ↗
-                    </a>
-                  </div>
+                  <LeadCard key={lead.source_id} lead={lead} />
                 ))}
               </div>
             </div>

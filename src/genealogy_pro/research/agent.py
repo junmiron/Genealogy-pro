@@ -35,6 +35,9 @@ class ResearchLead:
     search_url: str
     tier: int
     priority: int  # 1 (Highest) to 5 (Exploratory)
+    #: How this source may be searched, derived from its access profile, and why.
+    access_method: str = "manual"
+    access_reason: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -221,6 +224,8 @@ class DeepResearchAgent:
                     search_url=search_url,
                     tier=src.tier,
                     priority=prio,
+                    access_method=src.access_method,
+                    access_reason=src.access_reason,
                 )
             )
 

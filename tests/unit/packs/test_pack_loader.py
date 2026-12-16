@@ -396,3 +396,89 @@ def test_a_catalog_parent_may_carry_a_wikidata_id(tmp_path: Path) -> None:
     entry = pack.catalog[0]
     assert entry.authority_id == "Q99837"
     assert [parent.parent_authority_id for parent in entry.parents] == ["Q99837", None]
+
+
+# ---------------------------------------------------------------- open registers
+
+REGISTER = {
+    "id": "example",
+    "name": "Example Register",
+    "search_url_template": "https://example.org/?q={surname}",
+}
+
+ACCESS = {
+    "checked_on": "2026-12-20",
+    "link": "ok",
+    "prefill": "ignored",
+    "barrier": "none",
+    "interface": "form",
+    "renders": "server",
+    "robots": "allows",
+    "terms": "allows",
+    "terms_url": "https://example.org/terms",
+    "notes": "Read on 2026-12-20.",
+}
+
+
+def with_access(access: dict[str, object]) -> dict[str, object]:
+    return {**MINIMAL, "open_registers": [{**REGISTER, "access": access}]}
+
+
+def test_a_valid_access_profile_loads(tmp_path: Path) -> None:
+    pack = load_pack(write_pack(tmp_path, with_access(ACCESS)))
+
+    assert pack.open_registers[0]["access"]["terms"] == "allows"  # type: ignore[index]
+
+
+def test_permission_and_owner_decision_load(tmp_path: Path) -> None:
+    access = {
+        **ACCESS,
+        "permission": {"granted_on": "2027-01-10", "note": "Email from the site."},
+        "owner_decision": {"decided_on": "2027-01-10", "note": "One search per click is fine."},
+    }
+
+    pack = load_pack(write_pack(tmp_path, with_access(access)))
+
+    assert "permission" in pack.open_registers[0]["access"]  # type: ignore[operator]
+
+
+def test_a_source_without_a_profile_still_loads(tmp_path: Path) -> None:
+    pack = load_pack(write_pack(tmp_path, {**MINIMAL, "open_registers": [REGISTER]}))
+
+    assert "access" not in pack.open_registers[0]
+
+
+def test_an_unknown_access_field_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(PackValidationError, match="not_a_fact"):
+        load_pack(write_pack(tmp_path, with_access({**ACCESS, "not_a_fact": "x"})))
+
+
+def test_an_unknown_value_names_the_source_field_and_allowed_values(tmp_path: Path) -> None:
+    with pytest.raises(PackValidationError) as exc:
+        load_pack(write_pack(tmp_path, with_access({**ACCESS, "barrier": "maze"})))
+
+    message = str(exc.value)
+    assert "open_registers[0] (example)" in message
+    assert "barrier" in message
+    assert "maze" in message
+    assert "image_captcha" in message
+
+
+def test_a_pack_cannot_declare_its_own_method(tmp_path: Path) -> None:
+    with pytest.raises(PackValidationError) as exc:
+        load_pack(write_pack(tmp_path, with_access({**ACCESS, "method": "http"})))
+
+    message = str(exc.value)
+    assert "method" in message
+    assert "derived from it" in message
+
+
+def test_a_profile_without_a_check_date_is_refused(tmp_path: Path) -> None:
+    access = {k: v for k, v in ACCESS.items() if k != "checked_on"}
+    with pytest.raises(PackValidationError, match="checked_on"):
+        load_pack(write_pack(tmp_path, with_access(access)))
+
+
+def test_a_permission_without_a_date_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(PackValidationError, match="granted_on"):
+        load_pack(write_pack(tmp_path, with_access({**ACCESS, "permission": {"note": "said so"}})))

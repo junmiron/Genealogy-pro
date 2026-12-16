@@ -789,6 +789,9 @@ export type OpenRegisterSource = {
   record_types: string[];
   is_custom: boolean;
   search_url?: string | null;
+  /** Derived from the source's access profile: how it may be searched, and why. */
+  access_method?: string;
+  access_reason?: string;
 };
 
 export async function fetchPacksSources(
@@ -824,6 +827,9 @@ export type ResearchLead = {
   search_url: string;
   tier: number;
   priority: number;
+  /** Derived from the source's access profile: how it may be searched, and why. */
+  access_method?: string;
+  access_reason?: string;
 };
 
 export type DeepResearchDossier = {

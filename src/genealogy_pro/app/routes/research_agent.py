@@ -83,6 +83,8 @@ def build_research_agent_router() -> APIRouter:
                 tier=s.tier,
                 record_types=list(s.record_types),
                 is_custom=s.is_custom,
+                access_method=s.access_method,
+                access_reason=s.access_reason,
             )
             for s in filtered
         ]
@@ -116,6 +118,8 @@ def build_research_agent_router() -> APIRouter:
                 record_types=list(r["record_types"]),
                 is_custom=r["is_custom"],
                 search_url=r.get("search_url"),
+                access_method=r["access_method"],
+                access_reason=r["access_reason"],
             )
             for r in results
         ]
@@ -155,6 +159,8 @@ def build_research_agent_router() -> APIRouter:
                     search_url=lead.search_url,
                     tier=lead.tier,
                     priority=lead.priority,
+                    access_method=lead.access_method,
+                    access_reason=lead.access_reason,
                 )
                 for lead in dossier.leads
             ],

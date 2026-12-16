@@ -39,27 +39,78 @@ open_registers:
   - id: cemla
     name: "CEMLA - Centro de Estudios Migratorios Latinoamericanos"
     category: "immigration"
-    base_url: "https://cemla.com/buscador/"
-    search_url_template: "https://cemla.com/buscador/?apellido={surname}&nombre={given_name}"
+    base_url: "https://search.cemla.com/"
+    search_url_template: "https://search.cemla.com/?Lastname={surname}&Name={given_name}"
     description: "La mayor base de datos de arribo de barcos e inmigrantes a la República Argentina (1882 - 1960), con barco, puerto de embarque y edad."
     tier: 1
     record_types: [passenger_manifest, immigration_record]
+    access:
+      checked_on: "2026-12-14"
+      link: ok
+      prefill: works
+      barrier: image_captcha
+      interface: form
+      renders: server
+      robots: allows
+      terms: unread
+      terms_url: "https://cemla.com/privacy-policy/"
+      notes: "Buscador at cemla.com/buscador/ embeds search.cemla.com in an iframe. The search form is a POST with Lastname, Name, DateFrom and DateTo; Lastname and Name pre-fill from the query string, and a BotDetect image captcha guards the submit. The privacy page is placeholder lorem ipsum, so no real terms could be read. robots.txt allows / with Content-Signal search=yes, ai-train=no."
   - id: agn_argentina
     name: "Archivo General de la Nación (AGN) - Censos y Sucesiones"
     category: "census_and_historical"
-    base_url: "https://www.argentina.gob.ar/interior/archivo-general"
-    search_url_template: "https://www.argentina.gob.ar/interior/archivo-general/busqueda?q={surname}+{given_name}"
+    base_url: "https://www.argentina.gob.ar/interior/archivo-general-de-la-nacion"
+    search_url_template: "https://www.argentina.gob.ar/interior/archivo-general-de-la-nacion"
     description: "Censos nacionales de 1869 y 1895, sucesiones judiciales, cartas de ciudadanía y fondos notariales del territorio argentino."
     tier: 1
     record_types: [census_1869, census_1895, probate, naturalisation]
+    access:
+      checked_on: "2026-12-14"
+      link: ok
+      prefill: ignored
+      barrier: none
+      interface: form
+      renders: server
+      robots: disallows
+      terms: unread
+      terms_url: "https://www.argentina.gob.ar/terminos-y-condiciones"
+      notes: "The old base address redirects to archivo-general-de-la-nacion. Site search is a POST to /buscar with a honeypot field; robots.txt disallows /buscar and /search, so no automated search is attempted. The terms page loads but was not read in full within the audit's request budget, so its stance is unread."
   - id: hemeroteca_bnmm
     name: "Hemeroteca Digital Biblioteca Nacional Mariano Moreno"
     category: "newspapers"
-    base_url: "https://www.bn.gov.ar/biblioteca-digital/hemeroteca"
+    base_url: "https://catalogo.bn.gov.ar/"
     search_url_template: "https://catalogo.bn.gov.ar/F/?func=find-b&request={surname}+{given_name}&find_code=WRD"
     description: "Periódicos históricos de Argentina (La Prensa, La Nación, diarios provinciales del siglo XIX y XX)."
     tier: 2
     record_types: [newspapers, obituaries]
+    access:
+      checked_on: "2026-12-14"
+      link: ok
+      prefill: untested
+      barrier: blocked
+      interface: unknown
+      renders: unknown
+      robots: unreadable
+      terms: unread
+      notes: "The recorded /biblioteca-digital/hemeroteca path answers 404; the home page links the catalogue as its digital objects, so the base now points there. The catalogue search returned 200 with 'El sistema tiene sobrecarga, intente más tarde.', which was recorded and not retried. robots.txt could not be read (certificate verify failed)."
+  - id: agn_migraciones
+    name: "AGN - Consulta de antecedentes migratorios (arribos 1882-1937)"
+    category: "immigration"
+    base_url: "https://www.argentina.gob.ar/interior/archivo-general-de-la-nacion/consulta-de-antecedentes-migratorios"
+    search_url_template: "https://www.argentina.gob.ar/interior/archivo-general-de-la-nacion/consulta-de-antecedentes-migratorios"
+    description: "Buscador de pasajeros arribados al puerto de Buenos Aires entre 1882 y 1937, de los libros de entrada de la Dirección Nacional de Migraciones."
+    tier: 1
+    record_types: [immigration_record, passenger_manifest]
+    access:
+      checked_on: "2026-12-14"
+      link: ok
+      prefill: ignored
+      barrier: none
+      interface: form
+      renders: server
+      robots: disallows
+      terms: unread
+      terms_url: "https://www.argentina.gob.ar/terminos-y-condiciones"
+      notes: "The search form posts to /buscar with an optional arrival date range, passenger surname and given name, and ship name; no captcha was seen. GET parameters are ignored. robots.txt disallows /buscar, so no search is submitted automatically; the page itself is browsable."
   - id: familysearch_argentina
     name: "FamilySearch - Registros de Argentina"
     category: "civil_and_parish"
@@ -68,4 +119,14 @@ open_registers:
     description: "Censos nacionales digitalizados de 1869 y 1895, registros parroquiales católicos y registros civiles por provincia."
     tier: 2
     record_types: [census_1869, census_1895, civil_birth, civil_marriage, civil_death, parish_baptism]
-
+    access:
+      checked_on: "2026-12-14"
+      link: ok
+      prefill: untested
+      barrier: unknown
+      interface: form
+      renders: unknown
+      robots: allows
+      terms: unread
+      terms_url: "https://www.familysearch.org/legal/terms"
+      notes: "The user opened the Argentina research, wiki and online-records pages in a browser; the search form lists Nombre(s) and Apellidos. The automated browser was answered 403 with an Incapsula challenge on the terms page, so the terms remain unread and the barrier unknown. An earlier observation, not yet verified, says the terms forbid scraping and bulk download without written permission."

@@ -73,6 +73,55 @@ _PARENT_FIELDS: Final[frozenset[str]] = frozenset(
 _PLACE_LEVELS_FIELDS: Final[frozenset[str]] = frozenset({"keywords", "abbreviations"})
 _PLACE_AUTHORITY_PRIMARY: Final[frozenset[str]] = frozenset({"wikidata", "catalog"})
 
+_OPEN_REGISTER_FIELDS: Final[frozenset[str]] = frozenset(
+    {
+        "id",
+        "name",
+        "category",
+        "base_url",
+        "search_url_template",
+        "description",
+        "tier",
+        "record_types",
+        "authority",
+        "expected_fields",
+        "from_year",
+        "access",
+    }
+)
+#: A profile holds observed facts. The access *method* is derived from them
+#: (providers/access.py), so it is not a field here at all.
+_ACCESS_FIELDS: Final[frozenset[str]] = frozenset(
+    {
+        "checked_on",
+        "link",
+        "prefill",
+        "barrier",
+        "interface",
+        "renders",
+        "robots",
+        "terms",
+        "terms_url",
+        "notes",
+        "permission",
+        "owner_decision",
+    }
+)
+_ACCESS_VALUES: Final[dict[str, frozenset[str]]] = {
+    "link": frozenset({"ok", "broken", "unreachable", "unchecked"}),
+    "prefill": frozenset({"works", "ignored", "broken", "untested"}),
+    "barrier": frozenset(
+        {"none", "image_captcha", "widget_captcha", "login", "blocked", "unknown"}
+    ),
+    "interface": frozenset({"api", "dataset", "form", "unknown"}),
+    "renders": frozenset({"server", "script", "unknown"}),
+    "robots": frozenset({"allows", "disallows", "unreadable"}),
+    "terms": frozenset({"allows", "silent", "forbids", "unread"}),
+}
+_PERMISSION_FIELDS: Final[frozenset[str]] = frozenset({"granted_on", "note"})
+_OWNER_DECISION_FIELDS: Final[frozenset[str]] = frozenset({"decided_on", "note"})
+_ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
 
 class PackValidationError(ValueError):
     """A pack that cannot be trusted is refused whole, listing every problem it has."""
@@ -128,7 +177,7 @@ class Pack:
     place_keywords: Mapping[str, str] = MappingProxyType({})
     place_abbreviations: Mapping[str, str] = MappingProxyType({})
     catalog: tuple[CatalogEntry, ...] = ()
-    open_registers: tuple[object, ...] = ()
+    open_registers: tuple[Mapping[str, object], ...] = ()
     schema_version: int = SUPPORTED_SCHEMA_VERSION
 
     def month_vocabulary(self, base: MonthVocabulary) -> MonthVocabulary:
@@ -206,6 +255,7 @@ def load_pack(path: str | Path) -> Pack:
     months = _months(raw.get("months"), problems)
     keywords, abbreviations = _place_levels(raw.get("place_levels"), problems)
     catalog = _catalog(raw.get("catalog"), problems)
+    open_registers = _open_registers(raw.get("open_registers"), problems)
 
     if problems:
         located = "\n".join(f"  - {problem}" for problem in problems)
@@ -227,7 +277,7 @@ def load_pack(path: str | Path) -> Pack:
         place_keywords=keywords,
         place_abbreviations=abbreviations,
         catalog=catalog,
-        open_registers=tuple(raw.get("open_registers") or ()),
+        open_registers=open_registers,
     )
 
 
@@ -617,3 +667,79 @@ def _catalog_year(value: object, index: int, problems: list[str]) -> int | None:
         problems.append(f"catalog entry {index}: years must be integers, got {value!r}")
         return None
     return value
+
+
+def _open_registers(value: object, problems: list[str]) -> tuple[Mapping[str, object], ...]:
+    """Read every open register, validating the optional access profile it carries.
+
+    The profile is facts only. A pack that declares the method itself is refused as an
+    unknown field: one edited word must never turn a forbidden site into an automated one.
+    """
+    if value is None:
+        return ()
+    if not isinstance(value, list):
+        problems.append(f"open_registers: expected a list, got {type(value).__name__}")
+        return ()
+    registers: list[Mapping[str, object]] = []
+    for index, raw in enumerate(value):
+        where = f"open_registers[{index}]"
+        if not isinstance(raw, dict):
+            problems.append(f"{where}: expected a mapping")
+            continue
+        source_id = raw.get("id")
+        if isinstance(source_id, str) and source_id.strip():
+            where = f"open_registers[{index}] ({source_id.strip()})"
+        else:
+            problems.append(f"{where}: every source needs an id")
+        for key in sorted(set(raw) - _OPEN_REGISTER_FIELDS):
+            problems.append(
+                f"{where}: unknown field {key!r}; allowed {sorted(_OPEN_REGISTER_FIELDS)}"
+            )
+        access = raw.get("access")
+        if access is not None:
+            _access_profile(access, where, problems)
+        registers.append(MappingProxyType(dict(raw)))
+    return tuple(registers)
+
+
+def _access_profile(value: object, where: str, problems: list[str]) -> None:
+    """Validate one source's access profile: known fields, known values, dated."""
+    if not isinstance(value, dict):
+        problems.append(f"{where}.access: expected a mapping")
+        return
+    for key in sorted(set(value) - _ACCESS_FIELDS):
+        hint = (
+            " -- a pack records what was observed; the method is derived from it"
+            if key in {"method", "mode"}
+            else ""
+        )
+        problems.append(
+            f"{where}.access: unknown field {key!r}; allowed {sorted(_ACCESS_FIELDS)}{hint}"
+        )
+    checked_on = value.get("checked_on")
+    if not isinstance(checked_on, str) or not _ISO_DATE.match(checked_on):
+        problems.append(f"{where}.access.checked_on: required as YYYY-MM-DD, got {checked_on!r}")
+    for field_name, allowed in _ACCESS_VALUES.items():
+        if field_name not in value:
+            continue
+        given = value[field_name]
+        if given not in allowed:
+            problems.append(
+                f"{where}.access.{field_name}: {given!r} is not one of {sorted(allowed)}"
+            )
+    for field_name in ("terms_url", "notes"):
+        if field_name in value and not isinstance(value[field_name], str):
+            problems.append(f"{where}.access.{field_name}: expected text")
+    for field_name, allowed in (
+        ("permission", _PERMISSION_FIELDS),
+        ("owner_decision", _OWNER_DECISION_FIELDS),
+    ):
+        if field_name not in value:
+            continue
+        holder = _known(value[field_name], f"{where}.access.{field_name}", allowed, problems)
+        dated = "granted_on" if field_name == "permission" else "decided_on"
+        given_date = holder.get(dated)
+        if not isinstance(given_date, str) or not _ISO_DATE.match(given_date):
+            problems.append(f"{where}.access.{field_name}.{dated}: required as YYYY-MM-DD")
+        if "note" in holder and not isinstance(holder["note"], str):
+            problems.append(f"{where}.access.{field_name}.note: expected text")

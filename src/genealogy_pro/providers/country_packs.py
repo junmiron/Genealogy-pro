@@ -8,15 +8,21 @@ censuses, and historic newspapers) and combines them with user-added custom sour
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
+from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 from urllib.parse import quote_plus
 
 import yaml
 
+from genealogy_pro.providers.access import derive_access
 from genealogy_pro.providers.custom import CustomSourceStore
 
 DEFAULT_PACKS_DIR = Path(__file__).resolve().parents[3] / "packs"
+
+#: Packs whose sources have all been audited. A pack joins once every source in it carries an
+#: access profile (design.md, "Audit order").
+AUDITED_PACKS: Final[frozenset[str]] = frozenset({"ar", "es", "es-ES.galicia"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,6 +39,11 @@ class OpenRegisterSource:
     tier: int
     record_types: tuple[str, ...]
     is_custom: bool = False
+    #: The profile the pack recorded, if any, and what it derives to. The method is never
+    #: declared by the pack: it comes from `providers.access.derive_access`.
+    access: dict[str, Any] | None = None
+    access_method: str = "manual"
+    access_reason: str = "no access profile: this source has never been audited"
 
     def format_search_url(
         self, *, surname: str = "", given_name: str = "", year: int | None = None
@@ -69,6 +80,9 @@ class CountryPacksCatalog:
                     for reg in registers:
                         if isinstance(reg, dict) and "id" in reg and "search_url_template" in reg:
                             types = tuple(str(t) for t in reg.get("record_types", []))
+                            raw_access = reg.get("access")
+                            access = dict(raw_access) if isinstance(raw_access, dict) else None
+                            decision = derive_access(access, today=date.today())
                             sources.append(
                                 OpenRegisterSource(
                                     id=f"{country_code.lower()}-{reg['id']}",
@@ -81,6 +95,9 @@ class CountryPacksCatalog:
                                     tier=int(reg.get("tier", 1)),
                                     record_types=types,
                                     is_custom=False,
+                                    access=access,
+                                    access_method=decision.method,
+                                    access_reason=decision.reason,
                                 )
                             )
             except Exception:
@@ -95,6 +112,7 @@ class CountryPacksCatalog:
         sources = self.load_pack_sources()
         if custom_store:
             for c in custom_store.list_sources():
+                decision = derive_access(None, today=date.today())
                 sources.append(
                     OpenRegisterSource(
                         id=c.id,
@@ -107,6 +125,9 @@ class CountryPacksCatalog:
                         tier=c.tier,
                         record_types=c.record_types,
                         is_custom=True,
+                        access=None,
+                        access_method=decision.method,
+                        access_reason=decision.reason,
                     )
                 )
         return sources
@@ -133,3 +154,26 @@ class CountryPacksCatalog:
             d["search_url"] = url
             results.append(d)
         return results
+
+
+def audited_packs_missing_profiles(
+    packs_dir: Path = DEFAULT_PACKS_DIR,
+) -> dict[str, tuple[str, ...]]:
+    """For each audited pack, the sources that carry no access profile.
+
+    An empty tuple means the pack is complete; a pack listed as audited but absent from the
+    result is a stale entry, and the caller's check should name it.
+    """
+    missing: dict[str, tuple[str, ...]] = {}
+    for yaml_path in sorted(packs_dir.rglob("pack.yaml")):
+        content = yaml.safe_load(yaml_path.read_text(encoding="utf-8"))
+        if not isinstance(content, dict) or str(content.get("id", "")) not in AUDITED_PACKS:
+            continue
+        registers = content.get("open_registers") or []
+        gaps = tuple(
+            str(register.get("id"))
+            for register in registers
+            if isinstance(register, dict) and not register.get("access")
+        )
+        missing[str(content["id"])] = gaps
+    return missing

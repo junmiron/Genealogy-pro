@@ -813,6 +813,9 @@ class OpenRegisterSourceModel(BaseModel):
     record_types: list[str]
     is_custom: bool = False
     search_url: str | None = None
+    #: Derived from the source's access profile: how it may be searched, and why.
+    access_method: str = "manual"
+    access_reason: str = ""
 
 
 class OpenRegisterSearchRequest(BaseModel):
@@ -836,6 +839,9 @@ class ResearchLeadModel(BaseModel):
     search_url: str
     tier: int
     priority: int
+    #: Derived from the source's access profile: how it may be searched, and why.
+    access_method: str = "manual"
+    access_reason: str = ""
 
 
 class DeepResearchDossierModel(BaseModel):

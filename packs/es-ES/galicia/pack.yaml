@@ -82,3 +82,76 @@ hypocorisms:
 # Authority ids are Wikidata's to hand out (M3); a pack that guesses a qid joins two places
 # forever. The catalog therefore ships empty — place words without invented identities.
 catalog: []
+open_registers:
+  - id: arquivo_emigracion_galega
+    name: "Arquivo da Emigración Galega (Consello da Cultura Galega)"
+    category: "immigration"
+    base_url: "https://consellodacultura.gal/arquivo-da-emigracion-galega"
+    search_url_template: "https://consellodacultura.gal/search.php?q={surname}+{given_name}"
+    description: "Fondos documentais da emigración galega do Consello da Cultura Galega: correspondencia, publicacións e hemeroteca dixitalizadas."
+    tier: 1
+    record_types: [immigration_record, passenger_manifest, newspapers]
+    access:
+      checked_on: "2026-12-14"
+      link: ok
+      prefill: untested
+      barrier: none
+      interface: form
+      renders: server
+      robots: allows
+      terms: unread
+      notes: "The archive page and the site search (GET search.php?q=) answered 200 and accepted the fixed test name. The 'Consultas en liña' link now leads to a 404 page. No terms link was found, so terms stay unread."
+  - id: galiciana
+    name: "Galiciana - Biblioteca Dixital de Galicia"
+    category: "newspapers"
+    base_url: "https://biblioteca.galiciana.gal/"
+    search_url_template: "https://biblioteca.galiciana.gal/gl/inicio/inicio.do"
+    description: "Biblioteca dixital de Galicia (Xunta de Galicia): prensa histórica, publicacións e documentos dixitalizados."
+    tier: 2
+    record_types: [newspapers, obituaries, public_notices]
+    access:
+      checked_on: "2026-12-14"
+      link: broken
+      prefill: untested
+      barrier: unknown
+      interface: unknown
+      renders: unknown
+      robots: allows
+      terms: unread
+      notes: "The library and archive hosts both answered HTTP 500 on every page tried on 2026-12-14; recorded once and not retried. robots.txt on the library host is 200; the archive host has none (404)."
+  - id: arquivo_reino_galicia
+    name: "Arquivo do Reino de Galicia"
+    category: "notarial_and_judicial"
+    base_url: "https://arquivosdegalicia.xunta.gal/gl/arquivo-reino-galicia"
+    search_url_template: "https://arquivosdegalicia.xunta.gal/gl/arquivo-reino-galicia"
+    description: "Fondos notariais e xudiciais de Galicia custodiados na Coruña, con series de licenzas e expedientes de emigración."
+    tier: 2
+    record_types: [historical_notarial, civil_records, emigration_license]
+    access:
+      checked_on: "2026-12-14"
+      link: broken
+      prefill: untested
+      barrier: unknown
+      interface: unknown
+      renders: unknown
+      robots: allows
+      terms: unread
+      notes: "The page answered HTTP 500 on 2026-12-14; recorded and not retried. robots.txt is 200 with no wildcard disallow-all."
+  - id: arquivo_historico_pontevedra
+    name: "Arquivo Histórico Provincial de Pontevedra"
+    category: "immigration_and_historical"
+    base_url: "https://arquivosdegalicia.xunta.gal/es/arquivo-historico-pontevedra"
+    search_url_template: "https://arquivosdegalicia.xunta.gal/es/arquivo-historico-pontevedra"
+    description: "Arquivo histórico provincial de Pontevedra, con expedientes de emigración e fondos civís e notariais."
+    tier: 1
+    record_types: [emigration_license, passenger_manifest, civil_records]
+    access:
+      checked_on: "2026-12-14"
+      link: broken
+      prefill: untested
+      barrier: unknown
+      interface: unknown
+      renders: unknown
+      robots: allows
+      terms: unread
+      notes: "The page answered HTTP 500 on 2026-12-14; recorded and not retried. robots.txt (shared host) is 200."

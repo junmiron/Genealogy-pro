@@ -46,6 +46,16 @@ open_registers:
     description: "Portal oficial del Ministerio de Cultura: Pasajeros a Indias, Movimientos Migratorios, Catastro de Ensenada, fondos notariales."
     tier: 1
     record_types: [passenger_manifest, historical_notarial, civil_records]
+    access:
+      checked_on: "2026-12-14"
+      link: unreachable
+      prefill: untested
+      barrier: blocked
+      interface: unknown
+      renders: unknown
+      robots: unreadable
+      terms: unread
+      notes: "The page and robots.txt answered 403 Forbidden to the automated browser on 2026-12-14; the audit stopped and did not retry. The user's browser may open it."
   - id: bne_hemeroteca
     name: "Biblioteca Virtual de Prensa Histórica & Hemeroteca BNE"
     category: "newspapers"
@@ -54,6 +64,16 @@ open_registers:
     description: "Millones de páginas de periódicos y boletines oficiales históricos de todas las provincias españolas (s. XVIII - s. XX)."
     tier: 2
     record_types: [newspapers, obituaries, public_notices]
+    access:
+      checked_on: "2026-12-14"
+      link: unreachable
+      prefill: untested
+      barrier: blocked
+      interface: unknown
+      renders: unknown
+      robots: unreadable
+      terms: unread
+      notes: "prensahistorica.mcu.es answered 403 Forbidden to the automated browser (page and robots.txt); the audit stopped and did not retry."
   - id: pares_migraciones
     name: "Movimientos Migratorios Iberoamericanos (PARES MMI)"
     category: "immigration"
@@ -62,6 +82,16 @@ open_registers:
     description: "Registros de pasajeros, licencias de embarque y expedientes de emigración de españoles hacia América."
     tier: 1
     record_types: [passenger_manifest, emigration_license]
+    access:
+      checked_on: "2026-12-14"
+      link: unreachable
+      prefill: untested
+      barrier: blocked
+      interface: unknown
+      renders: unknown
+      robots: unreadable
+      terms: unread
+      notes: "pares.mcu.es redirects to pares.cultura.gob.es, which answered 403 Forbidden; robots.txt on the old host is absent (404). The audit stopped and did not retry."
   - id: familysearch_spain
     name: "FamilySearch - Registros Históricos de España"
     category: "civil_and_parish"
@@ -70,3 +100,14 @@ open_registers:
     description: "Colecciones indexadas y registros civiles y diocesanos digitalizados de todas las provincias de España."
     tier: 2
     record_types: [civil_birth, civil_marriage, civil_death, parish_baptism]
+    access:
+      checked_on: "2026-12-14"
+      link: unchecked
+      prefill: untested
+      barrier: unknown
+      interface: form
+      renders: unknown
+      robots: allows
+      terms: unread
+      terms_url: "https://www.familysearch.org/legal/terms"
+      notes: "Same host as the Argentina FamilySearch pages the user opened. The terms page was answered 403 with an Incapsula challenge earlier, so its terms remain unread and were not retried. The user should open the collection link."
