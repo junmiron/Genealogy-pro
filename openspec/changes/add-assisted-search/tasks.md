@@ -25,4 +25,5 @@
 
 ## 5. Verification
 
-- [ ] 5.1 Run `uv run python scripts/gate.py --full`, the web tests, one end-to-end run on fixtures and `openspec validate add-assisted-search --strict`; report commands, exit codes and counts.
+- [x] 5.1 Run `uv run python scripts/gate.py --full`, the web tests, one end-to-end run on fixtures and `openspec validate add-assisted-search --strict`; report commands, exit codes and counts.
+  - 2026-12-16: `gate.py --full` exit 0, GREEN, 2845 passed, every branch tier OK; `npm run test` (web) exit 0, 46 files, 263 passed; `pytest tests/e2e/test_assisted_search_browser.py` exit 0, 11 passed on local fixture pages; `openspec validate add-assisted-search --strict` exit 0, change is valid.
