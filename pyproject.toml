@@ -35,6 +35,12 @@ retrieval = [
     "sentence-transformers>=4.0",
 ]
 
+# The browser component for assisted search: Playwright drives the source's own page.
+# Absent, every source stays manual and the rest of the app imports and serves unchanged.
+assisted = [
+    "playwright>=1.65.0",
+]
+
 # The documented verb is `gpro` (README, and scripts/m1_acceptance.py + m2_acceptance.py drive it
 # as a binary). Without this entry `uv run gpro` resolves to nothing and `.venv/Scripts/gpro.exe`
 # is never created, so the acceptance gates report "no gpro binary" and exit without checking.

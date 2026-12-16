@@ -1,0 +1,26 @@
+# Tasks
+
+## 1. Browser component and trial
+
+- [x] 1.1 Add the optional `assisted` extra and detect its absence; verify the app and tests run without it.
+- [x] 1.2 If CEMLA's derived method permits it, ask the user, then run one live headed search by hand through Playwright; report whether the page accepts it. If not permitted, record that the trial was skipped and why.
+  - 2026-12-16: skipped. `derive_access` reads CEMLA as `manual` ("the terms have not been read"), so a live search is not permitted; the recipes are exercised on synthetic fixtures instead.
+
+## 2. Session and handoff
+
+- [x] 2.1 Build the session manager with host limits and timeout; verify against local fixture pages, including a redirect to another host and cleanup after each ending.
+- [x] 2.2 Add captcha relay and headed-window fallback; verify with a fixture captcha that the answer reaches the same session and nothing is stored.
+
+## 3. CEMLA recipe
+
+- [x] 3.1 Write the recipe and synthetic fixtures for results, no results, challenge, blocked and changed layout; verify each is classified correctly.
+- [ ] 3.2 Connect it as an executor for research run items; verify rows reach the review queue as pending proposals only.
+
+## 4. Screen
+
+- [ ] 4.1 Add the A2UI adapter and captcha and candidate cards; verify with vitest tests.
+- [ ] 4.2 Offer the search button only on permitted sources; verify a manual source shows link and paste box only.
+
+## 5. Verification
+
+- [ ] 5.1 Run `uv run python scripts/gate.py --full`, the web tests, one end-to-end run on fixtures and `openspec validate add-assisted-search --strict`; report commands, exit codes and counts.
