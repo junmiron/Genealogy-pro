@@ -859,6 +859,80 @@ class DeepResearchDossierModel(BaseModel):
     model_used: str | None = None
 
 
+class CreateResearchRunRequest(BaseModel):
+    """The people one run works for, and whether an already answered search is queued again."""
+
+    person_ids: list[str] = Field(min_length=1)
+    note: str = ""
+    force: bool = False
+    reference_year: int | None = None
+
+
+class ResearchRunModel(BaseModel):
+    """One working session over chosen people."""
+
+    id: str
+    note: str
+    created_at: str
+
+
+class ResearchItemModel(BaseModel):
+    """One queued search: its identity, the people it serves and where it sits."""
+
+    id: str
+    run_id: str
+    search_key: str
+    source_id: str
+    surnames: list[str]
+    year_from: int | None
+    year_to: int | None
+    person_ids: list[str]
+    state: str
+    state_reason: str
+    created_at: str
+    updated_at: str
+
+
+class ResearchRunCreatedModel(BaseModel):
+    """The run and every item written with it, skipped people included with their reason."""
+
+    run: ResearchRunModel
+    items: list[ResearchItemModel]
+
+
+class ResearchLogEntryModel(BaseModel):
+    """One search as it was recorded, kept even when it found nothing."""
+
+    id: str
+    search_key: str
+    source_id: str
+    terms: str
+    outcome: str
+    note: str
+    searched_at: str
+
+
+class PasteResearchResultsRequest(BaseModel):
+    """A pasted results page for one item, and the model choices used to read it."""
+
+    text: str = Field(min_length=1)
+    document_type: str = "immigration_record"
+    ai_backend: str | None = None
+    model_id: str | None = None
+
+
+class PasteResearchResultsModel(BaseModel):
+    """What the pasted page produced: every candidate row, the outcome and the proposals."""
+
+    item_id: str
+    outcome: str
+    state: str
+    rows: list[str]
+    reasons: list[str]
+    warning: str | None
+    proposal_ids: list[str]
+
+
 class DocumentIntakeRequest(BaseModel):
     """Request to ingest and analyze a local document."""
 

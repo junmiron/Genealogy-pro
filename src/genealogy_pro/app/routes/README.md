@@ -4,7 +4,7 @@
 `genealogy_pro.app.routes` contains FastAPI route modules mounted by `genealogy_pro.app.main.create_app()`. Each module exposes a focused API surface (tree, review, evidence/chain, conflicts, coverage, GEDCOM, workspace, identity, research, AI, map, export/report, etc.).
 
 ## Interface
-- Route builders/modules: `ai`, `chain`, `conflicts`, `coverage`, `custom_sources`, `discovery`, `document_intake`, `export`, `gedcom_ops`, `graphrag`, `identity`, `map_view`, `report`, `research_agent`, `research_plan`, `review`, `tree`, `tree_mutations`, `workspace`. [directory files]
+- Route builders/modules: `ai`, `chain`, `conflicts`, `coverage`, `custom_sources`, `discovery`, `document_intake`, `export`, `gedcom_ops`, `graphrag`, `identity`, `map_view`, `report`, `research_agent`, `research_plan`, `research_runs`, `review`, `tree`, `tree_mutations`, `workspace`. [directory files]
 - Each module defines FastAPI `APIRouter` handlers and request/response wiring for its domain slice. [per-file router/handler definitions]
 
 ## Invariants

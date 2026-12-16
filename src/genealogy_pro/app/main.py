@@ -30,6 +30,7 @@ from genealogy_pro.app.routes.map_view import build_map_router
 from genealogy_pro.app.routes.report import build_report_router
 from genealogy_pro.app.routes.research_agent import build_research_agent_router
 from genealogy_pro.app.routes.research_plan import build_research_plan_router
+from genealogy_pro.app.routes.research_runs import build_research_runs_router
 from genealogy_pro.app.routes.review import build_review_router
 from genealogy_pro.app.routes.tree import build_tree_router
 from genealogy_pro.app.routes.tree_mutations import build_tree_mutations_router
@@ -79,6 +80,7 @@ def create_app(db_path: Path, *, web_dir: Path | None = None) -> FastAPI:
     app.include_router(build_custom_sources_router())
     app.include_router(build_tree_mutations_router())
     app.include_router(build_research_agent_router())
+    app.include_router(build_research_runs_router())
     app.include_router(build_document_intake_router())
     app.include_router(build_map_router())
 

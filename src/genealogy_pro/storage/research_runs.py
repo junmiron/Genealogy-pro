@@ -34,6 +34,14 @@ class ResearchRunError(RuntimeError):
     """A research-queue record could not be written or read."""
 
 
+class ResearchRunNotFoundError(ResearchRunError):
+    """The run an item or a page was asked from does not exist."""
+
+
+class ResearchItemNotFoundError(ResearchRunError):
+    """The item a paste, a confirmation or a state change named does not exist."""
+
+
 @dataclass(frozen=True, slots=True)
 class ResearchRun:
     id: str
@@ -151,7 +159,7 @@ class ResearchRunRepository:
         if not person_ids:
             raise ResearchRunError("an item needs at least one person it is searched for")
         if self.run(run_id) is None:
-            raise ResearchRunError(f"no research run {run_id}")
+            raise ResearchRunNotFoundError(f"no research run {run_id}")
         stamp = utc_stamp()
         item = ResearchItem(
             id=new_id(IdPrefix.RESEARCH_ITEM),
@@ -193,14 +201,31 @@ class ResearchRunRepository:
         return item
 
     def items(
-        self, run_id: str, *, state: ResearchItemState | None = None
+        self,
+        run_id: str,
+        *,
+        state: ResearchItemState | None = None,
+        limit: int | None = None,
+        offset: int = 0,
     ) -> tuple[ResearchItem, ...]:
+        """One page of a run's queue, in the order the queue was built.
+
+        `rowid` is that order: items are written in the planned order (gap kind, tier, source,
+        key) and `created_at` is only second-precise, so ordering by it would reshuffle items
+        written in the same second by their random ids.
+        """
         sql = f"SELECT {_ITEM_COLUMNS} FROM research_run_item WHERE run_id = ?"
         params: list[object] = [run_id]
         if state is not None:
             sql += " AND state = ?"
             params.append(state)
-        sql += " ORDER BY created_at, id"
+        sql += " ORDER BY rowid"
+        if limit is not None:
+            sql += " LIMIT ? OFFSET ?"
+            params.extend((limit, offset))
+        elif offset:
+            sql += " LIMIT -1 OFFSET ?"
+            params.append(offset)
         return tuple(_item(row) for row in self._conn.execute(sql, params))
 
     def item(self, item_id: str) -> ResearchItem | None:
@@ -217,10 +242,10 @@ class ResearchRunRepository:
             (state, reason, utc_stamp(), item_id),
         )
         if cursor.rowcount == 0:
-            raise ResearchRunError(f"no research item {item_id}")
+            raise ResearchItemNotFoundError(f"no research item {item_id}")
         updated = self.item(item_id)
         if updated is None:  # the row was there a moment ago; a concurrent delete is not a state
-            raise ResearchRunError(f"no research item {item_id}")
+            raise ResearchItemNotFoundError(f"no research item {item_id}")
         return updated
 
     # -- the log --------------------------------------------------------------------

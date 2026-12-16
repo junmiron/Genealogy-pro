@@ -23,6 +23,11 @@ from genealogy_pro.review.queue import (
 )
 from genealogy_pro.storage.engine import EngineError
 from genealogy_pro.storage.repositories import RecordNotFoundError, RepositoryError
+from genealogy_pro.storage.research_runs import (
+    ResearchItemNotFoundError,
+    ResearchRunError,
+    ResearchRunNotFoundError,
+)
 
 #: Exception -> status. The specific review errors precede `ReviewError`, their base: a refusal
 #: the queue names precisely deserves its own status, and the base is only the fallback.
@@ -31,6 +36,9 @@ STATUS_BY_ERROR: tuple[tuple[type[Exception], int], ...] = (
     (AlreadyDecidedError, 409),
     (MissingReasonError, 422),
     (NotAcceptableError, 422),
+    (ResearchItemNotFoundError, 404),
+    (ResearchRunNotFoundError, 404),
+    (ResearchRunError, 400),
     (RecordNotFoundError, 404),
     (RepositoryError, 409),
     (ReviewError, 400),

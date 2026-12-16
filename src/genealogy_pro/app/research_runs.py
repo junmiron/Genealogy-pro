@@ -19,6 +19,8 @@ from genealogy_pro.app.document_intake import (
 from genealogy_pro.domain.enums import ResearchItemState, ResearchLogOutcome
 from genealogy_pro.review.arrivals import parse_arrivals
 from genealogy_pro.storage.research_runs import (
+    ResearchItem,
+    ResearchItemNotFoundError,
     ResearchRunError,
     ResearchRunRepository,
 )
@@ -86,7 +88,7 @@ def paste_results(  # noqa: PLR0913 - one corridor with its provenance in one pl
     repository = ResearchRunRepository(conn)
     item = repository.item(item_id)
     if item is None:
-        raise ResearchRunError(f"no research item {item_id}")
+        raise ResearchItemNotFoundError(f"no research item {item_id}")
     if item.state in _ENDED:
         raise ResearchRunError(f"item {item_id} already ended as {item.state}")
 
@@ -137,4 +139,21 @@ def paste_results(  # noqa: PLR0913 - one corridor with its provenance in one pl
         reasons=result.arrival_reasons,
         warning=warning,
         proposal_ids=result.proposal_ids,
+    )
+
+
+def confirm_item(conn: sqlite3.Connection, item_id: str) -> ResearchItem:
+    """Clear an item that waited for the user's word on a person's living status.
+
+    Only `needs_confirmation` can be confirmed: an item already running or ended is not waiting
+    for anyone, and saying it is would hide a second paste or a claimed search behind a click.
+    """
+    repository = ResearchRunRepository(conn)
+    item = repository.item(item_id)
+    if item is None:
+        raise ResearchItemNotFoundError(f"no research item {item_id}")
+    if item.state is not ResearchItemState.NEEDS_CONFIRMATION:
+        raise ResearchRunError(f"item {item_id} is {item.state}, not waiting for confirmation")
+    return repository.set_item_state(
+        item_id, ResearchItemState.PENDING, reason="living status confirmed by the user"
     )
