@@ -11,7 +11,7 @@ CREATE TABLE research_run (
 
 CREATE TABLE research_run_item (
     id              TEXT PRIMARY KEY,
-    run_id          TEXT NOT NULL REFERENCES research_run (id) ON DELETE CASCADE,
+    run_id          TEXT NOT NULL REFERENCES research_run (id) ON DELETE RESTRICT,
     search_key      TEXT NOT NULL,
     source_id       TEXT NOT NULL,
     surnames_json   TEXT NOT NULL CHECK (json_valid(surnames_json)),

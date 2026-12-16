@@ -79,6 +79,10 @@ RECORD_TABLES: frozenset[str] = frozenset(
         "transcript_segment",
         "research_question",
         "research_task",
+        # the research queue and the log of every search (M6)
+        "research_run",
+        "research_run_item",
+        "research_run_log",
         # infrastructure: idempotent import, cancellable work, app state, audit trail, migrations
         "external_ref",
         "jobs",

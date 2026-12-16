@@ -144,7 +144,7 @@ def test_a_finished_search_is_not_queued_again_but_a_failure_is(
     assert len(runs.log_entries("broken")) == 2
 
 
-def test_deleting_a_run_takes_its_items(
+def test_a_run_with_items_cannot_be_deleted(
     repo: tuple[ResearchRunRepository, sqlite3.Connection, Path],
 ) -> None:
     runs, conn, _ = repo
@@ -152,6 +152,9 @@ def test_deleting_a_run_takes_its_items(
     item = runs.add_item(
         run.id, source_id="s", search_key="k", surnames=("m",), person_ids=("PER-1",)
     )
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("DELETE FROM research_run WHERE id = ?", (run.id,))
+    conn.execute("DELETE FROM research_run_item WHERE id = ?", (item.id,))
     conn.execute("DELETE FROM research_run WHERE id = ?", (run.id,))
     assert runs.item(item.id) is None
 
