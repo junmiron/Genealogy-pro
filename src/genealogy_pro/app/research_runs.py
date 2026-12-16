@@ -71,6 +71,47 @@ def outcome_of(result: IngestedDocumentResult, text: str) -> ResearchLogOutcome:
     return ResearchLogOutcome.FAILED
 
 
+def workable_item(conn: sqlite3.Connection, item_id: str) -> ResearchItem:
+    """The item a search may work on: it exists and has not ended or been claimed."""
+    item = ResearchRunRepository(conn).item(item_id)
+    if item is None:
+        raise ResearchItemNotFoundError(f"no research item {item_id}")
+    if item.state in _ENDED:
+        raise ResearchRunError(f"item {item_id} already ended as {item.state}")
+    return item
+
+
+def finish_item(
+    conn: sqlite3.Connection,
+    item: ResearchItem,
+    *,
+    outcome: ResearchLogOutcome,
+    note: str,
+    state: ResearchItemState,
+) -> ResearchItem:
+    """Append the outcome and move the item together; the log, not the state, is the result."""
+    repository = ResearchRunRepository(conn)
+    owns_transaction = not conn.in_transaction
+    if owns_transaction:
+        conn.execute("BEGIN IMMEDIATE")
+    try:
+        repository.record_log(
+            search_key=item.search_key,
+            source_id=item.source_id,
+            terms=" ".join(item.surnames),
+            outcome=outcome,
+            note=note,
+        )
+        updated = repository.set_item_state(item.id, state, reason=note)
+    except BaseException:
+        if owns_transaction and conn.in_transaction:
+            conn.execute("ROLLBACK")
+        raise
+    if owns_transaction:
+        conn.execute("COMMIT")
+    return updated
+
+
 def paste_results(  # noqa: PLR0913 - one corridor with its provenance in one place
     conn: sqlite3.Connection,
     item_id: str,
@@ -85,12 +126,7 @@ def paste_results(  # noqa: PLR0913 - one corridor with its provenance in one pl
     """Read a pasted page for an item, queue its pending proposals and record the outcome."""
     if not text.strip():
         raise ResearchRunError("nothing was pasted: an empty page is not a search")
-    repository = ResearchRunRepository(conn)
-    item = repository.item(item_id)
-    if item is None:
-        raise ResearchItemNotFoundError(f"no research item {item_id}")
-    if item.state in _ENDED:
-        raise ResearchRunError(f"item {item_id} already ended as {item.state}")
+    item = workable_item(conn, item_id)
 
     work_dir.mkdir(parents=True, exist_ok=True)
     staged = work_dir / f"arrival-{item.id}.txt"
@@ -112,24 +148,7 @@ def paste_results(  # noqa: PLR0913 - one corridor with its provenance in one pl
     )
     note = warning or "; ".join(result.arrival_reasons)
 
-    owns_transaction = not conn.in_transaction
-    if owns_transaction:
-        conn.execute("BEGIN IMMEDIATE")
-    try:
-        repository.record_log(
-            search_key=item.search_key,
-            source_id=item.source_id,
-            terms=" ".join(item.surnames),
-            outcome=outcome,
-            note=note,
-        )
-        updated = repository.set_item_state(item.id, ResearchItemState.DONE, reason=note)
-    except BaseException:
-        if owns_transaction and conn.in_transaction:
-            conn.execute("ROLLBACK")
-        raise
-    if owns_transaction:
-        conn.execute("COMMIT")
+    updated = finish_item(conn, item, outcome=outcome, note=note, state=ResearchItemState.DONE)
 
     return PastedResults(
         item_id=item.id,

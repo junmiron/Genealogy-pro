@@ -933,6 +933,32 @@ class PasteResearchResultsModel(BaseModel):
     proposal_ids: list[str]
 
 
+class AssistedChallengeModel(BaseModel):
+    """The challenge as the browser drew it: a relayed picture, or a kind that needs a window."""
+
+    kind: str
+    image: str | None = None
+    note: str = ""
+
+
+class AssistedRunModel(BaseModel):
+    """One step of an assisted search: the page, the challenge, or what was recorded."""
+
+    item_id: str
+    kind: str
+    message: str
+    session_id: str | None = None
+    challenge: AssistedChallengeModel | None = None
+    pasted: PasteResearchResultsModel | None = None
+    state: str | None = None
+
+
+class AssistedAnswerRequest(BaseModel):
+    """The user's captcha answer, typed into the open session."""
+
+    answer: str = Field(min_length=1)
+
+
 class DocumentIntakeRequest(BaseModel):
     """Request to ingest and analyze a local document."""
 

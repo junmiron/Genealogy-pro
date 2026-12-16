@@ -14,6 +14,11 @@ from collections.abc import Callable
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from genealogy_pro.app.assisted import (
+    AssistedSearchError,
+    SessionNotFound,
+    SourceNotPermitted,
+)
 from genealogy_pro.review.queue import (
     AlreadyDecidedError,
     MissingReasonError,
@@ -32,6 +37,9 @@ from genealogy_pro.storage.research_runs import (
 #: Exception -> status. The specific review errors precede `ReviewError`, their base: a refusal
 #: the queue names precisely deserves its own status, and the base is only the fallback.
 STATUS_BY_ERROR: tuple[tuple[type[Exception], int], ...] = (
+    (SourceNotPermitted, 403),
+    (SessionNotFound, 404),
+    (AssistedSearchError, 400),
     (ProposalNotFoundError, 404),
     (AlreadyDecidedError, 409),
     (MissingReasonError, 422),

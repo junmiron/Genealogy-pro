@@ -9,6 +9,7 @@
 - OpenArchives: `OpenArchivesProvider` and related parsing/error types (`OpenArchivesError`, `RecordNotFound`, `InvalidRecordReference`, `QueryNotSupported`). [`openarchives.py:*`]
 - Custom sources: `CustomWebSource`, `CustomSourceStore` (persistent user-defined web sources). [`custom.py:*`]
 - Country packs catalog: `OpenRegisterSource`, `CountryPacksCatalog`, `DEFAULT_PACKS_DIR`. [`country_packs.py:*`]
+- Source recipes: `Recipe`, `SearchQuery`, `PageKind`, `RECIPES`, `recipe_for` (one recipe per source; a source without one stays manual). [`recipes/base.py`, `recipes/__init__.py`]
 - Registry: `ProviderRegistration`, `ProviderRegistry`, `default_registry()`. [`registry.py:*`]
 
 ## Invariants

@@ -9,18 +9,24 @@ claim: the proposals a paste creates are pending, and a person still decides the
 
 from __future__ import annotations
 
-import contextlib
 import shutil
 import sqlite3
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, cast
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
+from genealogy_pro.app.assisted import AssistedSearchManager
+from genealogy_pro.app.assisted_runs import AssistedRun, answer_item_search, start_item_search
 from genealogy_pro.app.deps import get_connection
 from genealogy_pro.app.research_runs import PastedResults, confirm_item, paste_results
 from genealogy_pro.app.schemas import (
+    AssistedAnswerRequest,
+    AssistedChallengeModel,
+    AssistedRunModel,
     CreateResearchRunRequest,
     PasteResearchResultsModel,
     PasteResearchResultsRequest,
@@ -30,6 +36,7 @@ from genealogy_pro.app.schemas import (
     ResearchRunModel,
 )
 from genealogy_pro.domain.enums import ResearchItemState
+from genealogy_pro.providers.country_packs import CountryPacksCatalog
 from genealogy_pro.research.runs import start_run
 from genealogy_pro.storage.research_runs import (
     ResearchItem,
@@ -43,9 +50,36 @@ Database = Annotated[sqlite3.Connection, Depends(get_connection)]
 #: The queue is read a page at a time; the design's page is 50 items.
 PAGE_SIZE = 50
 
-#: Where a pasted page is staged before intake copies it into the media store. Transient: the
-#: directory is removed after the request, and nothing a researcher would want is kept there.
+#: Where a pasted or searched page is staged before intake copies it into the media store.
+#: Transient: the directory is removed after the request, and nothing a researcher would want is
+#: kept there.
 PASTE_STAGING = Path(".scratch/tmp/research-runs")
+
+
+def get_assisted_sessions(request: Request) -> AssistedSearchManager:
+    """The app's one session manager; one assisted search at a time is the manager's own rule."""
+    return cast(AssistedSearchManager, request.app.state.assisted_sessions)
+
+
+def get_research_catalog() -> CountryPacksCatalog:
+    """The pack catalog, as a dependency so a test can put its own sources behind it."""
+    return CountryPacksCatalog()
+
+
+Sessions = Annotated[AssistedSearchManager, Depends(get_assisted_sessions)]
+Catalog = Annotated[CountryPacksCatalog, Depends(get_research_catalog)]
+
+
+@contextmanager
+def _staging() -> Iterator[Path]:
+    """A transient directory for one page, removed when the request ends."""
+    work_dir = PASTE_STAGING / uuid.uuid4().hex[:10]
+    try:
+        yield work_dir
+    finally:
+        shutil.rmtree(work_dir, ignore_errors=True)
+        with suppress(OSError):  # another request may still be staging its own page
+            PASTE_STAGING.rmdir()
 
 
 def _run(run: ResearchRun) -> ResearchRunModel:
@@ -90,6 +124,25 @@ def _pasted(result: PastedResults) -> PasteResearchResultsModel:
         reasons=list(result.reasons),
         warning=result.warning,
         proposal_ids=list(result.proposal_ids),
+    )
+
+
+def _assisted(result: AssistedRun) -> AssistedRunModel:
+    challenge = result.challenge
+    return AssistedRunModel(
+        item_id=result.item_id,
+        kind=result.kind,
+        message=result.message,
+        session_id=result.session_id,
+        challenge=(
+            None
+            if challenge is None
+            else AssistedChallengeModel(
+                kind=challenge.kind, image=challenge.image, note=challenge.note
+            )
+        ),
+        pasted=None if result.pasted is None else _pasted(result.pasted),
+        state=None if result.state is None else result.state.value,
     )
 
 
@@ -155,8 +208,7 @@ def build_research_runs_router() -> APIRouter:
         item_id: str, payload: PasteResearchResultsRequest, conn: Database
     ) -> PasteResearchResultsModel:
         """Queue the page's pending proposals and record the search's one outcome."""
-        work_dir = PASTE_STAGING / uuid.uuid4().hex[:10]
-        try:
+        with _staging() as work_dir:
             result = paste_results(
                 conn,
                 item_id,
@@ -166,10 +218,6 @@ def build_research_runs_router() -> APIRouter:
                 ai_backend=payload.ai_backend,
                 model_id=payload.model_id,
             )
-        finally:
-            shutil.rmtree(work_dir, ignore_errors=True)
-            with contextlib.suppress(OSError):  # another request may still be staging its own page
-                PASTE_STAGING.rmdir()
         return _pasted(result)
 
     @router.get(
@@ -183,5 +231,53 @@ def build_research_runs_router() -> APIRouter:
     ) -> list[ResearchLogEntryModel]:
         """The log of one search, oldest first: a re-run adds an entry and keeps the old ones."""
         return [_log_entry(entry) for entry in ResearchRunRepository(conn).log_entries(search_key)]
+
+    @router.post(
+        "/items/{item_id}/assisted",
+        response_model=AssistedRunModel,
+        summary="Open the source's page for one item",
+    )
+    def start_assisted(
+        item_id: str,
+        conn: Database,
+        sessions: Sessions,
+        catalog: Catalog,
+        headless: Annotated[bool, Query()] = True,
+    ) -> AssistedRunModel:
+        """Start one search where the access profile permits it; a captcha returns to the user."""
+        with _staging() as work_dir:
+            result = start_item_search(
+                conn,
+                sessions,
+                item_id,
+                catalog=catalog,
+                headless=headless,
+                work_dir=work_dir,
+            )
+        return _assisted(result)
+
+    @router.post(
+        "/items/{item_id}/assisted/{session_id}/answer",
+        response_model=AssistedRunModel,
+        summary="Enter the user's captcha answer into the open session",
+    )
+    def answer_assisted(
+        item_id: str,
+        session_id: str,
+        payload: AssistedAnswerRequest,
+        conn: Database,
+        sessions: Sessions,
+    ) -> AssistedRunModel:
+        """Type the answer into the same browser session and read the page that follows."""
+        with _staging() as work_dir:
+            result = answer_item_search(
+                conn,
+                sessions,
+                item_id,
+                session_id,
+                payload.answer,
+                work_dir=work_dir,
+            )
+        return _assisted(result)
 
     return router

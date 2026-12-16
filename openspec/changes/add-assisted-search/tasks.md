@@ -14,13 +14,14 @@
 ## 3. CEMLA recipe
 
 - [x] 3.1 Write the recipe and synthetic fixtures for results, no results, challenge, blocked and changed layout; verify each is classified correctly.
-- [ ] 3.2 Connect it as an executor for research run items; verify rows reach the review queue as pending proposals only.
+- [x] 3.2 Connect it as an executor for research run items; verify rows reach the review queue as pending proposals only.
+  - 2026-12-16: `tests/unit/app/test_assisted_runs.py` 11 passed, `tests/integration/test_assisted_search_api.py` 6 passed; `uv run python scripts/gate.py --full` GREEN (2845 passed, every branch tier OK).
 
 ## 4. Screen
 
 - [x] 4.1 Add the A2UI adapter and captcha and candidate cards; verify with vitest tests.
 - [ ] 4.2 Offer the search button only on permitted sources; verify a manual source shows link and paste box only.
-  - 2026-12-16: blocked. The offer belongs on the research run item, and `add-research-runs` has not implemented that panel yet.
+  - 2026-12-16: the blocker is cleared; `add-research-runs` now ships the run item panel and its assisted routes.
 
 ## 5. Verification
 

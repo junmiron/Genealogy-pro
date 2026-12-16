@@ -11,7 +11,13 @@ from __future__ import annotations
 from typing import Final
 from urllib.parse import urlencode
 
-from genealogy_pro.providers.recipes.base import Challenge, Page, PageKind, SearchQuery
+from genealogy_pro.providers.recipes.base import (
+    Challenge,
+    Page,
+    PageKind,
+    Recipe,
+    SearchQuery,
+)
 
 SOURCE_ID: Final[str] = "cemla"
 ALLOWED_HOSTS: Final[tuple[str, ...]] = ("search.cemla.com", "cemla.com", "www.cemla.com")
@@ -106,3 +112,19 @@ def rows(page: Page) -> str:
     if not headers or not lines:
         return ""
     return "\n".join(["\t".join(headers), *lines])
+
+
+class CemlaRecipe:
+    """The module's page functions as one `Recipe` object a session can open."""
+
+    source_id = SOURCE_ID
+    allowed_hosts = ALLOWED_HOSTS
+    search_url = staticmethod(search_url)
+    fill = staticmethod(fill)
+    classify = staticmethod(classify)
+    challenge = staticmethod(challenge)
+    submit = staticmethod(submit)
+    rows = staticmethod(rows)
+
+
+RECIPE: Recipe = CemlaRecipe()
