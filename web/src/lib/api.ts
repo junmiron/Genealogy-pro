@@ -863,6 +863,92 @@ export async function investigatePerson(
   })) as DeepResearchDossier;
 }
 
+export type ResearchRun = {
+  id: string;
+  note: string;
+  created_at: string;
+};
+
+export type ResearchItemState =
+  | "pending"
+  | "needs_confirmation"
+  | "waiting_user"
+  | "running"
+  | "done"
+  | "skipped";
+
+export type ResearchItem = {
+  id: string;
+  run_id: string;
+  search_key: string;
+  source_id: string;
+  surnames: string[];
+  year_from: number | null;
+  year_to: number | null;
+  person_ids: string[];
+  state: ResearchItemState;
+  state_reason: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ResearchRunCreated = {
+  run: ResearchRun;
+  items: ResearchItem[];
+};
+
+export type PastedResearchResults = {
+  item_id: string;
+  outcome: string;
+  state: ResearchItemState;
+  /** Every candidate row the page held, matched or not. */
+  rows: string[];
+  reasons: string[];
+  warning: string | null;
+  proposal_ids: string[];
+};
+
+export async function createResearchRun(
+  personIds: string[],
+  options: { note?: string; force?: boolean; reference_year?: number } = {}
+): Promise<ResearchRunCreated> {
+  return (await request("/api/research/runs", {
+    method: "POST",
+    body: JSON.stringify({ person_ids: personIds, ...options }),
+  })) as ResearchRunCreated;
+}
+
+export async function fetchResearchItems(
+  runId: string,
+  options: { state?: ResearchItemState; limit?: number; offset?: number } = {}
+): Promise<ResearchItem[]> {
+  const params = new URLSearchParams();
+  if (options.state) params.set("state", options.state);
+  if (options.limit !== undefined) params.set("limit", String(options.limit));
+  if (options.offset !== undefined) params.set("offset", String(options.offset));
+  const query = params.toString() ? `?${params.toString()}` : "";
+  return (await request(
+    `/api/research/runs/${encodeURIComponent(runId)}/items${query}`
+  )) as ResearchItem[];
+}
+
+export async function confirmResearchItem(itemId: string): Promise<ResearchItem> {
+  return (await request(`/api/research/items/${encodeURIComponent(itemId)}/confirm`, {
+    method: "POST",
+  })) as ResearchItem;
+}
+
+export async function pasteResearchItem(
+  itemId: string,
+  text: string,
+  options: { document_type?: string; ai_backend?: string; model_id?: string } = {}
+): Promise<PastedResearchResults> {
+  return (await request(`/api/research/items/${encodeURIComponent(itemId)}/paste`, {
+    method: "POST",
+    body: JSON.stringify({ text, ...options }),
+  })) as PastedResearchResults;
+}
+
 export type DocumentIntakeResult = {
   media_id: string;
   source_id: string;

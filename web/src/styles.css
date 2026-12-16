@@ -2203,6 +2203,105 @@ button.secondary {
   padding: 16px;
 }
 
+.research-queue-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.queue-hint, .queue-summary {
+  margin: 0;
+  font-size: 0.8rem;
+  color: #64748b;
+}
+
+.queue-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 420px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.queue-item {
+  padding: 10px 12px;
+  font-size: 0.85rem;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-left: 4px solid #94a3b8;
+  border-radius: 6px;
+}
+
+.queue-item.state-pending { border-left-color: #2563eb; }
+.queue-item.state-needs_confirmation { border-left-color: #d97706; }
+.queue-item.state-waiting_user { border-left-color: #7c3aed; }
+.queue-item.state-running { border-left-color: #0891b2; }
+.queue-item.state-done { border-left-color: #059669; }
+.queue-item.state-skipped { border-left-color: #94a3b8; opacity: 0.8; }
+
+.queue-item-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.queue-state {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #475569;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.queue-terms, .queue-reason, .queue-warning {
+  margin: 4px 0 0;
+  color: #475569;
+}
+
+.queue-reason { font-size: 0.78rem; }
+.queue-warning { color: #b45309; font-weight: 600; }
+
+.queue-item button { margin-top: 8px; }
+
+.queue-paste-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+}
+
+.queue-paste-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.queue-paste-form textarea {
+  padding: 8px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.8rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  resize: vertical;
+}
+
+.paste-result {
+  padding: 10px 12px;
+  font-size: 0.85rem;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  border-radius: 6px;
+}
+
 .result-header {
   display: flex;
   justify-content: space-between;

@@ -1,12 +1,19 @@
 import { useEffect, useState } from "react";
 import {
   AiModel,
+  confirmResearchItem,
+  createResearchRun,
   DeepResearchDossier,
   fetchAiStatus,
   fetchPacksSources,
+  fetchResearchItems,
   investigatePerson,
   OpenRegisterSource,
+  PastedResearchResults,
+  pasteResearchItem,
+  ResearchItem,
   ResearchLead,
+  ResearchRunCreated,
   searchOpenRegisters,
 } from "../lib/api";
 import { ErrorBanner } from "./error-banner";
@@ -104,6 +111,15 @@ export function DeepResearchPanel({ personId = "" }: DeepResearchPanelProps) {
   const [searching, setSearching] = useState(false);
   const [searchResults, setSearchResults] = useState<OpenRegisterSource[]>([]);
 
+  // The run queue: one page of items, one item in hand, and what its paste produced.
+  const [run, setRun] = useState<ResearchRunCreated | null>(null);
+  const [queueBusy, setQueueBusy] = useState(false);
+  const [workingItemId, setWorkingItemId] = useState<string | null>(null);
+  const [pasteText, setPasteText] = useState("");
+  const [pasteBusy, setPasteBusy] = useState(false);
+  const [pasteResult, setPasteResult] = useState<PastedResearchResults | null>(null);
+  const workingItem = run?.items.find((item) => item.id === workingItemId) ?? null;
+
   async function loadCatalog(country?: string) {
     try {
       const data = await fetchPacksSources(country);
@@ -117,6 +133,12 @@ export function DeepResearchPanel({ personId = "" }: DeepResearchPanelProps) {
     loadCatalog(catalogCountry);
   }, [catalogCountry]);
 
+  function chosenModel(): string | undefined {
+    return selectedModel === "__custom__"
+      ? customModel.trim() || undefined
+      : selectedModel.trim() || customModel.trim() || undefined;
+  }
+
   async function handleInvestigate(e: React.FormEvent) {
     e.preventDefault();
     if (!selectedPersonId) return;
@@ -124,18 +146,13 @@ export function DeepResearchPanel({ personId = "" }: DeepResearchPanelProps) {
     setError("");
     setDossier(null);
 
-    const effectiveModel =
-      selectedModel === "__custom__"
-        ? customModel.trim() || undefined
-        : (selectedModel.trim() || customModel.trim() || undefined);
-
     try {
       const data = await investigatePerson(
         selectedPersonId,
         countryFilter || undefined,
         aiBackend === "auto" ? undefined : aiBackend,
         undefined,
-        effectiveModel
+        chosenModel()
       );
       setDossier(data);
     } catch (err) {
@@ -161,6 +178,86 @@ export function DeepResearchPanel({ personId = "" }: DeepResearchPanelProps) {
       setError(cause instanceof Error ? cause.message : "No se pudieron buscar registros.");
     } finally {
       setSearching(false);
+    }
+  }
+
+  function replaceItem(updated: ResearchItem) {
+    setRun((current) =>
+      current === null
+        ? current
+        : {
+            ...current,
+            items: current.items.map((item) => (item.id === updated.id ? updated : item)),
+          }
+    );
+  }
+
+  async function handleStartRun() {
+    if (!selectedPersonId) return;
+    setQueueBusy(true);
+    setError("");
+    setPasteResult(null);
+    setWorkingItemId(null);
+    try {
+      const created = await createResearchRun([selectedPersonId]);
+      // The queue is read a page at a time; the create response is not a licence to load a
+      // whole-tree run into the panel.
+      const page = await fetchResearchItems(created.run.id, { limit: 50 });
+      setRun({ ...created, items: page });
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : "No se pudo preparar la cola de búsquedas."
+      );
+    } finally {
+      setQueueBusy(false);
+    }
+  }
+
+  async function handleConfirm(itemId: string) {
+    setError("");
+    try {
+      replaceItem(await confirmResearchItem(itemId));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "No se pudo confirmar la búsqueda.");
+    }
+  }
+
+  async function handlePaste(e: React.FormEvent) {
+    e.preventDefault();
+    if (!workingItemId || !pasteText.trim()) return;
+    setPasteBusy(true);
+    setError("");
+    setPasteResult(null);
+    try {
+      const result = await pasteResearchItem(workingItemId, pasteText, {
+        ai_backend: aiBackend === "auto" ? undefined : aiBackend,
+        model_id: chosenModel(),
+      });
+      setPasteResult(result);
+      setRun((current) =>
+        current === null
+          ? current
+          : {
+              ...current,
+              items: current.items.map((item) =>
+                item.id === result.item_id
+                  ? {
+                      ...item,
+                      state: result.state,
+                      state_reason: result.warning ?? item.state_reason,
+                    }
+                  : item
+              ),
+            }
+      );
+      setWorkingItemId(null);
+      setPasteText("");
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : "No se pudieron leer los resultados pegados."
+      );
+    } finally {
+      setPasteBusy(false);
     }
   }
 
@@ -407,6 +504,101 @@ export function DeepResearchPanel({ personId = "" }: DeepResearchPanelProps) {
               ))}
             </ul>
           </div>
+        </div>
+
+        {/* The run queue: what will be searched, what waits, and where a result is pasted */}
+        <div className="agent-runner-card research-queue-card">
+          <h3>📋 Cola de Búsquedas del Ancestro</h3>
+          <p className="panel-subtitle">
+            Una fila por búsqueda: misma fuente, mismos apellidos y mismos años se trabajan una
+            sola vez.
+          </p>
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={handleStartRun}
+            disabled={!selectedPersonId || queueBusy}
+          >
+            {queueBusy ? "Preparando la cola..." : "Preparar búsquedas para este ancestro"}
+          </button>
+          {!selectedPersonId && (
+            <p className="queue-hint">Seleccione un ancestro para preparar su cola.</p>
+          )}
+
+          {run && (
+            <div className="queue-box">
+              <p className="queue-summary">
+                {run.items.length} búsqueda(s) en la cola · {run.run.id}
+              </p>
+              <ul className="queue-list" aria-label="cola de búsquedas">
+                {run.items.map((item) => (
+                  <li key={item.id} className={`queue-item state-${item.state}`}>
+                    <div className="queue-item-head">
+                      <strong>{item.source_id}</strong>
+                      <span className="queue-state">{item.state}</span>
+                    </div>
+                    <p className="queue-terms">
+                      {item.surnames.length > 0 ? item.surnames.join(" · ") : "sin apellidos"}
+                      {item.year_from !== null ? ` · ${item.year_from}-${item.year_to ?? ""}` : ""}
+                    </p>
+                    {item.state_reason && <p className="queue-reason">{item.state_reason}</p>}
+                    {item.state === "needs_confirmation" && (
+                      <button
+                        type="button"
+                        className="btn-search-registers"
+                        onClick={() => handleConfirm(item.id)}
+                      >
+                        Confirmar que puede buscarse
+                      </button>
+                    )}
+                    {(item.state === "pending" || item.state === "waiting_user") && (
+                      <button
+                        type="button"
+                        className="btn-search-registers"
+                        onClick={() => {
+                          setWorkingItemId(item.id);
+                          setPasteText("");
+                          setPasteResult(null);
+                        }}
+                      >
+                        Pegar resultados
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {workingItem && (
+            <form onSubmit={handlePaste} className="queue-paste-form">
+              <label>
+                <span>Resultados pegados para {workingItem.source_id}:</span>
+                <textarea
+                  aria-label="resultados pegados"
+                  rows={6}
+                  value={pasteText}
+                  onChange={(e) => setPasteText(e.target.value)}
+                  placeholder="Pegue aquí la tabla de resultados tal como la muestra el archivo..."
+                />
+              </label>
+              <button
+                type="submit"
+                className="btn-primary"
+                disabled={pasteBusy || !pasteText.trim()}
+              >
+                {pasteBusy ? "Leyendo la página..." : "Procesar resultados"}
+              </button>
+            </form>
+          )}
+
+          {pasteResult && (
+            <div className="paste-result" role="status">
+              <strong>{pasteResult.outcome}</strong> · {pasteResult.rows.length} fila(s) leída(s)
+              · {pasteResult.proposal_ids.length} propuesta(s) pendiente(s)
+              {pasteResult.warning && <p className="queue-warning">⚠️ {pasteResult.warning}</p>}
+            </div>
+          )}
         </div>
       </div>
     </section>
