@@ -6,7 +6,7 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { ResearchItem, ResearchRunCreated } from "../lib/api";
+import type { OpenRegisterSource, ResearchItem, ResearchRunCreated } from "../lib/api";
 
 vi.mock("../lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../lib/api")>();
@@ -28,14 +28,19 @@ vi.mock("../lib/api", async (importOriginal) => {
     fetchResearchItems: vi.fn(),
     confirmResearchItem: vi.fn(),
     pasteResearchItem: vi.fn(),
+    startAssistedSearch: vi.fn(),
+    answerAssistedSearch: vi.fn(),
   };
 });
 
 import {
+  answerAssistedSearch,
   confirmResearchItem,
   createResearchRun,
+  fetchPacksSources,
   fetchResearchItems,
   pasteResearchItem,
+  startAssistedSearch,
 } from "../lib/api";
 import { DeepResearchPanel } from "./deep-research-panel";
 
@@ -74,6 +79,27 @@ const skipped = item({
   state: "skipped",
   state_reason: "living: born 2000 (26 years), no death record",
 });
+
+function a_source(id: string, method: string): OpenRegisterSource {
+  return {
+    id,
+    name: id,
+    country: "AR",
+    category: "immigration",
+    base_url: `https://${id}.test/`,
+    search_url_template: `https://${id}.test/?n={surname}`,
+    description: "",
+    tier: 1,
+    record_types: ["immigration_record"],
+    is_custom: false,
+    search_url: null,
+    access_method: method,
+    access_reason:
+      method === "assisted"
+        ? "a captcha has to be solved by the user"
+        : "the terms have not been read",
+  };
+}
 
 const created: ResearchRunCreated = {
   run: { id: "RUN-1", note: "", created_at: "2026-12-16T10:00:00Z" },
@@ -162,6 +188,87 @@ describe("DeepResearchPanel queue", () => {
     await user.click(screen.getByRole("button", { name: "Procesar resultados" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("already ended as done");
+  });
+
+  it("offers the in-app search only on a permitted source", async () => {
+    vi.mocked(fetchPacksSources).mockResolvedValue([
+      a_source("ar-cemla", "assisted"),
+      a_source("es-pares", "manual"),
+    ]);
+    vi.mocked(fetchResearchItems).mockResolvedValue([
+      pending,
+      { ...pending, id: "RIT-manual", source_id: "es-pares", search_key: "es-pares|x|*" },
+    ]);
+    await prepareQueue();
+
+    const list = await screen.findByRole("list", { name: "cola de búsquedas" });
+    const [assistedItem, manualItem] = within(list).getAllByRole("listitem");
+    expect(
+      await within(assistedItem).findByRole("button", { name: "Buscar en la app" })
+    ).toBeInTheDocument();
+    // A manual source offers the link and the paste box only.
+    expect(
+      within(manualItem).queryByRole("button", { name: "Buscar en la app" })
+    ).not.toBeInTheDocument();
+    expect(within(manualItem).getByRole("link", { name: /Abrir búsqueda/ })).toBeInTheDocument();
+    expect(within(manualItem).getByRole("button", { name: "Pegar resultados" })).toBeInTheDocument();
+  });
+
+  it("relays the captcha and sends the answer into the session", async () => {
+    vi.mocked(fetchPacksSources).mockResolvedValue([a_source("ar-cemla", "assisted")]);
+    vi.mocked(fetchResearchItems).mockResolvedValue([pending]);
+    vi.mocked(startAssistedSearch).mockResolvedValue({
+      item_id: pending.id,
+      kind: "challenge",
+      message: "the source asks for a captcha",
+      session_id: "SESSION-1",
+      challenge: { kind: "image", image: "cG5n", note: "the image captcha guards the search" },
+      pasted: null,
+      state: "waiting_user",
+    });
+    vi.mocked(answerAssistedSearch).mockResolvedValue({
+      item_id: pending.id,
+      kind: "results",
+      message: "the results were read",
+      session_id: null,
+      challenge: null,
+      pasted: {
+        item_id: pending.id,
+        outcome: "found",
+        state: "done",
+        rows: ["row"],
+        reasons: [],
+        warning: null,
+        proposal_ids: ["PRO-1"],
+      },
+      state: "done",
+    });
+    const user = await prepareQueue();
+
+    await user.click(await screen.findByRole("button", { name: "Buscar en la app" }));
+
+    expect(startAssistedSearch).toHaveBeenCalledWith(pending.id);
+    const field = await screen.findByRole("textbox", { name: "Respuesta del captcha" });
+    await user.type(field, "1234");
+    await user.click(screen.getByRole("button", { name: "Enviar respuesta" }));
+
+    expect(answerAssistedSearch).toHaveBeenCalledWith(pending.id, "SESSION-1", "1234");
+    const result = await screen.findByRole("status");
+    expect(result).toHaveTextContent("found");
+    expect(result).toHaveTextContent("1 propuesta(s) pendiente(s)");
+  });
+
+  it("shows the server's reason when an assisted search is refused", async () => {
+    vi.mocked(fetchPacksSources).mockResolvedValue([a_source("ar-cemla", "assisted")]);
+    vi.mocked(fetchResearchItems).mockResolvedValue([pending]);
+    vi.mocked(startAssistedSearch).mockRejectedValue(
+      new Error("ar-cemla: the terms have not been read")
+    );
+    const user = await prepareQueue();
+
+    await user.click(await screen.findByRole("button", { name: "Buscar en la app" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("terms have not been read");
   });
 
   it("does not offer to prepare a queue without a selected person", () => {

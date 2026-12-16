@@ -20,8 +20,8 @@
 ## 4. Screen
 
 - [x] 4.1 Add the A2UI adapter and captcha and candidate cards; verify with vitest tests.
-- [ ] 4.2 Offer the search button only on permitted sources; verify a manual source shows link and paste box only.
-  - 2026-12-16: the blocker is cleared; `add-research-runs` now ships the run item panel and its assisted routes.
+- [x] 4.2 Offer the search button only on permitted sources; verify a manual source shows link and paste box only.
+  - 2026-12-16: `deep-research-queue.interaction.test.tsx` 8 passed; web gate `tsc --noEmit`, 263 vitest tests passed, `vite build` OK.
 
 ## 5. Verification
 

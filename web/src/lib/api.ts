@@ -949,6 +949,46 @@ export async function pasteResearchItem(
   })) as PastedResearchResults;
 }
 
+export type AssistedChallenge = {
+  kind: string;
+  image: string | null;
+  note: string;
+};
+
+export type AssistedRun = {
+  item_id: string;
+  kind: string;
+  message: string;
+  session_id: string | null;
+  challenge: AssistedChallenge | null;
+  pasted: PastedResearchResults | null;
+  state: ResearchItemState | null;
+};
+
+export async function startAssistedSearch(
+  itemId: string,
+  headless = true
+): Promise<AssistedRun> {
+  const query = headless ? "" : "?headless=false";
+  return (await request(
+    `/api/research/items/${encodeURIComponent(itemId)}/assisted${query}`,
+    { method: "POST" }
+  )) as AssistedRun;
+}
+
+export async function answerAssistedSearch(
+  itemId: string,
+  sessionId: string,
+  answer: string
+): Promise<AssistedRun> {
+  return (await request(
+    `/api/research/items/${encodeURIComponent(itemId)}/assisted/${encodeURIComponent(
+      sessionId
+    )}/answer`,
+    { method: "POST", body: JSON.stringify({ answer }) }
+  )) as AssistedRun;
+}
+
 export type DocumentIntakeResult = {
   media_id: string;
   source_id: string;

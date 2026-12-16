@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import {
   AiModel,
+  answerAssistedSearch,
+  AssistedRun,
   confirmResearchItem,
   createResearchRun,
   DeepResearchDossier,
@@ -15,7 +17,9 @@ import {
   ResearchLead,
   ResearchRunCreated,
   searchOpenRegisters,
+  startAssistedSearch,
 } from "../lib/api";
+import { A2uiCard, CardAction } from "../lib/a2ui";
 import { ErrorBanner } from "./error-banner";
 
 interface DeepResearchPanelProps {
@@ -119,6 +123,10 @@ export function DeepResearchPanel({ personId = "" }: DeepResearchPanelProps) {
   const [pasteBusy, setPasteBusy] = useState(false);
   const [pasteResult, setPasteResult] = useState<PastedResearchResults | null>(null);
   const workingItem = run?.items.find((item) => item.id === workingItemId) ?? null;
+
+  // The assisted session, if one is open: its challenge is drawn by the A2UI adapter.
+  const [assisted, setAssisted] = useState<AssistedRun | null>(null);
+  const [assistedBusy, setAssistedBusy] = useState(false);
 
   async function loadCatalog(country?: string) {
     try {
@@ -258,6 +266,70 @@ export function DeepResearchPanel({ personId = "" }: DeepResearchPanelProps) {
       );
     } finally {
       setPasteBusy(false);
+    }
+  }
+
+  function sourceOf(sourceId: string): OpenRegisterSource | null {
+    return sources.find((source) => source.id === sourceId) ?? null;
+  }
+
+  function searchUrl(source: OpenRegisterSource, item: ResearchItem): string {
+    const url = source.search_url_template
+      .replace("{surname}", encodeURIComponent(item.surnames[0] ?? ""))
+      .replace("{given_name}", "")
+      .replace("{year}", item.year_from !== null ? String(item.year_from) : "");
+    return url || source.base_url;
+  }
+
+  function applyAssisted(result: AssistedRun) {
+    const state = result.state;
+    if (state !== null) {
+      const reason = result.pasted?.warning ?? result.message;
+      setRun((current) =>
+        current === null
+          ? current
+          : {
+              ...current,
+              items: current.items.map((item) =>
+                item.id === result.item_id ? { ...item, state, state_reason: reason } : item
+              ),
+            }
+      );
+    }
+    if (result.pasted) setPasteResult(result.pasted);
+  }
+
+  async function handleStartAssisted(item: ResearchItem) {
+    setAssistedBusy(true);
+    setError("");
+    setPasteResult(null);
+    try {
+      const result = await startAssistedSearch(item.id);
+      setAssisted(result);
+      applyAssisted(result);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "No se pudo abrir la búsqueda asistida.");
+    } finally {
+      setAssistedBusy(false);
+    }
+  }
+
+  async function handleCaptchaAnswer(action: CardAction) {
+    if (!assisted?.session_id) return;
+    const answer = String(action.context.answer ?? "").trim();
+    if (!answer) return;
+    setAssistedBusy(true);
+    setError("");
+    try {
+      const result = await answerAssistedSearch(assisted.item_id, assisted.session_id, answer);
+      setAssisted(result);
+      applyAssisted(result);
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : "No se pudo enviar la respuesta del captcha."
+      );
+    } finally {
+      setAssistedBusy(false);
     }
   }
 
@@ -531,41 +603,68 @@ export function DeepResearchPanel({ personId = "" }: DeepResearchPanelProps) {
                 {run.items.length} búsqueda(s) en la cola · {run.run.id}
               </p>
               <ul className="queue-list" aria-label="cola de búsquedas">
-                {run.items.map((item) => (
-                  <li key={item.id} className={`queue-item state-${item.state}`}>
-                    <div className="queue-item-head">
-                      <strong>{item.source_id}</strong>
-                      <span className="queue-state">{item.state}</span>
-                    </div>
-                    <p className="queue-terms">
-                      {item.surnames.length > 0 ? item.surnames.join(" · ") : "sin apellidos"}
-                      {item.year_from !== null ? ` · ${item.year_from}-${item.year_to ?? ""}` : ""}
-                    </p>
-                    {item.state_reason && <p className="queue-reason">{item.state_reason}</p>}
-                    {item.state === "needs_confirmation" && (
-                      <button
-                        type="button"
-                        className="btn-search-registers"
-                        onClick={() => handleConfirm(item.id)}
-                      >
-                        Confirmar que puede buscarse
-                      </button>
-                    )}
-                    {(item.state === "pending" || item.state === "waiting_user") && (
-                      <button
-                        type="button"
-                        className="btn-search-registers"
-                        onClick={() => {
-                          setWorkingItemId(item.id);
-                          setPasteText("");
-                          setPasteResult(null);
-                        }}
-                      >
-                        Pegar resultados
-                      </button>
-                    )}
-                  </li>
-                ))}
+                {run.items.map((item) => {
+                  const source = sourceOf(item.source_id);
+                  const workable =
+                    item.state === "pending" || item.state === "waiting_user";
+                  return (
+                    <li key={item.id} className={`queue-item state-${item.state}`}>
+                      <div className="queue-item-head">
+                        <strong>{item.source_id}</strong>
+                        <span className="queue-state">{item.state}</span>
+                      </div>
+                      <p className="queue-terms">
+                        {item.surnames.length > 0 ? item.surnames.join(" · ") : "sin apellidos"}
+                        {item.year_from !== null
+                          ? ` · ${item.year_from}-${item.year_to ?? ""}`
+                          : ""}
+                      </p>
+                      {item.state_reason && <p className="queue-reason">{item.state_reason}</p>}
+                      {item.state === "needs_confirmation" && (
+                        <button
+                          type="button"
+                          className="btn-search-registers"
+                          onClick={() => handleConfirm(item.id)}
+                        >
+                          Confirmar que puede buscarse
+                        </button>
+                      )}
+                      {source && (
+                        <a
+                          className="btn-search-lead"
+                          href={searchUrl(source, item)}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          Abrir búsqueda ↗
+                        </a>
+                      )}
+                      {workable && source?.access_method === "assisted" && (
+                        <button
+                          type="button"
+                          className="btn-search-lead"
+                          onClick={() => handleStartAssisted(item)}
+                          disabled={assistedBusy}
+                        >
+                          Buscar en la app
+                        </button>
+                      )}
+                      {workable && (
+                        <button
+                          type="button"
+                          className="btn-search-registers"
+                          onClick={() => {
+                            setWorkingItemId(item.id);
+                            setPasteText("");
+                            setPasteResult(null);
+                          }}
+                        >
+                          Pegar resultados
+                        </button>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
             </div>
           )}
@@ -598,6 +697,28 @@ export function DeepResearchPanel({ personId = "" }: DeepResearchPanelProps) {
               · {pasteResult.proposal_ids.length} propuesta(s) pendiente(s)
               {pasteResult.warning && <p className="queue-warning">⚠️ {pasteResult.warning}</p>}
             </div>
+          )}
+
+          {assisted?.challenge?.image && assisted.session_id && (
+            <A2uiCard
+              key={assisted.session_id}
+              card={{
+                kind: "captcha",
+                surfaceId: `captcha-${assisted.session_id}`,
+                prompt: assisted.challenge.note || "Resuelva el captcha de la fuente",
+                imageUrl: `data:image/png;base64,${assisted.challenge.image}`,
+                fieldLabel: "Respuesta del captcha",
+                submitLabel: "Enviar respuesta",
+                actionName: "submit_captcha",
+              }}
+              onAction={handleCaptchaAnswer}
+            />
+          )}
+          {assisted?.challenge?.kind === "widget" && (
+            <p className="queue-reason">
+              El captcha no es una imagen con respuesta de texto: complete la búsqueda en una
+              ventana visible o pegue los resultados.
+            </p>
           )}
         </div>
       </div>
