@@ -32,7 +32,8 @@ def gpro(*args: str) -> str:
         ["uv", "run", "gpro", *args],
         check=False,
         capture_output=True,
-        text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=300,
     )
     out = result.stdout + result.stderr

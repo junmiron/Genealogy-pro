@@ -42,7 +42,12 @@ RESULTS: list[tuple[str, bool, str, str]] = []
 def spawn(args: list[str]) -> subprocess.CompletedProcess[str]:
     """Run the shipped binary and hand back the whole result, streams kept apart."""
     return subprocess.run(
-        [str(GPRO), *args], capture_output=True, text=True, timeout=1200, check=False
+        [str(GPRO), *args],
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=1200,
+        check=False,
     )
 
 

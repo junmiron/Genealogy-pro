@@ -38,7 +38,12 @@ RESULTS: list[tuple[str, bool, str]] = []
 
 def run(args: list[str]) -> str:
     result = subprocess.run(
-        [str(GPRO), *args], capture_output=True, text=True, timeout=300, check=False
+        [str(GPRO), *args],
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=300,
+        check=False,
     )
     return result.stdout + result.stderr
 
