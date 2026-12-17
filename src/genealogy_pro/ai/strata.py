@@ -5,9 +5,11 @@ added; the user approved Strata on 2026-11-10. Strata serves the same OpenAI-com
 the client, the budget and the write guard are shared. Only capability discovery is Strata's own,
 and it is stricter for a reason:
 
-* ``/v1/models`` lists the loaded instances and says nothing about context or vision — it is a
-  routing list, not a catalog;
-* ``/api/engine`` reports the context the app configured for the loaded model;
+* ``/v1/models`` lists the loaded instances and may state each entry's context explicitly
+  (``meta.n_ctx`` or ``context_length``), but says nothing about vision — it is a routing
+  list, not a catalog;
+* ``/api/engine`` reports the context the app configured for the loaded model, and remains
+  authoritative when it states a number;
 * the gateway refuses a picture with HTTP 409 when the instance was started without a vision
   encoder, so vision is answered by *asking the model to look at something*, not by trusting a
   field.
@@ -88,6 +90,13 @@ def base_url_from_env(environ: dict[str, str] | None = None) -> str:
     return url or DEFAULT_BASE_URL
 
 
+def _positive_int(value: object) -> int | None:
+    """A stated number: positive, integer, and not a boolean wearing int's clothes."""
+    if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+        return value
+    return None
+
+
 def _context_from_engine(answer: object) -> int | None:
     """The context length the app configured for the loaded model, e.g. ``128K`` → 131072.
 
@@ -103,8 +112,8 @@ def _context_from_engine(answer: object) -> int | None:
         if not isinstance(entry, dict) or entry.get("id") != "ctx.length":
             continue
         value = entry.get("value")
-        if isinstance(value, int) and value > 0:
-            return value
+        if (stated := _positive_int(value)) is not None:
+            return stated
         if isinstance(value, str):
             match = re.fullmatch(r"(\d+(?:\.\d+)?)([KkMm])?", value.strip())
             if match:
@@ -116,8 +125,23 @@ def _context_from_engine(answer: object) -> int | None:
     return None
 
 
+def _context_from_listing_entry(entry: dict[str, Any]) -> int | None:
+    """The context one ``/v1/models`` entry states explicitly, or None.
+
+    ``meta.n_ctx`` is the loaded runtime window in llama.cpp-style gateways and wins over
+    ``context_length``, which commonly describes the model maximum. Only a positive,
+    non-boolean integer is a statement; anything else is not a report (SPEC §6 §1).
+    """
+    meta = entry.get("meta")
+    if isinstance(meta, dict):
+        stated = _positive_int(meta.get("n_ctx"))
+        if stated is not None:
+            return stated
+    return _positive_int(entry.get("context_length"))
+
+
 def _models_from_listing(answer: object) -> tuple[ModelCapabilities, ...] | None:
-    """Loaded instances from ``/v1/models``: ids, no claimed capabilities."""
+    """Loaded instances from ``/v1/models``: ids and any context the server states."""
     if not isinstance(answer, dict) or not isinstance(answer.get("data"), list):
         return None
     models: list[ModelCapabilities] = []
@@ -127,7 +151,7 @@ def _models_from_listing(answer: object) -> tuple[ModelCapabilities, ...] | None
                 ModelCapabilities(
                     model_id=str(entry["id"]),
                     loaded=True,
-                    context_length=None,
+                    context_length=_context_from_listing_entry(entry),
                     vision=False,
                     embeddings=False,
                 )
@@ -227,8 +251,8 @@ def preflight(
     """Ask a Strata gateway what it is serving. Never raises: degradation is the answer (AD-4).
 
     Three questions, three different sources, because none of them answers the others: the model
-    list says what is loaded, the engine config says how much context it was given, and vision is
-    settled by sending a picture.
+    list says what is loaded (and may state its context), the engine config says how much context
+    it was given, and vision is settled by sending a picture.
     """
     root = (base_url if base_url is not None else base_url_from_env()).rstrip("/")
     channel = transport if transport is not None else HttpTransport()
@@ -261,14 +285,22 @@ def preflight(
             guidance=_SERVER_GUIDANCE,
         )
 
-    context: int | None = None
+    engine_context: int | None = None
+    engine_reason: str | None = None
     notes: list[str] = []
     try:
-        context = _context_from_engine(
+        engine_context = _context_from_engine(
             channel.request("GET", f"{root}/api/engine", timeout=timeout)
         )
     except (AiError, OSError) as error:
-        notes.append(f"context length unknown: /api/engine unreachable ({error})")
+        engine_reason = f"/api/engine unreachable ({error})"
+    if engine_context is None:
+        if engine_reason is None:
+            engine_reason = "/api/engine reported no usable ctx.length"
+        if any(model.context_length is not None for model in listed):
+            notes.append(f"context length read from /v1/models where stated; {engine_reason}")
+        else:
+            notes.append(f"context length unknown: {engine_reason}")
 
     models: list[ModelCapabilities] = []
     for model in listed:
@@ -292,7 +324,9 @@ def preflight(
             ModelCapabilities(
                 model_id=model.model_id,
                 loaded=True,
-                context_length=context,
+                context_length=(
+                    engine_context if engine_context is not None else model.context_length
+                ),
                 vision=vision,
                 embeddings=embeddings,
             )

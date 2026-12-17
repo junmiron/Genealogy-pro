@@ -61,11 +61,12 @@ def stub_strata(
     engine_context: int | None = 8192,
     vision_responses: dict[str, str] | None = None,
     embeddings: set[str] | None = None,
+    listing_entries: list[dict[str, Any]] | None = None,
 ) -> Iterator[str]:
     """A stand-in Strata gateway.
 
     The server answers:
-    - GET /v1/models          -> list of model ids
+    - GET /v1/models          -> list of model ids (or `listing_entries` when given)
     - GET /api/engine         -> context length (or 404 to deny)
     - POST /v1/chat/completions -> vision probe
     - POST /v1/embeddings     -> embeddings probe
@@ -80,7 +81,12 @@ def stub_strata(
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
             if self.path == "/v1/models":
-                self._json({"object": "list", "data": [{"id": mid} for mid in model_ids]})
+                entries = (
+                    listing_entries
+                    if listing_entries is not None
+                    else [{"id": mid} for mid in model_ids]
+                )
+                self._json({"object": "list", "data": entries})
             elif self.path == "/api/engine":
                 if engine_context is None:
                     self.send_error(404)
@@ -272,6 +278,22 @@ def test_preflight_reports_a_capability_blind_server_without_claiming_vision(
     assert "embeddings: none" in printed
     assert "context length unknown" in printed
     assert "vision refused" in printed
+
+
+def test_preflight_reads_context_the_listing_states_when_the_engine_is_silent(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A gateway without /api/engine can still state its window in /v1/models."""
+    with stub_strata(
+        engine_context=None,
+        listing_entries=[{"id": LISTED_MODEL_ID, "meta": {"n_ctx": 65536}}],
+        vision_responses={},
+        embeddings=set(),
+    ) as url:
+        assert main(["ai", "preflight", "--base-url", url, "--timeout", "2"]) == EXIT_OK
+    printed = capsys.readouterr().out
+    assert "listed-model — loaded, 65536 tokens, text only" in printed
+    assert "context length read from /v1/models where stated" in printed
 
 
 def test_preflight_writes_nothing_to_the_database(tmp_path: Path) -> None:

@@ -28,12 +28,14 @@ from genealogy_pro.ai.strata import (
     ENV_BASE_URL,
     _answer_content,
     _context_from_engine,
+    _context_from_listing_entry,
     _models_from_listing,
     _solid_pixel_png,
     base_url_from_env,
     preflight,
     vision_probe,
 )
+from genealogy_pro.ai.transcription import MAX_TRANSCRIPTION_TOKENS, transcription_budget
 
 
 def _png_chunks(data: bytes) -> list[tuple[str, bytes]]:
@@ -57,6 +59,7 @@ class _StrataStub(BaseHTTPRequestHandler):
     """A gateway shaped like Strata: a listing, an engine config, a chat that can or cannot look."""
 
     models: ClassVar[list[str]] = ["q2_0"]
+    listing_entries: ClassVar[list[dict[str, Any]] | None] = None
     engine: ClassVar[dict[str, Any]] = {"expert": [{"id": "ctx.length", "value": "128K"}]}
     engine_unreachable: ClassVar[bool] = False
     vision_reply: ClassVar[str | None] = "Red"
@@ -64,12 +67,12 @@ class _StrataStub(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:  # BaseHTTPRequestHandler API
         if self.path == "/v1/models":
-            self._json(
-                {
-                    "object": "list",
-                    "data": [{"id": m, "object": "model"} for m in type(self).models],
-                }
+            entries = (
+                type(self).listing_entries
+                if type(self).listing_entries is not None
+                else [{"id": m, "object": "model"} for m in type(self).models]
             )
+            self._json({"object": "list", "data": entries})
         elif self.path == "/api/engine":
             if type(self).engine_unreachable:
                 self.send_error(404, "no engine endpoint on this gateway")
@@ -238,6 +241,7 @@ def test_a_gateway_answering_in_an_unknown_shape_is_unavailable_not_assumed_heal
         ({}, None),
         ({"expert": "not a list"}, None),
         ({"expert": [{"id": "ctx.length", "value": 4096}]}, 4096),
+        ({"expert": [{"id": "ctx.length", "value": True}]}, None),
         ({"expert": [{"id": "ctx.length", "value": 0}]}, None),
         ({"expert": [{"id": "ctx.length", "value": "1.5M"}]}, 1572864),
         ({"expert": [{"id": "ctx.length", "value": "128k"}]}, 131072),
@@ -267,6 +271,125 @@ def test_an_unreachable_engine_config_is_reported_as_unknown_context(
     assert result.available
     assert result.note is not None and "context length unknown" in result.note
     assert "/api/engine" in result.note
+
+
+@pytest.mark.parametrize(
+    ("entry", "expected"),
+    [
+        ({"meta": {"n_ctx": 131072}}, 131072),
+        ({"context_length": 262144}, 262144),
+        ({"meta": {"n_ctx": 65536}, "context_length": 262144}, 65536),
+        ({"meta": {"n_ctx": "bad"}, "context_length": 262144}, 262144),
+        ({"meta": {"n_ctx": True}, "context_length": 262144}, 262144),
+        ({"meta": "not a dict", "context_length": 262144}, 262144),
+        ({"context_length": "128K"}, None),
+        ({"context_length": "262144"}, None),
+        ({"context_length": 128.0}, None),
+        ({"context_length": 0}, None),
+        ({"context_length": -1}, None),
+        ({"context_length": True}, None),
+        ({}, None),
+    ],
+)
+def test_a_listing_entry_states_its_context_or_says_nothing(
+    entry: dict[str, Any], expected: int | None
+) -> None:
+    """n_ctx is the loaded window and wins; only a positive non-boolean int is a statement."""
+    assert _context_from_listing_entry(entry) == expected
+
+
+def test_the_listing_context_is_used_when_the_engine_cannot_state_one(
+    server: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_StrataStub, "engine_unreachable", True)
+    monkeypatch.setattr(_StrataStub, "listing_entries", [{"id": "m", "meta": {"n_ctx": 131072}}])
+    result = preflight(server, transport=HttpTransport())
+
+    assert result.models[0].context_length == 131072
+    assert "context length read from /v1/models where stated" in (result.note or "")
+    assert "/api/engine unreachable" in (result.note or "")
+    assert (
+        transcription_budget(result.models[0].context_length).response_reserve
+        == MAX_TRANSCRIPTION_TOKENS
+    )
+
+
+def test_the_listing_context_sizes_the_budget_when_the_engine_is_unreachable(
+    server: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The delta spec's first scenario: 262144 from the listing reaches the reserve."""
+    monkeypatch.setattr(_StrataStub, "engine_unreachable", True)
+    monkeypatch.setattr(_StrataStub, "listing_entries", [{"id": "m", "context_length": 262144}])
+    result = preflight(server, transport=HttpTransport())
+
+    assert result.models[0].context_length == 262144
+    assert "context length read from /v1/models where stated" in (result.note or "")
+    assert (
+        transcription_budget(result.models[0].context_length).response_reserve
+        == MAX_TRANSCRIPTION_TOKENS
+    )
+
+
+def test_an_engine_that_answers_without_a_context_falls_back_to_the_listing(
+    server: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_StrataStub, "engine", {"expert": []})
+    monkeypatch.setattr(_StrataStub, "listing_entries", [{"id": "m", "context_length": 262144}])
+    result = preflight(server, transport=HttpTransport())
+
+    assert result.models[0].context_length == 262144
+    assert "reported no usable ctx.length" in (result.note or "")
+    assert (
+        transcription_budget(result.models[0].context_length).response_reserve
+        == MAX_TRANSCRIPTION_TOKENS
+    )
+
+
+def test_the_engine_context_wins_over_the_listing(
+    server: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_StrataStub, "engine", {"expert": [{"id": "ctx.length", "value": 32768}]})
+    monkeypatch.setattr(
+        _StrataStub, "listing_entries", [{"id": "a", "context_length": 262144}, {"id": "b"}]
+    )
+    result = preflight(server, transport=HttpTransport())
+
+    assert [m.context_length for m in result.models] == [32768, 32768]
+    assert "context length" not in (result.note or "")
+
+
+def test_a_smaller_listing_context_lowers_the_response_reserve(
+    server: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_StrataStub, "engine_unreachable", True)
+    monkeypatch.setattr(_StrataStub, "listing_entries", [{"id": "m", "context_length": 4096}])
+    result = preflight(server, transport=HttpTransport())
+
+    assert result.models[0].context_length == 4096
+    assert transcription_budget(result.models[0].context_length).response_reserve == 1024
+
+
+def test_listing_context_is_kept_per_entry(server: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_StrataStub, "engine_unreachable", True)
+    monkeypatch.setattr(
+        _StrataStub, "listing_entries", [{"id": "a", "meta": {"n_ctx": 65536}}, {"id": "b"}]
+    )
+    result = preflight(server, transport=HttpTransport())
+
+    assert {m.model_id: m.context_length for m in result.models} == {"a": 65536, "b": None}
+
+
+@pytest.mark.parametrize("value", ["128K", 0, -1, True, None])
+def test_a_listing_context_that_is_not_a_positive_integer_is_not_a_context(
+    server: str, monkeypatch: pytest.MonkeyPatch, value: object
+) -> None:
+    entry = {"id": "m"} if value is None else {"id": "m", "context_length": value}
+    monkeypatch.setattr(_StrataStub, "engine_unreachable", True)
+    monkeypatch.setattr(_StrataStub, "listing_entries", [entry])
+    result = preflight(server, transport=HttpTransport())
+
+    assert result.models[0].context_length is None
+    assert "context length unknown" in (result.note or "")
 
 
 def test_a_listing_entry_that_is_not_a_model_is_skipped_not_invented() -> None:
