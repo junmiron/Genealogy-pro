@@ -28,7 +28,14 @@ import struct
 import zlib
 from typing import Any, Final
 
-from .lmstudio import AiError, HttpTransport, ModelCapabilities, Preflight, Transport
+from .lmstudio import (
+    AiError,
+    HttpTransport,
+    ModelCapabilities,
+    Preflight,
+    Transport,
+    _positive_int,
+)
 
 #: Strata's API gateway binds a port when the app starts, so the default is a convention, not a
 #: promise: the real address comes from ``GPRO_STRATA_BASE_URL`` (or ``--base-url``).
@@ -88,13 +95,6 @@ def base_url_from_env(environ: dict[str, str] | None = None) -> str:
     if url.endswith("/v1"):
         url = url[: -len("/v1")]
     return url or DEFAULT_BASE_URL
-
-
-def _positive_int(value: object) -> int | None:
-    """A stated number: positive, integer, and not a boolean wearing int's clothes."""
-    if isinstance(value, int) and not isinstance(value, bool) and value > 0:
-        return value
-    return None
 
 
 def _context_from_engine(answer: object) -> int | None:

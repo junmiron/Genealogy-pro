@@ -218,14 +218,23 @@ class Preflight:
         return None
 
 
+def _positive_int(value: object) -> int | None:
+    """A stated number: positive, integer, and not a boolean wearing int's clothes."""
+    if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+        return value
+    return None
+
+
 def _from_native(entry: object) -> ModelCapabilities | None:
     if not isinstance(entry, dict) or not isinstance(entry.get("id"), str):
         return None
-    context = entry.get("loaded_context_length") or entry.get("max_context_length")
+    context = _positive_int(entry.get("loaded_context_length")) or _positive_int(
+        entry.get("max_context_length")
+    )
     return ModelCapabilities(
         model_id=str(entry["id"]),
         loaded=str(entry.get("state", "")).lower() == "loaded",
-        context_length=context if isinstance(context, int) and context > 0 else None,
+        context_length=context,
         vision=bool(entry.get("mmproj")),
         embeddings=str(entry.get("type", "")).lower() == "embeddings",
     )

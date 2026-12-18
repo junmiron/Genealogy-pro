@@ -330,6 +330,18 @@ def test_the_listing_context_sizes_the_budget_when_the_engine_is_unreachable(
     )
 
 
+def test_the_context_note_comes_before_the_vision_note(
+    server: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The note is one joined string; order is part of what the operator reads."""
+    monkeypatch.setattr(_StrataStub, "engine_unreachable", True)
+    monkeypatch.setattr(_StrataStub, "listing_entries", [{"id": "m", "context_length": 65536}])
+    monkeypatch.setattr(_StrataStub, "vision_reply", None)
+    note = preflight(server, transport=HttpTransport()).note or ""
+
+    assert note.index("context length read") < note.index("vision refused")
+
+
 def test_an_engine_that_answers_without_a_context_falls_back_to_the_listing(
     server: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:

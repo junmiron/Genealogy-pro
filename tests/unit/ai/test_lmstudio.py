@@ -29,6 +29,7 @@ from genealogy_pro.ai.lmstudio import (
     HttpTransport,
     RecordingTransport,
     TokenBudget,
+    _from_native,
     base_url_from_env,
     budget_from_context,
     preflight,
@@ -516,3 +517,13 @@ def test_a_200_that_is_not_json_is_a_protocol_error_not_a_crash(server: str) -> 
     """
     with pytest.raises(AiProtocolError, match="was not JSON"):
         HttpTransport().request("GET", f"{server}/not-json")
+
+
+def test_a_boolean_context_is_not_a_context() -> None:
+    """True is an int in Python; a boolean is not a stated window."""
+    fallback = _from_native(
+        {"id": "m", "loaded_context_length": True, "max_context_length": 131072}
+    )
+    assert fallback is not None and fallback.context_length == 131072
+    only_bool = _from_native({"id": "m", "loaded_context_length": True})
+    assert only_bool is not None and only_bool.context_length is None
