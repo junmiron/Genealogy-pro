@@ -169,3 +169,12 @@ When `/api/engine` states a context length but does not state `engine.running` a
 
 - **WHEN** `/api/engine` reports `ctx.length` 131072 with no `engine.running` and the `/v1/models` entry reports `context_length: 32768`
 - **THEN** preflight reports the model with context length 32768
+
+### Requirement: A generic OpenAI-compatible server is a registered backend
+
+The system SHALL register a backend for any OpenAI-compatible server that reads the model listing, demonstrates vision with the probe image and probes embeddings, without requiring a vendor-specific endpoint. Its address MUST come from its own setting.
+
+#### Scenario: A gateway without a native engine endpoint is usable
+
+- **WHEN** the `openai` backend points at a server that serves `/v1/models`, chat and embeddings but no `/api/engine`
+- **THEN** preflight reports the listed model with the context the listing states and the capabilities the server demonstrated
