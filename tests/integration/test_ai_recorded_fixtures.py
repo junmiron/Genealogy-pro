@@ -412,7 +412,7 @@ def test_a_draft_citing_a_leg_the_window_dropped_is_invented_by_definition(
 
 def test_both_registered_backends_can_be_resolved_and_probed() -> None:
     """The registry is not a promise: every row has a probe the contract tests can drive."""
-    assert set(BACKENDS) == {"lmstudio", "strata"}
+    assert set(BACKENDS) == {"lmstudio", "openai", "strata"}
     for name, backend in BACKENDS.items():
         assert callable(backend.probe), f"{name} is registered with no probe"
     assert resolve_backend("STRATA").name == "strata", "backend names are case-insensitive"

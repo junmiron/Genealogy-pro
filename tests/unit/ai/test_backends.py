@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from genealogy_pro.ai import lmstudio, strata
+from genealogy_pro.ai import lmstudio, openai_compatible, strata
 from genealogy_pro.ai.backends import (
     BACKENDS,
     DEFAULT_BACKEND,
@@ -26,9 +26,10 @@ from genealogy_pro.ai.lmstudio import AiRequestError, Preflight
 
 
 def test_both_shipped_backends_are_registered() -> None:
-    assert sorted(BACKENDS) == ["lmstudio", "strata"]
+    assert sorted(BACKENDS) == ["lmstudio", "openai", "strata"]
     assert BACKENDS["lmstudio"].default_base_url == lmstudio.DEFAULT_BASE_URL
     assert BACKENDS["strata"].default_base_url == strata.DEFAULT_BASE_URL
+    assert BACKENDS["openai"].default_base_url == openai_compatible.DEFAULT_BASE_URL
 
 
 def test_the_default_is_strata_as_now_configured() -> None:
@@ -49,7 +50,7 @@ def test_an_empty_backend_name_is_the_default_not_a_typo() -> None:
     assert resolve_backend("LMStudio").name == "lmstudio"
 
 
-@pytest.mark.parametrize("spelling", ["ollama", "LM Studio", "gpt", "openai"])
+@pytest.mark.parametrize("spelling", ["ollama", "LM Studio", "gpt", "vllm"])
 def test_an_unknown_backend_is_named_as_a_typo_with_the_valid_choices(spelling: str) -> None:
     with pytest.raises(AiRequestError) as error:
         resolve_backend(spelling)

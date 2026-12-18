@@ -4,7 +4,7 @@
 `genealogy_pro.ai` contains local-AI integration used by Genealogy Pro: backend resolution/preflight, LM Studio/Strata clients, transcription, extraction, narrative drafting, and a read-only DB guard for AI-facing operations.
 
 ## Interface
-- Backend selection: `Backend`, `resolve_backend`, `backend_from_env`, `preflight_for`. [`backends.py:*`]
+- Backend selection: `Backend`, `resolve_backend`, `backend_from_env`, `preflight_for`; the generic OpenAI-compatible probe is `openai_compatible.preflight`. [`backends.py:*`, `openai_compatible.py:preflight`]
 - LM Studio/transport: `AiError` family, `Transport`, `HttpTransport`, `RecordingTransport`, `FixtureTransport`, `ModelCapabilities`, `Preflight`, `TokenBudget`, `ChatClient`, `budget_from_context`, `preflight`. [`lmstudio.py:*`]
 - Strata helpers: `base_url_from_env`, `preflight`, `vision_probe`, `probe_embeddings`. [`strata.py:*`]
 - Transcription: `ImagePage`, `TranscriptionSettings`, `Segment`, `TranscriptionAnswer`, `transcription_budget`, `transcribe_image`, `transcribe_page`, `review_band`. [`transcription.py:*`]

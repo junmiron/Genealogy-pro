@@ -19,7 +19,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Final
 
-from genealogy_pro.ai import lmstudio, strata
+from genealogy_pro.ai import lmstudio, openai_compatible, strata
 from genealogy_pro.ai.lmstudio import AiRequestError, Preflight, Transport
 
 #: The backend used when nobody says otherwise. Strata is the default because it is the
@@ -63,6 +63,12 @@ BACKENDS: Final[dict[str, Backend]] = {
         env_var=strata.ENV_BASE_URL,
         default_base_url=strata.DEFAULT_BASE_URL,
         probe=strata.preflight,
+    ),
+    "openai": Backend(
+        name="openai",
+        env_var=openai_compatible.ENV_BASE_URL,
+        default_base_url=openai_compatible.DEFAULT_BASE_URL,
+        probe=openai_compatible.preflight,
     ),
 }
 

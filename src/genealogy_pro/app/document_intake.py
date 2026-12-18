@@ -61,7 +61,7 @@ _IMAGE_SUFFIXES: Final[frozenset[str]] = frozenset(
     {".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff"}
 )
 _VISION_HINTS: Final[tuple[str, ...]] = ("vl", "vision", "llava", "ocr")
-_STRICT_BACKENDS: Final[frozenset[str]] = frozenset({"lmstudio", "strata"})
+_STRICT_BACKENDS: Final[frozenset[str]] = frozenset({"lmstudio", "strata", "openai"})
 
 
 @dataclass(frozen=True, slots=True)
