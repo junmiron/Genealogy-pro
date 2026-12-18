@@ -26,6 +26,7 @@ import os
 import re
 import struct
 import zlib
+from dataclasses import dataclass
 from typing import Any, Final
 
 from .lmstudio import (
@@ -125,6 +126,13 @@ def _context_from_engine(answer: object) -> int | None:
     return None
 
 
+def _listing_fields(entry: dict[str, Any]) -> tuple[int | None, int | None]:
+    """The two context fields one listing entry can state: ``(meta.n_ctx, context_length)``."""
+    meta = entry.get("meta")
+    n_ctx = _positive_int(meta.get("n_ctx")) if isinstance(meta, dict) else None
+    return n_ctx, _positive_int(entry.get("context_length"))
+
+
 def _context_from_listing_entry(entry: dict[str, Any]) -> int | None:
     """The context one ``/v1/models`` entry states explicitly, or None.
 
@@ -132,31 +140,72 @@ def _context_from_listing_entry(entry: dict[str, Any]) -> int | None:
     ``context_length``, which commonly describes the model maximum. Only a positive,
     non-boolean integer is a statement; anything else is not a report (SPEC §6 §1).
     """
-    meta = entry.get("meta")
-    if isinstance(meta, dict):
-        stated = _positive_int(meta.get("n_ctx"))
-        if stated is not None:
-            return stated
-    return _positive_int(entry.get("context_length"))
+    n_ctx, context_length = _listing_fields(entry)
+    return n_ctx if n_ctx is not None else context_length
 
 
-def _models_from_listing(answer: object) -> tuple[ModelCapabilities, ...] | None:
+@dataclass(frozen=True, slots=True)
+class _ListedModel:
+    """One accepted ``/v1/models`` entry: what it reports and the two fields it weighed."""
+
+    capabilities: ModelCapabilities
+    n_ctx: int | None
+    context_length: int | None
+
+
+def _models_from_listing(answer: object) -> tuple[_ListedModel, ...] | None:
     """Loaded instances from ``/v1/models``: ids and any context the server states."""
     if not isinstance(answer, dict) or not isinstance(answer.get("data"), list):
         return None
-    models: list[ModelCapabilities] = []
+    models: list[_ListedModel] = []
     for entry in answer["data"]:
         if isinstance(entry, dict) and isinstance(entry.get("id"), str):
+            n_ctx, context_length = _listing_fields(entry)
             models.append(
-                ModelCapabilities(
-                    model_id=str(entry["id"]),
-                    loaded=True,
-                    context_length=_context_from_listing_entry(entry),
-                    vision=False,
-                    embeddings=False,
+                _ListedModel(
+                    capabilities=ModelCapabilities(
+                        model_id=str(entry["id"]),
+                        loaded=True,
+                        context_length=n_ctx if n_ctx is not None else context_length,
+                        vision=False,
+                        embeddings=False,
+                    ),
+                    n_ctx=n_ctx,
+                    context_length=context_length,
                 )
             )
     return tuple(models)
+
+
+def _engine_is_running(answer: object) -> bool:
+    """A running engine is a typed statement: ``engine.running is True``, not a truthy value."""
+    if not isinstance(answer, dict):
+        return False
+    engine = answer.get("engine")
+    return isinstance(engine, dict) and engine.get("running") is True
+
+
+def _choose_context(
+    listed: _ListedModel, engine_context: int | None, engine_running: bool
+) -> tuple[int | None, str | None]:
+    """The context to report for one model, and its source when it was not the engine.
+
+    A running engine's number is the configured truth. An unconfirmed engine value is a
+    pending setting: the listing's runtime window wins when stated, else the smaller stated
+    value is used, and an engine-only value is kept but named as unconfirmed.
+    """
+    if engine_context is not None and engine_running:
+        return engine_context, None
+    if listed.n_ctx is not None:
+        return listed.n_ctx, "meta.n_ctx"
+    if engine_context is not None and listed.context_length is not None:
+        return (
+            min(engine_context, listed.context_length),
+            "the smaller of /api/engine and context_length",
+        )
+    if engine_context is not None:
+        return engine_context, "unconfirmed /api/engine"
+    return listed.context_length, None
 
 
 def _answer_content(answer: object) -> str | None:
@@ -245,6 +294,28 @@ def probe_embeddings(channel: Transport, root: str, model_id: str, *, timeout: f
     return isinstance(answer, dict) and isinstance(answer.get("data"), list)
 
 
+def _probe_model(
+    channel: Transport, root: str, model_id: str, *, timeout: float
+) -> tuple[bool, bool, list[str]]:
+    """Vision and embeddings for one model, with the notes that explain a refusal."""
+    notes: list[str] = []
+    vision = False
+    try:
+        reply = vision_probe(channel, root, model_id, timeout=timeout)
+    except (AiError, OSError) as error:
+        notes.append(f"{model_id}: vision refused ({error})")
+    else:
+        sees = _VISION_PROBE_EXPECTED in (reply or "").lower()
+        if not sees:
+            notes.append(
+                f"{model_id}: the image request succeeded but the model did not read the "
+                f"probe pixel (answered {reply!r}) — vision not claimed"
+            )
+        vision = sees
+    embeddings = probe_embeddings(channel, root, model_id, timeout=timeout)
+    return vision, embeddings, notes
+
+
 def preflight(
     base_url: str | None = None, *, transport: Transport | None = None, timeout: float = 60.0
 ) -> Preflight:
@@ -286,47 +357,40 @@ def preflight(
         )
 
     engine_context: int | None = None
+    engine_running = False
     engine_reason: str | None = None
     notes: list[str] = []
     try:
-        engine_context = _context_from_engine(
-            channel.request("GET", f"{root}/api/engine", timeout=timeout)
-        )
+        engine_answer = channel.request("GET", f"{root}/api/engine", timeout=timeout)
     except (AiError, OSError) as error:
         engine_reason = f"/api/engine unreachable ({error})"
-    if engine_context is None:
-        if engine_reason is None:
+    else:
+        engine_context = _context_from_engine(engine_answer)
+        engine_running = _engine_is_running(engine_answer)
+        if engine_context is None:
             engine_reason = "/api/engine reported no usable ctx.length"
-        if any(model.context_length is not None for model in listed):
+    if engine_context is None:
+        if any(model.capabilities.context_length is not None for model in listed):
             notes.append(f"context length read from /v1/models where stated; {engine_reason}")
         else:
             notes.append(f"context length unknown: {engine_reason}")
 
     models: list[ModelCapabilities] = []
     for model in listed:
-        vision = False
-        note: str | None = None
-        try:
-            reply = vision_probe(channel, root, model.model_id, timeout=timeout)
-        except (AiError, OSError) as error:
-            note = f"{model.model_id}: vision refused ({error})"
-            notes.append(note)
-        else:
-            sees = _VISION_PROBE_EXPECTED in (reply or "").lower()
-            if not sees:
-                notes.append(
-                    f"{model.model_id}: the image request succeeded but the model did not read the "
-                    f"probe pixel (answered {reply!r}) — vision not claimed"
-                )
-            vision = sees
-        embeddings = probe_embeddings(channel, root, model.model_id, timeout=timeout)
+        model_context, context_source = _choose_context(model, engine_context, engine_running)
+        if engine_context is not None and not engine_running and context_source is not None:
+            notes.append(
+                f"{model.capabilities.model_id}: context {model_context} from {context_source}"
+            )
+        vision, embeddings, probe_notes = _probe_model(
+            channel, root, model.capabilities.model_id, timeout=timeout
+        )
+        notes.extend(probe_notes)
         models.append(
             ModelCapabilities(
-                model_id=model.model_id,
+                model_id=model.capabilities.model_id,
                 loaded=True,
-                context_length=(
-                    engine_context if engine_context is not None else model.context_length
-                ),
+                context_length=model_context,
                 vision=vision,
                 embeddings=embeddings,
             )

@@ -15,11 +15,12 @@ import struct
 import threading
 import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any, ClassVar
 
 import pytest
 
-from genealogy_pro.ai.lmstudio import AiRequestError, HttpTransport
+from genealogy_pro.ai.lmstudio import AiRequestError, HttpTransport, ModelCapabilities
 from genealogy_pro.ai.strata import (
     _PROBE_PNG,
     _VISION_PROBE_EXPECTED,
@@ -27,8 +28,11 @@ from genealogy_pro.ai.strata import (
     DEFAULT_BASE_URL,
     ENV_BASE_URL,
     _answer_content,
+    _choose_context,
     _context_from_engine,
     _context_from_listing_entry,
+    _engine_is_running,
+    _ListedModel,
     _models_from_listing,
     _solid_pixel_png,
     base_url_from_env,
@@ -60,7 +64,10 @@ class _StrataStub(BaseHTTPRequestHandler):
 
     models: ClassVar[list[str]] = ["q2_0"]
     listing_entries: ClassVar[list[dict[str, Any]] | None] = None
-    engine: ClassVar[dict[str, Any]] = {"expert": [{"id": "ctx.length", "value": "128K"}]}
+    engine: ClassVar[dict[str, Any]] = {
+        "engine": {"running": True},
+        "expert": [{"id": "ctx.length", "value": "128K"}],
+    }
     engine_unreachable: ClassVar[bool] = False
     vision_reply: ClassVar[str | None] = "Red"
     embeddings: ClassVar[bool] = False
@@ -360,7 +367,11 @@ def test_an_engine_that_answers_without_a_context_falls_back_to_the_listing(
 def test_the_engine_context_wins_over_the_listing(
     server: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(_StrataStub, "engine", {"expert": [{"id": "ctx.length", "value": 32768}]})
+    monkeypatch.setattr(
+        _StrataStub,
+        "engine",
+        {"engine": {"running": True}, "expert": [{"id": "ctx.length", "value": 32768}]},
+    )
     monkeypatch.setattr(
         _StrataStub, "listing_entries", [{"id": "a", "context_length": 262144}, {"id": "b"}]
     )
@@ -379,6 +390,109 @@ def test_a_smaller_listing_context_lowers_the_response_reserve(
 
     assert result.models[0].context_length == 4096
     assert transcription_budget(result.models[0].context_length).response_reserve == 1024
+
+
+ROOT = Path(__file__).resolve().parents[3]
+
+
+@pytest.mark.parametrize(
+    ("answer", "expected"),
+    [
+        ({"engine": {"running": True}}, True),
+        ({"engine": {"running": False}}, False),
+        ({"engine": {}}, False),
+        ({"engine": {"running": "true"}}, False),
+        ({"expert": []}, False),
+        (None, False),
+    ],
+)
+def test_a_running_engine_is_a_typed_statement(answer: Any, expected: bool) -> None:
+    assert _engine_is_running(answer) == expected
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        {
+            "engine": {
+                "engine": {"running": False},
+                "expert": [{"id": "ctx.length", "value": 131072}],
+            },
+            "listing": [{"id": "m", "context_length": 32768}],
+            "expected": 32768,
+            "note": "the smaller of /api/engine and context_length",
+        },
+        {
+            "engine": {
+                "engine": {"running": False},
+                "expert": [{"id": "ctx.length", "value": 32768}],
+            },
+            "listing": [{"id": "m", "context_length": 262144}],
+            "expected": 32768,
+            "note": "the smaller of /api/engine and context_length",
+        },
+        {
+            "engine": {
+                "engine": {"running": False},
+                "expert": [{"id": "ctx.length", "value": 131072}],
+            },
+            "listing": [{"id": "m", "meta": {"n_ctx": 65536}}],
+            "expected": 65536,
+            "note": "meta.n_ctx",
+        },
+        {
+            "engine": {"expert": [{"id": "ctx.length", "value": 131072}]},
+            "listing": [{"id": "m", "context_length": 32768}],
+            "expected": 32768,
+            "note": "the smaller of /api/engine and context_length",
+        },
+    ],
+    ids=["engine-above-listing", "engine-below-listing", "runtime-window", "no-running-flag"],
+)
+def test_a_pending_engine_context_is_not_trusted_over_the_listing(
+    server: str, monkeypatch: pytest.MonkeyPatch, case: dict[str, Any]
+) -> None:
+    monkeypatch.setattr(_StrataStub, "engine", case["engine"])
+    monkeypatch.setattr(_StrataStub, "listing_entries", case["listing"])
+    result = preflight(server, transport=HttpTransport())
+
+    assert result.models[0].context_length == case["expected"]
+    assert case["note"] in (result.note or "")
+
+
+def test_an_engine_only_value_that_is_pending_is_reported_as_unconfirmed(
+    server: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        _StrataStub,
+        "engine",
+        {"engine": {"running": False}, "expert": [{"id": "ctx.length", "value": 131072}]},
+    )
+    result = preflight(server, transport=HttpTransport())
+
+    assert result.models[0].context_length == 131072
+    assert "unconfirmed /api/engine" in (result.note or "")
+
+
+def test_the_recorded_engine_answer_is_pending_so_the_listing_wins() -> None:
+    """The recorded Strata engine says running is false while it states 128K."""
+    fixture = json.loads((ROOT / "tests/fixtures/llm/strata.json").read_text(encoding="utf-8"))
+    answer = next(
+        call["answer"]
+        for call in fixture["calls"]
+        if str(call.get("url", "")).endswith("/api/engine")
+    )
+    listed = _ListedModel(
+        capabilities=ModelCapabilities(
+            model_id="m", loaded=True, context_length=32768, vision=False, embeddings=False
+        ),
+        n_ctx=None,
+        context_length=32768,
+    )
+
+    assert _engine_is_running(answer) is False
+    assert _context_from_engine(answer) == 131072
+    assert _choose_context(listed, 131072, False)[0] == 32768
 
 
 def test_listing_context_is_kept_per_entry(server: str, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -407,8 +521,9 @@ def test_a_listing_context_that_is_not_a_positive_integer_is_not_a_context(
 def test_a_listing_entry_that_is_not_a_model_is_skipped_not_invented() -> None:
     models = _models_from_listing({"data": [{"id": "ok"}, {"no_id": 1}, "string", None]})
     assert models is not None
-    assert [m.model_id for m in models] == ["ok"]
-    assert models[0].vision is False and models[0].context_length is None
+    assert [m.capabilities.model_id for m in models] == ["ok"]
+    assert models[0].capabilities.vision is False
+    assert models[0].capabilities.context_length is None
 
 
 def test_a_listing_with_no_data_key_is_not_a_listing() -> None:
