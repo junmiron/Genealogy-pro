@@ -18,7 +18,8 @@
 
 ## 3. Check against a real server
 
-- [ ] 3.1 On a live Strata with a model loaded, record what `engine.running` reports and whether `ctx.length` matches the window the server enforces; report the answer in the change and, if `running` is `false` while serving, record that in design.md as a follow-up.
+- [x] 3.1 (closed as deprecated) On a live Strata with a model loaded, record what `engine.running` reports and whether `ctx.length` matches the window the server enforces; report the answer in the change and, if `running` is `false` while serving, record that in design.md as a follow-up.
+  - 2026-12-18: closed without running, deprecated by the generic OpenAI-compatible backend (`add-openai-compatible-backend`): that backend reads the context from the model listing and never asks `/api/engine`, so the check no longer gates the supported path. It would still matter only for a researcher using the `strata` backend against a real Strata app.
   - 2026-12-18: not run. No live Strata is available in this environment; the local gateway is not Strata and has no `/api/engine`. The design's Open Question stays open.
 
 ## 4. Verification

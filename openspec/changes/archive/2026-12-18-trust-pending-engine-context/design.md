@@ -37,3 +37,4 @@ No schema or data change. Behaviour changes only for gateways whose engine answe
 ## Open Questions
 
 - What `engine.running` reports on a live Strata with a loaded model. Task 3.1 answers it; if it is `false` there too, the rule needs a second signal.
+  - 2026-12-18: deprecated, not answered. The generic OpenAI-compatible backend (`add-openai-compatible-backend`) reads context from the listing and does not use `/api/engine`; this question stays relevant only for the `strata` backend against a real Strata app.
