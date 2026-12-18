@@ -384,10 +384,11 @@ def _embed_query(query: str, *, enabled: bool, has_vectors: bool) -> np.ndarray 
     if not enabled or not has_vectors:
         return None
     try:
-        raw = EmbeddingStore().embed(query)
+        store = EmbeddingStore()
+        raw = store.embed(query, role="query")
     except Exception:
         return None
-    return EmbeddingStore.bytes_to_array(raw)
+    return EmbeddingStore.bytes_to_array(raw, dim=store.dim)
 
 
 def hybrid_search(  # noqa: PLR0913
@@ -512,18 +513,26 @@ def index_embeddings(
     *,
     store: EmbeddingStore | None = None,
     limit: int | None = None,
+    reindex: bool = False,
 ) -> dict[str, int]:
     """Fill the embedding BLOB of every source and extract that has none (ADR-034's vector half).
 
     Separate from search on purpose: this is the slow half, it needs the model, and a NULL column is
     the honest way to say "no vector computed yet". A zero vector would read as "maximally unlike
     everything else", which is a claim about the record that nobody actually made.
+
+    ``reindex`` clears the existing vectors first, for a library whose vectors came from another
+    model: two models' vectors are never comparable, so keeping the old rows would just make the
+    vector half quietly useless.
     """
     embedder = store if store is not None else EmbeddingStore()
     conn = connect(db_path)
     written = {"source": 0, "evidence": 0}
     tail = f" LIMIT {int(limit)}" if limit is not None else ""
     try:
+        if reindex:
+            conn.execute("UPDATE source SET embedding = NULL")
+            conn.execute("UPDATE evidence SET embedding = NULL")
         sources = f"SELECT id, title, citation FROM source WHERE embedding IS NULL{tail}"
         for row in conn.execute(sources):
             text = " ".join(part for part in (row["title"], row["citation"]) if part).strip()
@@ -549,6 +558,7 @@ def index_embeddings(
 
 
 __all__ = [
+    "EmbeddingStore",
     "EvidenceItem",
     "RetrievalResult",
     "fts_query",

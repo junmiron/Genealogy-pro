@@ -824,6 +824,11 @@ def _add_retrieval_commands(
         default=None,
         help="index at most this many rows per table (default: every row without a vector)",
     )
+    index.add_argument(
+        "--reindex",
+        action="store_true",
+        help="replace existing vectors first (needed when the embedding model changed)",
+    )
     index.set_defaults(handler=handle_retrieval_index)
 
 

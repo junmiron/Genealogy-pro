@@ -20,8 +20,8 @@ from pathlib import Path
 from typing import Any
 
 from genealogy_pro.app.exit_codes import EXIT_FAILURE, EXIT_OK
-from genealogy_pro.retrieval.embedding_store import EmbeddingStore
-from genealogy_pro.retrieval.engine import RetrievalResult, hybrid_search, index_embeddings
+from genealogy_pro.retrieval import engine as retrieval_engine
+from genealogy_pro.retrieval.engine import RetrievalResult, hybrid_search
 from genealogy_pro.storage.engine import EngineError
 
 
@@ -93,7 +93,10 @@ def handle_retrieval_index(args: argparse.Namespace) -> int:
         return _no_database("retrieval index", db_path)
 
     try:
-        written = index_embeddings(db_path, limit=args.limit)
+        store = retrieval_engine.EmbeddingStore()
+        written = retrieval_engine.index_embeddings(
+            db_path, limit=args.limit, reindex=bool(args.reindex), store=store
+        )
     except (EngineError, sqlite3.Error) as exc:
         print(f"gpro retrieval index: cannot write to {db_path}: {exc}", file=sys.stderr)
         return EXIT_FAILURE
@@ -104,9 +107,13 @@ def handle_retrieval_index(args: argparse.Namespace) -> int:
     print(
         json.dumps(
             {
-                "model": EmbeddingStore.DEFAULT_MODEL,
+                "model": store.model_name,
                 "embedded": written,
-                "note": "rows already carrying a vector were left alone",
+                "note": (
+                    "existing vectors were replaced first"
+                    if args.reindex
+                    else "rows already carrying a vector were left alone"
+                ),
             },
             indent=2,
             ensure_ascii=False,

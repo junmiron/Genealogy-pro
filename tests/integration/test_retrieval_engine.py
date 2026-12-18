@@ -46,8 +46,9 @@ class StubStore(EmbeddingStore):
     def __init__(self, model_name: str = "") -> None:
         self.model_name = model_name
         self._model = None
+        self.dim = EmbeddingStore.DEFAULT_DIM
 
-    def embed(self, text: str) -> bytes:
+    def embed(self, text: str, *, role: str = "passage") -> bytes:
         vector = np.zeros(EmbeddingStore.DEFAULT_DIM, dtype=np.float32)
         for word, dim in CONCEPTS.items():
             if word in text.lower():
@@ -231,6 +232,16 @@ def test_index_embeddings_respects_its_limit(tmp_path: Path) -> None:
     seeded(db)
     written = index_embeddings(db, store=StubStore(), limit=2)
     assert written == {"source": 2, "evidence": 2}
+
+
+def test_a_reindex_replaces_the_vectors_another_model_wrote(tmp_path: Path) -> None:
+    """Vectors from two models cannot be compared, so a re-index replaces them outright."""
+    db = tmp_path / "parish.db"
+    seeded(db)
+    index_embeddings(db, store=StubStore())
+    written = index_embeddings(db, store=StubStore(), reindex=True)
+
+    assert written == {"source": 4, "evidence": 4}
 
 
 def test_a_corpus_without_vectors_never_loads_the_model(
