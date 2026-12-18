@@ -48,6 +48,23 @@ class FakeTransport:
         }
 
 
+class ScriptedTransport:
+    """Answers in order, repeating the last answer once the script runs out."""
+
+    def __init__(self, contents: list[str]) -> None:
+        self.contents = contents
+        self.payloads: list[dict[str, Any]] = []
+
+    def request(self, method: str, url: str, payload: Any = None, timeout: float = 30.0) -> Any:
+        self.payloads.append(payload)
+        content = self.contents.pop(0) if len(self.contents) > 1 else self.contents[0]
+        return {
+            "id": "e1",
+            "model": "m",
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": content}}],
+        }
+
+
 def content_of(record: dict[str, Any]) -> str:
     return json.dumps({"fields": record})
 
@@ -112,6 +129,45 @@ def test_an_invented_name_is_rejected_naming_the_token_and_its_field() -> None:
         extract({"persons": [{"name": "Manuel Froilán", "quote": "no dice"}]})
     message = str(exc.value)
     assert "persons" in message and "Manuel Froilán" in message
+
+
+def test_a_fabricated_citation_is_retried_once_with_the_refusal_as_feedback() -> None:
+    """The model gets one chance to quote the page exactly; the same guard judges the retry."""
+    transport = ScriptedTransport(
+        [
+            content_of({"persons": [{"name": "Manuel Froilan", "quote": "no dice"}]}),
+            content_of({"persons": [{"name": "Maria Ximenez", "quote": "Bautice de Maria"}]}),
+        ]
+    )
+    record = extract_record(
+        ChatClient(transport, "http://stub"),  # type: ignore[arg-type]
+        model="m",
+        transcript=SOURCE,
+        package=CitationPackage.from_text(SOURCE),
+        budget=budget_from_context(8192),
+    )
+
+    assert [p.name for p in record.persons] == ["Maria Ximenez"]
+    assert len(transport.payloads) == 2
+    retry = transport.payloads[1]["messages"][-1]["content"]
+    assert "refused" in retry and "Manuel Froilan" in retry
+    assert "one contiguous span" in retry
+
+
+def test_a_second_refusal_is_still_a_refusal_with_nothing_accepted() -> None:
+    bad = content_of({"persons": [{"name": "Manuel Froilan", "quote": "no dice"}]})
+    transport = ScriptedTransport([bad, bad])
+    with pytest.raises(FabricatedCitationError) as exc:
+        extract_record(
+            ChatClient(transport, "http://stub"),  # type: ignore[arg-type]
+            model="m",
+            transcript=SOURCE,
+            package=CitationPackage.from_text(SOURCE),
+            budget=budget_from_context(8192),
+        )
+
+    assert "refused again after one retry" in str(exc.value)
+    assert len(transport.payloads) == 2
 
 
 def test_case_and_whitespace_differences_are_not_fabrication() -> None:
@@ -311,7 +367,11 @@ def test_an_extraction_cut_at_the_token_ceiling_is_refused_not_half_queued() -> 
     """
 
     class CutTransport:
+        def __init__(self) -> None:
+            self.calls = 0
+
         def request(self, method: str, url: str, payload: Any = None, timeout: float = 30.0) -> Any:
+            self.calls += 1
             return {
                 "id": "e1",
                 "model": "m",
@@ -327,11 +387,13 @@ def test_an_extraction_cut_at_the_token_ceiling_is_refused_not_half_queued() -> 
                 ],
             }
 
+    transport = CutTransport()
     with pytest.raises(AiProtocolError, match="ran out of room at the 1024-token ceiling"):
         extract_record(
-            ChatClient(CutTransport(), "http://stub"),  # type: ignore[arg-type]
+            ChatClient(transport, "http://stub"),  # type: ignore[arg-type]
             model="m",
             transcript=SOURCE,
             package=CitationPackage.from_text(SOURCE),
             budget=budget_from_context(8192),
         )
+    assert transport.calls == 1  # a cut-off answer is not retried

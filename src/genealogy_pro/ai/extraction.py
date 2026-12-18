@@ -184,31 +184,40 @@ def _simple_list(
     return tuple(results)
 
 
-def extract_record(
+@dataclass(frozen=True, slots=True)
+class _ExtractionRun:
+    """What every attempt shares: the model, the page it read, and the budget."""
+
+    model: str
+    transcript: str
+    package: CitationPackage
+    budget: TokenBudget
+
+
+#: Appended for one corrective retry after the citation guard refuses an answer. The guard is
+#: unchanged: the retry only gives the model a chance to quote what the page actually states.
+_RETRY_FEEDBACK: Final[str] = (
+    "Your previous answer was refused: {reason}\n"
+    "Correct it. Every value must be one contiguous span copied verbatim from the TRANSCRIPT, "
+    "including its line breaks; never join words from different lines and never merge separate "
+    "mentions. If a value cannot be quoted as one span, leave it out. Answer with the same JSON "
+    "shape only.\n"
+)
+
+
+def _extract_once(
     client: ChatClient,
-    *,
-    model: str,
-    transcript: str,
-    package: CitationPackage,
-    budget: TokenBudget,
+    messages: list[dict[str, str]],
+    run: _ExtractionRun,
 ) -> ExtractedRecord:
-    """Temperature-0 extraction (SPEC §6 rule 5), validator, and only then a record."""
-    # The citation is supplied so the model knows what it is looking at, and the package is
-    # checked for values, but a quote has to come from the transcript: a proposal is evidence
-    # about this page, and a sentence lifted from the archive's own description is not that.
-    messages = [
-        {
-            "role": "user",
-            "content": f"{_PROMPT}\nTRANSCRIPT:\n{transcript}\nCITATION: {package.text}",
-        }
-    ]
-    answer = client.chat(messages, model=model, budget=budget, temperature=0.0)
+    """One request, validated whole: a refused field refuses the answer."""
+    answer = client.chat(messages, model=run.model, budget=run.budget, temperature=0.0)
     if answer.finish_reason == "length":
         # A cut-off extraction is not a partial record: half a JSON object is not a set of
         # fields, and the fields that happened to parse before the cut would look like the
         # whole page (SPEC 6 rule 2, SPEC 12: no silent degradation).
         raise AiProtocolError(
-            f"the model ran out of room at the {budget.response_reserve}-token ceiling while "
+            f"the model ran out of room at the {run.budget.response_reserve}-token ceiling while "
             "extracting this page; nothing was queued — transcribe the page in smaller sections"
         )
     try:
@@ -225,16 +234,16 @@ def extract_record(
             raise AiProtocolError(f"extraction returned unknown field group {key!r}")
 
     persons = _simple_list(
-        fields, "persons", package=package, source_text=transcript, kind=ExtractedPerson
+        fields, "persons", package=run.package, source_text=run.transcript, kind=ExtractedPerson
     )
     places = _simple_list(
-        fields, "places", package=package, source_text=transcript, kind=ExtractedPlace
+        fields, "places", package=run.package, source_text=run.transcript, kind=ExtractedPlace
     )
     witnesses = _simple_list(
-        fields, "witnesses", package=package, source_text=transcript, kind=ExtractedPerson
+        fields, "witnesses", package=run.package, source_text=run.transcript, kind=ExtractedPerson
     )
     occupations = _simple_list(
-        fields, "occupations", package=package, source_text=transcript, kind=ExtractedPerson
+        fields, "occupations", package=run.package, source_text=run.transcript, kind=ExtractedPerson
     )
 
     raw_dates = fields.get("dates", [])
@@ -247,7 +256,7 @@ def extract_record(
         value = _entry_value(raw, "value", "dates")
         quote = _quote_of(raw, "dates")
         validate_field(
-            ExtractionField("dates", value, quote), package=package, source_text=transcript
+            ExtractionField("dates", value, quote), package=run.package, source_text=run.transcript
         )
         dates.append(ExtractedDate(value=value, quote=quote))
 
@@ -263,10 +272,14 @@ def extract_record(
         child = _entry_value(raw, "to", "relationships")
         quote = _quote_of(raw, "relationships")
         validate_field(
-            ExtractionField("relationships", parent, quote), package=package, source_text=transcript
+            ExtractionField("relationships", parent, quote),
+            package=run.package,
+            source_text=run.transcript,
         )
         validate_field(
-            ExtractionField("relationships", child, quote), package=package, source_text=transcript
+            ExtractionField("relationships", child, quote),
+            package=run.package,
+            source_text=run.transcript,
         )
         relationships.append(
             ExtractedRelationship(kind=kind, parent=parent, child=child, quote=quote)
@@ -280,3 +293,38 @@ def extract_record(
         witnesses=witnesses,
         occupations=occupations,
     )
+
+
+def extract_record(
+    client: ChatClient,
+    *,
+    model: str,
+    transcript: str,
+    package: CitationPackage,
+    budget: TokenBudget,
+) -> ExtractedRecord:
+    """Temperature-0 extraction (SPEC §6 rule 5), validator, one corrective retry, then a record.
+
+    The citation is supplied so the model knows what it is looking at, and the package is
+    checked for values, but a quote has to come from the transcript: a proposal is evidence
+    about this page, and a sentence lifted from the archive's own description is not that.
+    A fabricated citation is the one refusal the model can correct: the retry names the
+    refused values, and the same guard judges the second answer.
+    """
+    messages = [
+        {
+            "role": "user",
+            "content": f"{_PROMPT}\nTRANSCRIPT:\n{transcript}\nCITATION: {package.text}",
+        }
+    ]
+    run = _ExtractionRun(model=model, transcript=transcript, package=package, budget=budget)
+    try:
+        return _extract_once(client, messages, run)
+    except FabricatedCitationError as first:
+        retry = [*messages, {"role": "user", "content": _RETRY_FEEDBACK.format(reason=first)}]
+        try:
+            return _extract_once(client, retry, run)
+        except FabricatedCitationError as second:
+            raise FabricatedCitationError(
+                f"{second} (refused again after one retry; the first refusal was: {first})"
+            ) from second
