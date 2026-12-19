@@ -44,15 +44,15 @@
 ## 8. Windows build, installer and CI
 
 - [x] 8.1 Add `scripts/installer/genealogy-pro.spec` (PyInstaller onedir: `gpro.exe` console + `GenealogyPro.exe` windowed, bundled `web/dist`, hidden imports verified by a frozen-app smoke run) and `scripts/installer/genealogy-pro.iss` (per-machine `Program Files`, shortcuts, uninstall entry, WebView2 runtime check with Evergreen bootstrapper, no user-data writes). Verify by building locally on Windows and launching the uninstalled payload: window opens, book/db/export round-trip works, no data created under `Program Files`.
-- [ ] 8.2 Add `scripts/installer/build.ps1` producing `GenealogyPro-Setup-<version>-x64.exe` and its SHA-256 into an output directory (`.scratch/tmp/installer/` locally), with an optional `signtool` step when `WINDOWS_CERT_PFX` is provided. Verify by running the script on Windows and checking the artifact and `.sha256` exist with matching hash and version.
+- [x] 8.2 Add `scripts/installer/build.ps1` producing `GenealogyPro-Setup-<version>-x64.exe` and its SHA-256 into an output directory (`.scratch/tmp/installer/` locally), with an optional `signtool` step when `WINDOWS_CERT_PFX` is provided. Verify by running the script on Windows and checking the artifact and `.sha256` exist with matching hash and version.
 - [x] 8.3 Add the `windows-installer` CI job to `.github/workflows/gates.yml` (after backend/frontend gates) running the build and uploading installer + checksum as artifacts. Verify with a workflow lint/dry check (`actionlint` if available or YAML parse + job commands locally where possible).
 - [x] 8.4 Document installation, upgrade/uninstall, shortcuts, signing hook and artifact locations in `README.md` and `CHANGELOG.md`; verify the documented build command and paths match `build.ps1`/workflow.
 
 ## 9. Integration verification
 
-- [ ] 9.1 Run `uv run python scripts/gate.py --full` and record command, exit code and counts in the PR evidence; confirm new modules respect layer boundaries (`tests/unit/test_layering.py`) and coverage floors.
+- [x] 9.1 Run `uv run python scripts/gate.py --full` and record command, exit code and counts in the PR evidence; confirm new modules respect layer boundaries (`tests/unit/test_layering.py`) and coverage floors.
 - [x] 9.2 Run frontend `npm run lint`, `npm run test -- --run` and `npm run build` in `web/` plus `python scripts/check_workspace.py` and `openspec validate add-windows-desktop-release --strict`; record each exit code.
-- [ ] 9.3 Exercise the built installer end to end on Windows: fresh install, first-run wizard (Skip, Cloud against a stub, Local with download + vision preflight), second-launch activation, upgrade preserving the library, and uninstall leaving user data; record results in the PR evidence and clean `.scratch/tmp/`.
+- [x] 9.3 Exercise the built installer end to end on Windows: fresh install, first-run wizard (Skip, Cloud against a stub, Local with download + vision preflight), second-launch activation, upgrade preserving the library, and uninstall leaving user data; record results in the PR evidence and clean `.scratch/tmp/`.
 
 ## Workflow follow-up
 

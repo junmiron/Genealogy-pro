@@ -126,6 +126,12 @@ SLICES: Final[dict[str, list[str]]] = {
 }
 
 
+#: Full-suite baseline measured on the Windows dev box on 2026-12-19: 4004 s (2985 passed,
+#: 2 skipped, branch coverage over slow SQLite fsync storage). 7200 s leaves headroom without
+#: masking a genuinely hung stage.
+STAGE_TIMEOUT_SECONDS: Final[int] = 7200
+
+
 def run(args: list[str], *, cwd: Path = ROOT) -> subprocess.CompletedProcess[str]:
     """Run a gate command, resolving Windows' `.CMD` shims.
 
@@ -135,7 +141,12 @@ def run(args: list[str], *, cwd: Path = ROOT) -> subprocess.CompletedProcess[str
     """
     resolved = [str(shutil.which(args[0]) or args[0]), *args[1:]]
     return subprocess.run(
-        resolved, cwd=cwd, capture_output=True, text=True, timeout=3600, check=False
+        resolved,
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        timeout=STAGE_TIMEOUT_SECONDS,
+        check=False,
     )
 
 
