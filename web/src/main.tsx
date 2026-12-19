@@ -5,8 +5,9 @@ import "./styles.css";
 import { ErrorBanner } from "./components/error-banner";
 import { ErrorBoundary } from "./components/error-boundary";
 import { PersonCombobox } from "./components/person-combobox";
+import { AiSetupDialog } from "./components/setup-wizard";
 import { WorkspaceHeader } from "./components/workspace-header";
-import { AiStatus, fetchTree } from "./lib/api";
+import { AiStatus, fetchSetupStatus, fetchTree, type SetupChoice, type SetupStatus } from "./lib/api";
 import { LocaleProvider, useLocale } from "./lib/i18n";
 import { destinationOf, formatRoute, parseRoute } from "./lib/routes";
 import { useWorkspace, workspaceStore } from "./lib/use-workspace";
@@ -34,6 +35,34 @@ export function App() {
   const [aiStatus, setAiStatus] = useState<AiStatus | null>(null);
   const [loadError, setLoadError] = useState("");
   const [dataEpoch, setDataEpoch] = useState(0);
+  const [setupStatus, setSetupStatus] = useState<SetupStatus | null>(null);
+  const [setupChecked, setSetupChecked] = useState(false);
+  const [wizardOpen, setWizardOpen] = useState(false);
+
+  // One read at startup decides whether the first-run wizard replaces the workspace.
+  useEffect(() => {
+    let cancelled = false;
+    fetchSetupStatus()
+      .then((status) => {
+        if (cancelled) return;
+        setSetupStatus(status);
+        setWizardOpen(status.needs_setup);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (!cancelled) setSetupChecked(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  function handleSetupComplete(choice: SetupChoice) {
+    setSetupStatus((prev) =>
+      prev ? { ...prev, setup_choice: choice, needs_setup: false } : prev
+    );
+    workspaceStore.dispatch({ type: "invalidate", prefix: "ai-status" });
+  }
 
   // The URL owns the route: hashchange covers clicks, reload and back/forward.
   useEffect(() => {
@@ -110,39 +139,51 @@ export function App() {
     go({ kind: "person", personId });
   }
 
+  const needsFirstRun = setupStatus?.needs_setup === true;
+  const showWorkspace = setupChecked && !(wizardOpen && needsFirstRun);
+
   return (
     <div className="shell">
       <ErrorBanner message={loadError} />
-      <ErrorBoundary fallbackTitle={t("shell.headerBoundaryTitle")}>
-        <WorkspaceHeader
-          activeTab={activeTab}
-          onSelectTab={handleSelectTab}
-          onTreeChanged={refreshWorkspace}
-        />
-      </ErrorBoundary>
-
-      <PersonCombobox
-        people={knownPeople}
-        recentPersons={recentPersons}
-        value={person}
-        onSelect={(next) => go({ kind: "person", personId: next.id })}
-        onOpen={(next) => go({ kind: "person", personId: next.id })}
+      <AiSetupDialog
+        open={wizardOpen}
+        onClose={() => setWizardOpen(false)}
+        onComplete={handleSetupComplete}
       />
+      {showWorkspace && (
+        <>
+          <ErrorBoundary fallbackTitle={t("shell.headerBoundaryTitle")}>
+            <WorkspaceHeader
+              activeTab={activeTab}
+              onSelectTab={handleSelectTab}
+              onTreeChanged={refreshWorkspace}
+            />
+          </ErrorBoundary>
 
-      <DestinationRouter
-        key={dataEpoch}
-        route={route}
-        person={person}
-        aiStatus={aiStatus}
-        onOpenPersonPage={handleOpenPersonPage}
-        onOpenChain={(claimId) => go({ kind: "claim", claimId })}
-        onRefreshWorkspace={refreshWorkspace}
-        onSelectSection={handleSelectTab}
-        onAiStatusUpdated={(status) => {
-          setAiStatus(status);
-          workspaceStore.dispatch({ type: "setAiStatus", status });
-        }}
-      />
+          <PersonCombobox
+            people={knownPeople}
+            recentPersons={recentPersons}
+            value={person}
+            onSelect={(next) => go({ kind: "person", personId: next.id })}
+            onOpen={(next) => go({ kind: "person", personId: next.id })}
+          />
+
+          <DestinationRouter
+            key={dataEpoch}
+            route={route}
+            person={person}
+            aiStatus={aiStatus}
+            onOpenPersonPage={handleOpenPersonPage}
+            onOpenChain={(claimId) => go({ kind: "claim", claimId })}
+            onRefreshWorkspace={refreshWorkspace}
+            onSelectSection={handleSelectTab}
+            onAiStatusUpdated={(status) => {
+              setAiStatus(status);
+              workspaceStore.dispatch({ type: "setAiStatus", status });
+            }}
+          />
+        </>
+      )}
     </div>
   );
 }

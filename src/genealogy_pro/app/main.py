@@ -8,14 +8,15 @@ database calls :func:`create_app` with a tmp path, and nothing here reaches for
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import APIRouter, FastAPI
 from fastapi.staticfiles import StaticFiles
 
 from genealogy_pro import __version__
+from genealogy_pro.ai.local_runtime.supervisor import active_supervisor
 from genealogy_pro.app.assisted import AssistedSearchManager
 from genealogy_pro.app.errors import register_error_handlers
 from genealogy_pro.app.routes.ai import build_ai_router
@@ -35,6 +36,7 @@ from genealogy_pro.app.routes.research_agent import build_research_agent_router
 from genealogy_pro.app.routes.research_plan import build_research_plan_router
 from genealogy_pro.app.routes.research_runs import build_research_runs_router
 from genealogy_pro.app.routes.review import build_review_router
+from genealogy_pro.app.routes.setup import build_setup_router
 from genealogy_pro.app.routes.tree import build_tree_router
 from genealogy_pro.app.routes.tree_mutations import build_tree_mutations_router
 from genealogy_pro.app.routes.workspace import build_workspace_router
@@ -46,9 +48,19 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Close an open assisted search when the server stops; nothing else outlives the app."""
     yield
     app.state.assisted_sessions.shutdown()
+    supervisor = active_supervisor()
+    closer = getattr(supervisor, "close", None)
+    if callable(closer):
+        closer()
 
 
-def create_app(db_path: Path, *, web_dir: Path | None = None) -> FastAPI:
+def create_app(
+    db_path: Path,
+    *,
+    web_dir: Path | None = None,
+    setup_router: APIRouter | None = None,
+    default_backend_resolver: Callable[[], str] | None = None,
+) -> FastAPI:
     """Build the API over one database file.
 
     Migrating inside the factory is deliberate: `gpro serve` on a fresh clone must not answer from
@@ -79,7 +91,11 @@ def create_app(db_path: Path, *, web_dir: Path | None = None) -> FastAPI:
     app.include_router(build_review_router())
     app.include_router(build_identity_router())
     app.include_router(build_discovery_router())
-    app.include_router(build_ai_router())
+    if default_backend_resolver is not None:
+        app.include_router(build_ai_router(default_backend=default_backend_resolver))
+    else:
+        app.include_router(build_ai_router())
+    app.include_router(setup_router if setup_router is not None else build_setup_router())
     app.include_router(build_chain_router())
     app.include_router(build_tree_router())
     app.include_router(build_conflict_router())

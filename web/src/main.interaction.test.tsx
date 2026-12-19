@@ -1,6 +1,6 @@
 /** The shell has exactly one person control, and its directory is the tree read, not coverage. */
 
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("./lib/api", async (importOriginal) => {
@@ -51,6 +51,11 @@ vi.mock("./lib/api", async (importOriginal) => {
       cached: false,
     }),
     fetchWorkspaceTrees: vi.fn().mockResolvedValue([]),
+    fetchSetupStatus: vi.fn().mockRejectedValue(new Error("setup unavailable")),
+    saveSetupChoice: vi.fn(),
+    saveCloudSetup: vi.fn(),
+    startModelDownload: vi.fn(),
+    cancelModelDownload: vi.fn(),
   };
 });
 
@@ -60,6 +65,10 @@ import { App } from "./main";
 afterEach(() => {
   cleanup();
   window.location.hash = "";
+  vi.clearAllMocks();
+  vi.mocked(api.fetchSetupStatus).mockReset();
+  vi.mocked(api.fetchSetupStatus).mockRejectedValue(new Error("setup unavailable"));
+  vi.mocked(api.saveSetupChoice).mockReset();
 });
 
 describe("App shell", () => {
@@ -67,6 +76,71 @@ describe("App shell", () => {
     render(<App />);
     const controls = await screen.findAllByRole("combobox", { name: "buscar persona" });
     expect(controls).toHaveLength(1);
+  });
+
+  it("gates the workspace behind the first-run wizard until a choice is saved", async () => {
+    const status = {
+      setup_choice: null,
+      needs_setup: true,
+      library_dir: "C:\\Users\\Ada\\Documents\\Genealogy Pro",
+      settings: {
+        schema: 1,
+        setup_choice: null,
+        library_dir: "C:\\Users\\Ada\\Documents\\Genealogy Pro",
+        cloud: { base_url: "", model: "", has_key: false },
+        local: { model_id: null, context: null },
+      },
+      cloud: { base_url: "", model: "", has_key: false },
+      local: { model_id: null, context: null },
+      runtime: {
+        state: "not_installed",
+        backend: null,
+        model_id: null,
+        context: null,
+        port: null,
+        download_entry: null,
+        bytes_received: 0,
+        total_bytes: 0,
+        reason: null,
+        guidance: null,
+      },
+      hardware: {
+        gpus: [],
+        ram_bytes: 0,
+        usable_vram_bytes: 0,
+        usable_gpu: null,
+        note: null,
+      },
+      models: [],
+      recommendation: {
+        default: null,
+        alternatives: [],
+        cpu_opt_in: null,
+        context: 4096,
+        cpu_opt_in_context: 4096,
+        reason: null,
+      },
+    };
+    vi.mocked(api.fetchSetupStatus).mockReset();
+    vi.mocked(api.fetchSetupStatus).mockResolvedValue(status);
+    vi.mocked(api.saveSetupChoice).mockResolvedValue({
+      ...status,
+      setup_choice: "skip",
+      needs_setup: false,
+    });
+    render(<App />);
+
+    expect(await screen.findByRole("dialog", { name: "Configurar la IA" })).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "buscar persona" })).not.toBeInTheDocument();
+    expect(
+      await screen.findByText(/Tus datos genealógicos y documentos se guardan/)
+    ).toBeInTheDocument();
+
+    fireEvent.click(await screen.findByRole("button", { name: /Omitir por ahora/ }));
+    await waitFor(() => expect(api.saveSetupChoice).toHaveBeenCalledWith("skip"));
+    expect(
+      await screen.findByRole("combobox", { name: "buscar persona" })
+    ).toBeInTheDocument();
   });
 
   it("feeds the person directory from the tree read, never from coverage", async () => {

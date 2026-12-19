@@ -29,6 +29,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -749,6 +750,19 @@ SCALE_LAYER_SIZE: int = SCALE_PEOPLE // SCALE_LAYERS
 SCALE_RIVAL_PAIRS: tuple[tuple[int, int], ...] = ((2, 3), (5, 7), (11, 13))
 
 
+@contextmanager
+def _transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
+    """Explicit transaction: ``isolation_level=None`` means ``with conn:`` never begins one."""
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        yield conn
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    else:
+        conn.execute("COMMIT")
+
+
 def _seed_scale_corpus(conn: sqlite3.Connection) -> list[str]:
     people = [f"PER-{index:08d}" for index in range(SCALE_PEOPLE)]
     claims: list[tuple[str, str, str, int, str]] = []
@@ -779,7 +793,7 @@ def _seed_scale_corpus(conn: sqlite3.Connection) -> list[str]:
                 )
             )
 
-    with conn:
+    with _transaction(conn):
         conn.executemany(
             "INSERT INTO person (id, normalized_name, created_at) VALUES (?, ?, ?)",
             [(pid, pid, MOMENT.isoformat()) for pid in people],

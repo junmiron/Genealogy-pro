@@ -40,6 +40,7 @@ from genealogy_pro.app.conflict_commands import (
 )
 from genealogy_pro.app.coverage_commands import DEFAULT_GAP_LIMIT, handle_coverage
 from genealogy_pro.app.db_commands import handle_db_backup, handle_db_init, handle_db_restore
+from genealogy_pro.app.desktop import handle_desktop
 from genealogy_pro.app.draft_commands import DEFAULT_DRAFT_TIMEOUT, handle_ai_draft
 from genealogy_pro.app.exit_codes import (
     EXIT_FAILURE,
@@ -161,6 +162,7 @@ COMMAND_PATHS: Final[frozenset[CommandPath]] = frozenset(
         ("report", "person"),
         ("report", "argument"),
         ("serve",),
+        ("desktop",),
     }
 )
 
@@ -208,6 +210,7 @@ HANDLERS: dict[CommandPath, Handler] = {
     ("ai", "transcribe"): handle_ai_transcribe,
     ("ai", "draft"): handle_ai_draft,
     ("serve",): handle_serve,
+    ("desktop",): handle_desktop,
 }
 
 #: Commands the parser accepts but no handler implements yet. Empty since Task 1.17: every verb in
@@ -1029,6 +1032,16 @@ def build_parser() -> argparse.ArgumentParser:
         "--web-dir",
         default=str(DEFAULT_WEB_DIR),
         help="built SPA to serve (default: %(default)s); the API runs without it",
+    )
+
+    # --- desktop ----------------------------------------------------------------
+    desktop = subparsers.add_parser(
+        "desktop", help="open the native desktop window with the local workspace"
+    )
+    desktop.add_argument(
+        "--web-dir",
+        default=None,
+        help="built SPA to serve (default: bundled or web/dist)",
     )
 
     return parser

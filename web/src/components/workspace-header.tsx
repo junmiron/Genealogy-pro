@@ -8,6 +8,7 @@ import {
 } from "../lib/api";
 import { GedcomStudioModal } from "./gedcom-studio-modal";
 import { ConfirmDialog, Dialog } from "./dialog";
+import { AiSetupDialog } from "./setup-wizard";
 import { DESTINATION_ORDER, DESTINATIONS, destinationOf } from "../lib/routes";
 import { useLocale, type MessageKey } from "../lib/i18n";
 
@@ -37,6 +38,7 @@ export function WorkspaceHeader({
   const [isCreatingTree, setIsCreatingTree] = useState(false);
   const [confirmDeleteTree, setConfirmDeleteTree] = useState<WorkspaceTree | null>(null);
   const [isGedcomModalOpen, setIsGedcomModalOpen] = useState(false);
+  const [isAiSettingsOpen, setIsAiSettingsOpen] = useState(false);
   const [newTreeName, setNewTreeName] = useState("");
   const [newTreeDesc, setNewTreeDesc] = useState("");
   const [selectedPacks, setSelectedPacks] = useState<string[]>(["all"]);
@@ -229,6 +231,14 @@ export function WorkspaceHeader({
           >
             {t("header.importGedcom")}
           </button>
+
+          <button
+            type="button"
+            className="btn-ai-settings"
+            onClick={() => setIsAiSettingsOpen(true)}
+          >
+            {t("setup.configure")}
+          </button>
         </div>
       </div>
 
@@ -401,6 +411,15 @@ export function WorkspaceHeader({
               </div>
             </form>
       </Dialog>
+
+      {/* AI settings / setup re-entry */}
+      <AiSetupDialog
+        open={isAiSettingsOpen}
+        onClose={() => setIsAiSettingsOpen(false)}
+        onComplete={() => {
+          if (onTreeChanged) onTreeChanged();
+        }}
+      />
 
       {/* Import GEDCOM Modal */}
       <GedcomStudioModal

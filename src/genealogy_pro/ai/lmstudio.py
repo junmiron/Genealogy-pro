@@ -83,6 +83,10 @@ class Transport(Protocol):
 class HttpTransport:
     """urllib against the local server. No third-party HTTP, so no new dependency to audit."""
 
+    def __init__(self, headers: dict[str, str] | None = None) -> None:
+        #: Extra request headers (e.g. Authorization for a cloud or managed local backend).
+        self._headers = dict(headers or {})
+
     def request(
         self, method: str, url: str, payload: Json | None = None, timeout: float = 30.0
     ) -> object:
@@ -91,6 +95,8 @@ class HttpTransport:
         request.add_header("accept", "application/json")
         if body is not None:
             request.add_header("content-type", "application/json")
+        for name, value in self._headers.items():
+            request.add_header(name, value)
         try:
             with urlopen(request, timeout=timeout) as response:
                 raw = response.read()

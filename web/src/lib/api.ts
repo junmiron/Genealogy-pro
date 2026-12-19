@@ -1177,6 +1177,165 @@ export async function inspectGedcom(payload: {
   })) as GedcomOperationResponse;
 }
 
+export type SetupGpu = {
+  name: string;
+  vendor: string;
+  dedicated_vram_bytes: number;
+  free_vram_bytes: number | null;
+  driver_version: string | null;
+  cuda_major: number | null;
+  source: string;
+};
+
+export type SetupHardware = {
+  gpus: SetupGpu[];
+  ram_bytes: number;
+  usable_vram_bytes: number;
+  usable_gpu: SetupGpu | null;
+  note: string | null;
+};
+
+export type SetupModelFile = {
+  name: string;
+  role: string;
+  size_bytes: number;
+};
+
+export type SetupModel = {
+  id: string;
+  family: "qwen" | "gemma" | string;
+  display_name: string;
+  repo: string;
+  revision: string;
+  license: string;
+  license_url: string;
+  context: number;
+  total_bytes: number;
+  files: SetupModelFile[];
+  rank: number;
+  cpu_opt_in: boolean;
+  required_vram_bytes: number;
+  fits: boolean;
+};
+
+export type SetupRecommendation = {
+  default: string | null;
+  alternatives: string[];
+  cpu_opt_in: string | null;
+  context: number;
+  cpu_opt_in_context: number;
+  reason: string | null;
+};
+
+export type SetupRuntimeState =
+  | "not_installed"
+  | "runtime_missing"
+  | "downloading"
+  | "starting"
+  | "ready"
+  | "stopped"
+  | "failed";
+
+export type SetupRuntime = {
+  state: SetupRuntimeState | string;
+  backend: string | null;
+  model_id: string | null;
+  context: number | null;
+  port: number | null;
+  download_entry: string | null;
+  bytes_received: number;
+  total_bytes: number;
+  reason: string | null;
+  guidance: string | null;
+};
+
+export type SetupChoice = "local" | "cloud" | "skip";
+
+export type SetupStatus = {
+  setup_choice: SetupChoice | null;
+  needs_setup: boolean;
+  library_dir: string;
+  settings: {
+    schema: number;
+    setup_choice: SetupChoice | null;
+    library_dir: string;
+    cloud: { base_url: string; model: string; has_key: boolean };
+    local: { model_id: string | null; context: number | null };
+  };
+  cloud: { base_url: string; model: string; has_key: boolean };
+  local: { model_id: string | null; context: number | null };
+  runtime: SetupRuntime;
+  hardware: SetupHardware;
+  models: SetupModel[];
+  recommendation: SetupRecommendation;
+};
+
+export type SetupCloudResult = {
+  saved: boolean;
+  setup_choice: "cloud";
+  base_url: string;
+  model: string;
+  has_key: boolean;
+  available: boolean;
+  reason: string | null;
+  guidance: string | null;
+  models: string[];
+};
+
+export async function fetchSetupStatus(refresh = false): Promise<SetupStatus> {
+  const query = refresh ? "?refresh=true" : "";
+  return (await request(`/api/setup/status${query}`)) as SetupStatus;
+}
+
+export async function saveSetupChoice(choice: SetupChoice): Promise<SetupStatus> {
+  return (await request("/api/setup/choice", {
+    method: "PUT",
+    body: JSON.stringify({ choice }),
+  })) as SetupStatus;
+}
+
+export async function saveCloudSetup(payload: {
+  base_url: string;
+  model: string;
+  api_key: string;
+}): Promise<SetupCloudResult> {
+  return (await request("/api/setup/cloud", {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  })) as SetupCloudResult;
+}
+
+export async function fetchSetupModels(
+  refresh = false
+): Promise<Pick<SetupStatus, "hardware" | "models" | "recommendation">> {
+  const query = refresh ? "?refresh=true" : "";
+  return (await request(`/api/setup/models${query}`)) as Pick<
+    SetupStatus,
+    "hardware" | "models" | "recommendation"
+  >;
+}
+
+export async function startModelDownload(
+  entryId: string,
+  licenseConfirmed: boolean
+): Promise<{ started: boolean; runtime: SetupRuntime }> {
+  return (await request("/api/setup/download", {
+    method: "POST",
+    body: JSON.stringify({ entry_id: entryId, license_confirmed: licenseConfirmed }),
+  })) as { started: boolean; runtime: SetupRuntime };
+}
+
+export async function cancelModelDownload(): Promise<{
+  cancelled: boolean;
+  runtime: SetupRuntime;
+}> {
+  return (await request("/api/setup/download", { method: "DELETE" })) as {
+    cancelled: boolean;
+    runtime: SetupRuntime;
+  };
+}
+
+
 export async function importGedcom(payload: {
   file_path?: string;
   gedcom_content?: string;

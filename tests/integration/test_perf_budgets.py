@@ -359,6 +359,7 @@ init_database(source)
 db = connect(source)
 db.row_factory = sqlite3.Row
 with db:
+    db.execute("BEGIN IMMEDIATE")  # isolation_level=None: with db alone does not open one
     db.execute(
         "INSERT INTO provider (id, name, kind, created_at) VALUES (?, ?, ?, ?)",
         ("PRV-0001", "MyHeritage", "trees", STAMP),
@@ -398,6 +399,7 @@ with db:
         " VALUES (?, 'birth', ?, 'hypothesis', ?)",
         [(f"CLM-F{i:06d}", f"PER-{i * 2:08d}", STAMP) for i in range(FAMILIES)],
     )
+    db.execute("COMMIT")
 db.close()
 
 gedcom = Path(sys.argv[3])

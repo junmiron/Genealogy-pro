@@ -174,6 +174,28 @@ missing — no repository named, no scan attached, no calculation stored — is 
 verdict rather than folded into it. A conflict never prints a severity number either: `major` means
 "this blocks proof", `minor` means "worth a look", and the cost is the gate's, spelled in words.
 
+## Windows desktop release
+
+**Install.** Download `GenealogyPro-Setup-<version>-x64.exe` (CI job `windows-installer` uploads the installer and its `.sha256`), or build it locally (below). Run the installer as administrator: it installs per-machine into `C:\Program Files\Genealogy Pro`, creates Start Menu shortcuts (`Genealogy Pro` and `Genealogy Pro (Command Line)`), offers an optional Desktop shortcut and registers an uninstall entry. The installer checks for the WebView2 Evergreen runtime and runs the bundled bootstrapper if it is missing. The app never writes user data under `Program Files`.
+
+**First-run wizard.** The window opens on `Set up AI` / `Configurar la IA` with the data-location notice and library path visible before any choice:
+
+- **Local AI** / **IA local**: shows detected hardware, the recommended Qwen/Gemma vision model with its download size, context and licence. The `Download and use` button stays disabled until you tick the licence confirmation. Progress is shown while downloading, the active download can be cancelled, and a failed start reports its reason and guidance while the workspace stays usable.
+- **Cloud AI** / **IA en la nube**: base URL (HTTPS required except loopback), model and a masked API key. `Save and test` reports reachability without echoing the key; the key is stored DPAPI-protected in `%LOCALAPPDATA%\GenealogyPro\secrets.bin` and is never redisplayed.
+- **Skip for now** / **Omitir por ahora**: persists the choice and opens the workspace. The wizard can be reopened from the header `AI settings` / `Ajustes de IA` button.
+
+The desktop app stores settings, logs, models and the managed llama.cpp runtime under `%LOCALAPPDATA%\GenealogyPro\` and the library under `%USERPROFILE%\Documents\Genealogy Pro\` (details in [src/genealogy_pro/app/README.md](src/genealogy_pro/app/README.md) and [src/genealogy_pro/ai/README.md](src/genealogy_pro/ai/README.md)). Development and CLI defaults are unchanged: `uv run gpro serve` still serves on `127.0.0.1:8765`, and `gpro desktop [--web-dir PATH]` opens the same app in a native WebView2 window on an OS-assigned loopback port.
+
+**Upgrade and uninstall.** Running a newer installer over an existing installation replaces the program files and preserves `%LOCALAPPDATA%\GenealogyPro\` and the library. Uninstalling removes the installed program files and shortcuts and leaves user data (settings, library, models, runtime, logs) in place.
+
+**Build locally.** Prerequisites: `uv`, Node 20/npm and Inno Setup 6 (`ISCC.exe` on `PATH`, in the standard install location, or via `ISCC_PATH`). Run:
+
+```powershell
+pwsh -File scripts/installer/build.ps1
+```
+
+The script runs `npm ci` + `npm run build` in `web/`, PyInstaller (`scripts/installer/genealogy-pro.spec`: `gpro.exe` console CLI + `GenealogyPro.exe` windowed shell with bundled `web/dist`) and Inno Setup (`scripts/installer/genealogy-pro.iss`), then writes `GenealogyPro-Setup-<version>-x64.exe` and its `.sha256` to `.scratch/tmp/installer/` by default. Optional parameters: `-Version`, `-OutputDir`, `-WebView2Bootstrapper`, `-SkipFrontend`. Set `WINDOWS_CERT_PFX` (and `WINDOWS_CERT_PASSWORD` when the PFX needs one) to sign the bundled executables and installer through `signtool`; without a certificate Windows may show a SmartScreen or allow prompt. The `windows-installer` CI job runs this after the backend and frontend gates and uploads the installer + checksum as artifacts.
+
 ## Modern Web Workspace (MyHeritage Local-First Experience)
 
 Run the local web server to launch the full graphical studio:

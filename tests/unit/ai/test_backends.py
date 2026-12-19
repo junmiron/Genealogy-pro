@@ -26,7 +26,7 @@ from genealogy_pro.ai.lmstudio import AiRequestError, Preflight
 
 
 def test_both_shipped_backends_are_registered() -> None:
-    assert sorted(BACKENDS) == ["lmstudio", "openai", "strata"]
+    assert sorted(BACKENDS) == ["cloud", "lmstudio", "local", "openai", "strata"]
     assert BACKENDS["lmstudio"].default_base_url == lmstudio.DEFAULT_BASE_URL
     assert BACKENDS["strata"].default_base_url == strata.DEFAULT_BASE_URL
     assert BACKENDS["openai"].default_base_url == openai_compatible.DEFAULT_BASE_URL

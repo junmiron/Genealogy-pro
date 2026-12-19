@@ -19,8 +19,9 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Final
 
-from genealogy_pro.ai import lmstudio, openai_compatible, strata
+from genealogy_pro.ai import cloud, lmstudio, openai_compatible, strata
 from genealogy_pro.ai.lmstudio import AiRequestError, Preflight, Transport
+from genealogy_pro.ai.local_runtime import supervisor
 
 #: The backend used when nobody says otherwise. Strata is the default because it is the
 #: model we are working with and every fixture in tests/fixtures/llm was recorded from it.
@@ -38,10 +39,15 @@ class Backend:
     #: `probe(root, transport=..., timeout=...) -> Preflight`. Every backend answers the same
     # question with the same report; only the discovery differs.
     probe: Callable[..., Preflight]
+    #: Optional settings-backed address resolver (used by cloud and managed local rows).
+    base_url_resolver: Callable[[Mapping[str, str] | None], str] | None = None
 
     def base_url(self, environ: Mapping[str, str] | None = None) -> str:
         """The configured address, or the default if nothing was configured."""
-        return self._env_base_url(environ if environ is not None else os.environ)
+        source = environ if environ is not None else os.environ
+        if self.base_url_resolver is not None:
+            return self.base_url_resolver(source)
+        return self._env_base_url(source)
 
     def _env_base_url(self, environ: Mapping[str, str]) -> str:
         raw = environ.get(self.env_var)
@@ -69,6 +75,20 @@ BACKENDS: Final[dict[str, Backend]] = {
         env_var=openai_compatible.ENV_BASE_URL,
         default_base_url=openai_compatible.DEFAULT_BASE_URL,
         probe=openai_compatible.preflight,
+    ),
+    "cloud": Backend(
+        name="cloud",
+        env_var=cloud.ENV_BASE_URL,
+        default_base_url=cloud.DEFAULT_BASE_URL,
+        probe=cloud.preflight,
+        base_url_resolver=cloud.base_url_from_sources,
+    ),
+    "local": Backend(
+        name="local",
+        env_var="GPRO_LOCAL_BASE_URL",
+        default_base_url="",
+        probe=supervisor.local_preflight,
+        base_url_resolver=supervisor.local_base_url,
     ),
 }
 

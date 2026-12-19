@@ -21,6 +21,7 @@ starting the server.
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query
@@ -78,7 +79,11 @@ def to_status(backend_name: str, report: Preflight) -> AiStatusModel:
     )
 
 
-def build_ai_router(*, cache_seconds: float = DEFAULT_CACHE_SECONDS) -> APIRouter:
+def build_ai_router(
+    *,
+    cache_seconds: float = DEFAULT_CACHE_SECONDS,
+    default_backend: str | Callable[[], str] = DEFAULT_BACKEND,
+) -> APIRouter:
     """Build the AI status router: one read, no decision, no write.
 
     The cache lives in the closure, not in a module global, so an app built against a stub server
@@ -87,13 +92,19 @@ def build_ai_router(*, cache_seconds: float = DEFAULT_CACHE_SECONDS) -> APIRoute
     router = APIRouter(prefix="/api", tags=["ai"])
     cache: dict[tuple[str, str | None], tuple[float, AiStatusModel]] = {}
 
+    def _default_name() -> str:
+        value = default_backend() if callable(default_backend) else default_backend
+        return (value or DEFAULT_BACKEND).strip().lower()
+
     @router.get("/ai/status", response_model=AiStatusModel)
     def ai_status(
-        backend: Annotated[str | None, Query(description="lmstudio or strata")] = None,
+        backend: Annotated[
+            str | None, Query(description="lmstudio, strata, cloud or local")
+        ] = None,
         base_url: str | None = None,
         refresh: bool = False,
     ) -> AiStatusModel:
-        name = (backend if backend is not None else DEFAULT_BACKEND).strip().lower()
+        name = (backend if backend is not None else _default_name()).strip().lower()
         if name not in BACKENDS:
             known = ", ".join(sorted(BACKENDS))
             raise HTTPException(

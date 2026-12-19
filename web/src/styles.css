@@ -3649,6 +3649,124 @@ button.secondary {
   text-align: center;
 }
 
+/* Desktop setup wizard and AI settings */
+.setup-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 560px;
+}
+
+.setup-notice {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  color: #334155;
+  font-size: 0.9rem;
+}
+
+.setup-library,
+.setup-current {
+  margin: 0;
+  font-size: 0.85rem;
+  color: #475569;
+}
+
+.setup-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.setup-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #fff;
+  color: #0f172a;
+  text-align: left;
+  cursor: pointer;
+}
+
+.setup-choice:hover,
+.setup-choice:focus-visible {
+  border-color: #16a34a;
+  outline: 2px solid #86efac;
+  outline-offset: 1px;
+}
+
+.setup-choice span {
+  font-size: 0.85rem;
+  color: #475569;
+}
+
+.setup-hardware,
+.setup-models,
+.setup-consent,
+.setup-progress,
+.setup-cloud-result {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.setup-model-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.setup-model-meta {
+  display: block;
+  font-size: 0.8rem;
+  color: #475569;
+}
+
+.setup-consent label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 0.9rem;
+}
+
+.setup-cloud-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.setup-cloud-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.9rem;
+}
+
+.setup-cloud-form input {
+  padding: 6px 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+}
+
+.setup-cloud-result {
+  padding: 10px;
+  border-radius: 6px;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+}
+
 
 
 

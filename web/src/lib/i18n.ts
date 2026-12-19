@@ -898,6 +898,116 @@ export const catalog = {
   "treeStudio.male": { es: "Masculino", en: "Male" },
   "treeStudio.female": { es: "Femenino", en: "Female" },
   "treeStudio.createPerson": { es: "Crear Persona", en: "Create Person" },
+
+  // Desktop setup wizard and Settings AI section (add-windows-desktop-release D9).
+  "setup.title": { es: "Configurar la IA", en: "Set up AI" },
+  "setup.settingsTitle": { es: "Ajustes de IA", en: "AI settings" },
+  "setup.configure": { es: "Ajustes de IA", en: "AI settings" },
+  "setup.loading": { es: "Cargando…", en: "Loading…" },
+  "setup.loadError": {
+    es: "No se pudo cargar la configuración de IA.",
+    en: "The AI setup could not be loaded.",
+  },
+  "setup.dataNotice": {
+    es: "Tus datos genealógicos y documentos se guardan en este equipo, en la biblioteca indicada. Solo salen del equipo si eliges IA en la nube y envías contenido a ese proveedor.",
+    en: "Your genealogy data and documents stay on this computer, in the library shown below. They leave the computer only if you choose Cloud AI and send content to that provider.",
+  },
+  "setup.libraryDir": { es: "Biblioteca: {path}", en: "Library: {path}" },
+  "setup.choicePrompt": { es: "¿Cómo quieres usar la IA?", en: "How do you want to use AI?" },
+  "setup.choice.local": { es: "IA local", en: "Local AI" },
+  "setup.choice.localDesc": {
+    es: "Descarga un modelo de código abierto y el motor en este equipo. Tus documentos no salen del equipo.",
+    en: "Download an open model and the engine onto this computer. Your documents never leave it.",
+  },
+  "setup.choice.cloud": { es: "IA en la nube", en: "Cloud AI" },
+  "setup.choice.cloudDesc": {
+    es: "Usa un proveedor externo compatible con OpenAI. El contenido que envíes para analizar sale del equipo hacia ese proveedor.",
+    en: "Use an external OpenAI-compatible provider. Content you send for analysis leaves the computer for that provider.",
+  },
+  "setup.choice.skip": { es: "Omitir por ahora", en: "Skip for now" },
+  "setup.choice.skipDesc": {
+    es: "Trabaja sin IA. Puedes configurarla más tarde desde Ajustes de IA.",
+    en: "Work without AI. You can configure it later from AI settings.",
+  },
+  "setup.back": { es: "Atrás", en: "Back" },
+  "setup.done": { es: "Listo", en: "Done" },
+  "setup.close": { es: "Cerrar", en: "Close" },
+  "setup.hardwareTitle": { es: "Hardware detectado", en: "Detected hardware" },
+  "setup.hardwareNone": {
+    es: "No se detectó una GPU dedicada utilizable; la IA local funcionará en CPU.",
+    en: "No usable dedicated GPU was detected; Local AI will run on the CPU.",
+  },
+  "setup.hardwareVram": { es: "{name} — {vram} de VRAM", en: "{name} — {vram} VRAM" },
+  "setup.ram": { es: "Memoria RAM: {ram}", en: "System memory: {ram}" },
+  "setup.recommended": { es: "Modelo recomendado: {model}", en: "Recommended model: {model}" },
+  "setup.noDefault": {
+    es: "Ningún modelo de la lista encaja con esta GPU. Puedes ejecutar Gemma 3 4B en CPU.",
+    en: "No catalog model fits this GPU. You can run Gemma 3 4B on the CPU.",
+  },
+  "setup.localTitle": { es: "IA local", en: "Local AI" },
+  "setup.localNotice": {
+    es: "El motor y el modelo se descargan en tu carpeta de usuario; el espacio de trabajo y los documentos permanecen en tu biblioteca local.",
+    en: "The engine and model download into your user folder; the workspace and documents stay in your local library.",
+  },
+  "setup.size": { es: "Tamaño de la descarga: {size}", en: "Download size: {size}" },
+  "setup.license": { es: "Licencia: {license}", en: "Licence: {license}" },
+  "setup.context": { es: "Contexto: {context} tokens", en: "Context: {context} tokens" },
+  "setup.consent": {
+    es: "He leído la licencia {license} y confirmo la descarga de {model} ({size}).",
+    en: "I have read the {license} licence and confirm the download of {model} ({size}).",
+  },
+  "setup.download": { es: "Descargar y usar", en: "Download and use" },
+  "setup.downloading": {
+    es: "Descargando {model}: {received} de {total}",
+    en: "Downloading {model}: {received} of {total}",
+  },
+  "setup.cancelDownload": { es: "Cancelar descarga", en: "Cancel download" },
+  "setup.starting": { es: "Iniciando el modelo…", en: "Starting the model…" },
+  "setup.ready": { es: "Modelo listo: {model}", en: "Model ready: {model}" },
+  "setup.stopped": { es: "Descarga cancelada.", en: "Download cancelled." },
+  "setup.failedDetail": {
+    es: "La IA local no está disponible: {reason}",
+    en: "Local AI is not available: {reason}",
+  },
+  "setup.startFailed": {
+    es: "No se pudo iniciar la descarga.",
+    en: "The download could not be started.",
+  },
+  "setup.catalogTitle": { es: "Modelos disponibles", en: "Available models" },
+  "setup.chooseModel": { es: "Elegir modelo", en: "Choose model" },
+  "setup.selected": { es: "Seleccionado", en: "Selected" },
+  "setup.cloudTitle": { es: "Proveedor en la nube", en: "Cloud provider" },
+  "setup.cloudNotice": {
+    es: "Aviso: el proveedor recibe el contenido que envíes para analizar. La clave se guarda cifrada en este equipo y nunca se vuelve a mostrar.",
+    en: "Notice: the provider receives content you send for analysis. The key is stored encrypted on this computer and is never shown again.",
+  },
+  "setup.baseUrl": { es: "URL base (HTTPS)", en: "Base URL (HTTPS)" },
+  "setup.model": { es: "Modelo", en: "Model" },
+  "setup.apiKey": { es: "Clave API", en: "API key" },
+  "setup.apiKeySaved": {
+    es: "Hay una clave guardada en este equipo; no se vuelve a mostrar. Escribe una nueva para reemplazarla.",
+    en: "A key is stored on this computer and is never shown again. Enter a new one to replace it.",
+  },
+  "setup.saveTest": { es: "Guardar y probar", en: "Save and test" },
+  "setup.cloudRequired": {
+    es: "Completa la URL, el modelo y la clave API.",
+    en: "Fill in the base URL, model and API key.",
+  },
+  "setup.saving": { es: "Guardando…", en: "Saving…" },
+  "setup.testOk": {
+    es: "Conexión correcta con {base}. Modelos disponibles: {models}",
+    en: "Connection succeeded to {base}. Available models: {models}",
+  },
+  "setup.testFailed": {
+    es: "No se pudo conectar con {base}: {reason}",
+    en: "Could not connect to {base}: {reason}",
+  },
+  "setup.cloudReachable": { es: "Proveedor disponible", en: "Provider reachable" },
+  "setup.cloudUnreachable": { es: "Proveedor no disponible", en: "Provider unreachable" },
+  "setup.guidance": { es: "Qué hacer: {guidance}", en: "What to do: {guidance}" },
+  "setup.noModels": { es: "El proveedor no devolvió modelos.", en: "The provider returned no models." },
+  "setup.currentChoice": { es: "Modo actual: {choice}", en: "Current mode: {choice}" },
+  "setup.refresh": { es: "Actualizar", en: "Refresh" },
 } satisfies Record<string, { es: string; en: string }>;
 
 export type MessageKey = keyof typeof catalog;
