@@ -176,7 +176,7 @@ verdict rather than folded into it. A conflict never prints a severity number ei
 
 ## Windows desktop release
 
-**Install.** Download `GenealogyPro-Setup-<version>-x64.exe` (CI job `windows-installer` uploads the installer and its `.sha256`), or build it locally (below). Run the installer as administrator: it installs per-machine into `C:\Program Files\Genealogy Pro`, creates Start Menu shortcuts (`Genealogy Pro` and `Genealogy Pro (Command Line)`), offers an optional Desktop shortcut and registers an uninstall entry. The installer checks for the WebView2 Evergreen runtime and runs the bundled bootstrapper if it is missing. The app never writes user data under `Program Files`.
+**Install.** Download `GenealogyPro-Setup-<version>-x64.exe` (CI job `windows-installer` uploads the installer and its `.sha256`), or build it locally (below). Run the installer as administrator: it installs per-machine into `C:\Program Files\Genealogy Pro`, creates Start Menu shortcuts (`Genealogy Pro` and `Genealogy Pro (Command Line)`), offers an optional Desktop shortcut and registers an uninstall entry. The installer checks for the WebView2 Evergreen runtime and runs the bundled bootstrapper if it is missing. The app never writes user data under `Program Files`. For a non-elevated smoke install, pass `/CURRENTUSER /DIR="<writable path>"` to the installer; normal installs remain per-machine under `Program Files`.
 
 **First-run wizard.** The window opens on `Set up AI` / `Configurar la IA` with the data-location notice and library path visible before any choice:
 
