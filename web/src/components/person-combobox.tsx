@@ -80,7 +80,12 @@ export function PersonCombobox({
         }}
       />
       {value && (
-        <button type="button" className="btn-open-person" onClick={() => onOpen?.(value)}>
+        <button
+          type="button"
+          className="btn-open-person"
+          onClick={() => onOpen?.(value)}
+          title={t("person.open", { label: value.label })}
+        >
           {t("person.open", { label: value.label })}
         </button>
       )}
@@ -100,6 +105,11 @@ export function PersonCombobox({
             </li>
           ))}
         </ul>
+      )}
+      {open && options.length === 0 && query.trim() !== "" && (
+        <div className="person-combobox-empty" role="status">
+          {t("person.noMatches")}
+        </div>
       )}
     </div>
   );

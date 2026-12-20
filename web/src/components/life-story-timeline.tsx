@@ -13,15 +13,17 @@ import { ChainPanel } from "./chain-panel";
 
 interface LifeStoryTimelineProps {
   personId?: string;
+  personLabel?: string;
   onOpenPersonPage?: (personId: string) => void;
   onOpenTree?: (personId: string) => void;
 }
 
 export function LifeStoryTimeline({
   personId = "",
+  personLabel = "",
   onOpenTree,
 }: LifeStoryTimelineProps) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const selectedPersonId = personId;
   const [page, setPage] = useState<PersonPage | null>(null);
   const [loading, setLoading] = useState(false);
@@ -99,40 +101,30 @@ export function LifeStoryTimeline({
     }
   }
 
-  // Helper to determine icon and title
+  // Helper to determine icon and title. The monogram keeps the timeline quiet and legible.
   function getEventMeta(event: string) {
     const ev = event.toLowerCase();
-    if (ev.includes("birth") || ev.includes("nacimiento")) {
-      return { icon: "👶", title: t("life.event.birth"), vital: true };
-    }
-    if (ev.includes("baptism") || ev.includes("bautismo")) {
-      return { icon: "⛪", title: t("life.event.baptism"), vital: true };
-    }
-    if (ev.includes("death") || ev.includes("defuncion") || ev.includes("fallecimiento")) {
-      return { icon: "🕊️", title: t("life.event.death"), vital: true };
-    }
-    if (ev.includes("burial") || ev.includes("sepultura")) {
-      return { icon: "🪦", title: t("life.event.burial"), vital: true };
-    }
-    if (ev.includes("marriage") || ev.includes("matrimonio")) {
-      return { icon: "💍", title: t("life.event.marriage"), vital: true };
-    }
-    if (ev.includes("residence") || ev.includes("censo")) {
-      return { icon: "🏡", title: t("life.event.residence"), vital: true };
-    }
-    if (ev.includes("occupation") || ev.includes("profesion")) {
-      return { icon: "💼", title: t("life.event.occupation"), vital: false };
-    }
-    if (ev.includes("migration") || ev.includes("emigra") || ev.includes("inmigra")) {
-      return { icon: "🚢", title: t("life.event.migration"), vital: true };
-    }
-    if (ev.includes("parent_child") || ev.includes("parent")) {
-      return { icon: "👨‍👩‍👧", title: t("life.event.parent"), vital: true };
-    }
-    if (ev.includes("name")) {
-      return { icon: "🔤", title: t("life.event.name"), vital: false };
-    }
-    return { icon: "📜", title: event, vital: false };
+    const title = (() => {
+      if (ev.includes("birth") || ev.includes("nacimiento")) return t("life.event.birth");
+      if (ev.includes("baptism") || ev.includes("bautismo")) return t("life.event.baptism");
+      if (ev.includes("death") || ev.includes("defuncion") || ev.includes("fallecimiento"))
+        return t("life.event.death");
+      if (ev.includes("burial") || ev.includes("sepultura")) return t("life.event.burial");
+      if (ev.includes("marriage") || ev.includes("matrimonio")) return t("life.event.marriage");
+      if (ev.includes("residence") || ev.includes("censo")) return t("life.event.residence");
+      if (ev.includes("occupation") || ev.includes("profesion")) return t("life.event.occupation");
+      if (ev.includes("migration") || ev.includes("emigra") || ev.includes("inmigra"))
+        return t("life.event.migration");
+      if (ev.includes("parent_child") || ev.includes("parent")) return t("life.event.parent");
+      if (ev.includes("name")) return t("life.event.name");
+      return event;
+    })();
+    const vital =
+      !ev.includes("occupation") &&
+      !ev.includes("profesion") &&
+      !ev.includes("name") &&
+      !(title === event);
+    return { icon: (title.trim()[0] ?? "•").toUpperCase(), title, vital };
   }
 
   const birthYear = page?.person.birth_year ?? null;
@@ -178,7 +170,9 @@ export function LifeStoryTimeline({
         <div className="person-picker-group">
           {/* The shell's person control owns selection; this view only reads the context. */}
           <span className="person-context-label">
-            {t("life.ancestor", { name: selectedPersonId || t("life.noneSelected") })}
+            {t("life.ancestor", {
+              name: personLabel || selectedPersonId || t("life.noneSelected"),
+            })}
           </span>
           <button
             type="button"
@@ -199,13 +193,19 @@ export function LifeStoryTimeline({
           {/* Person Hero Header Card */}
           <div className="timeline-person-hero">
             <div className="hero-avatar">
-              {page.person.sex === "M" ? "👨" : page.person.sex === "F" ? "👩" : "👤"}
+              {(page.person.label || page.person.normalized_name || "?")
+                .replace(/\//g, " ")
+                .split(/[\s,]+/)
+                .filter(Boolean)
+                .slice(0, 2)
+                .map((part) => part[0]?.toUpperCase() ?? "")
+                .join("")}
             </div>
             <div className="hero-info">
               <h3 className="hero-name">{page.person.label || page.person.normalized_name}</h3>
               <div className="hero-lifespan">
-                {page.person.birth_year ? page.person.birth_year : "¿?"} —{" "}
-                {page.person.death_year ? page.person.death_year : "¿?"}
+                {page.person.birth_year !== null ? page.person.birth_year : "?"} –{" "}
+                {page.person.death_year !== null ? page.person.death_year : "?"}
                 {page.person.birth_year && page.person.death_year && (
                   <span className="lifespan-duration">
                     {" "}
@@ -222,10 +222,10 @@ export function LifeStoryTimeline({
                     : t("life.unknownLiving")}
                 </span>
                 <span className="pill-witnesses">
-                  📄 {t("life.extracts", { count: page.timeline.witness_count })}
+                  {t("life.extracts", { count: page.timeline.witness_count })}
                 </span>
                 <span className="pill-milestones">
-                  ⭐ {t("life.milestones", { count: page.timeline.entries.length })}
+                  {t("life.milestones", { count: page.timeline.entries.length })}
                 </span>
               </div>
             </div>
@@ -314,17 +314,16 @@ export function LifeStoryTimeline({
                       </div>
 
                       {entry.value && (
-                        <div className="card-location">
-                          <span className="location-pin">📍</span> {entry.value}
+                        <div className="card-location"> {entry.value}
                         </div>
                       )}
 
                       <div className="card-evidence-bar">
                         <span className={getBandBadgeClass(entry.band)}>
-                          {bandWords(entry.band).toUpperCase()}
+                          {bandWords(entry.band, locale).toUpperCase()}
                         </span>
                         <span className="witness-counter">
-                          {witnessWords(entry.evidence_count)}
+                          {witnessWords(entry.evidence_count, locale)}
                         </span>
                         <button
                           type="button"

@@ -2,7 +2,7 @@
 
 Formatting only, and deliberately little of it. The headline is the server's string, unchanged: the
 dashboard's first line is source coverage rather than a person count, and a browser that reworded it
-would put a second voice on the same number. There is no percentage in this file — SPEC §10 bars
+would put a second voice on the same number. There is no percentage in this file - SPEC §10 bars
 presenting a score as a probability, and a coverage ratio dressed as "11% sourced" is that same
 mistake with a friendlier label. "4 of 35" is a count someone can check in the database.
 
@@ -11,13 +11,17 @@ this file only decides the order they appear in.
 */
 
 import type { Coverage, CoverageGap } from "../lib/api";
+import { translate, type Locale } from "./i18n";
 
 /** A person is missing nothing, which is the only case where the list says so. */
-export function gapLine(gap: CoverageGap): string {
+export function gapLine(gap: CoverageGap, locale: Locale = "en"): string {
   if (gap.gaps.length === 0) {
-    return `${gap.label} — no gap`;
+    return translate(locale, "coverage.format.noGap", { label: gap.label });
   }
-  return `${gap.label} — ${gap.gaps.join(", ")}`;
+  return translate(locale, "coverage.format.line", {
+    label: gap.label,
+    gaps: gap.gaps.join(", "),
+  });
 }
 
 /** The cheapest thing to do next, exactly as the server phrased it. */
@@ -37,9 +41,9 @@ export function headlineLine(coverage: Coverage): string {
 }
 
 /** How many people are on the list at all, in words a panel can print next to the headline. */
-export function gapCountLine(coverage: Coverage): string {
+export function gapCountLine(coverage: Coverage, locale: Locale = "en"): string {
   if (coverage.people_with_gaps === 0) {
-    return "no gaps: every person has a source, dates and a place";
+    return translate(locale, "coverage.format.noGaps");
   }
-  return `${coverage.people_with_gaps} person(s) missing something`;
+  return translate(locale, "coverage.format.missing", { count: coverage.people_with_gaps });
 }

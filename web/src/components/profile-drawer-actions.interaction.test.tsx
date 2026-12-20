@@ -63,6 +63,7 @@ describe("ProfileDrawer destructive actions", () => {
     const user = userEvent.setup();
     renderDrawer();
 
+    await user.click(screen.getByRole("tab", { name: "Familia" }));
     await user.click(await screen.findByRole("button", { name: "✕ Desvincular" }));
     expect(api.removeRelationship).not.toHaveBeenCalled();
 

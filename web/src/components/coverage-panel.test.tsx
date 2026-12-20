@@ -7,6 +7,7 @@ button that changes anything, because it decides nothing.
 */
 
 import { renderToString } from "react-dom/server";
+import { LocaleProvider } from "../lib/i18n";
 
 import { describe, expect, it } from "vitest";
 
@@ -47,19 +48,19 @@ describe("the headline", () => {
   });
 
   it("is coverage, not a person count", () => {
-    const markup = renderToString(<CoveragePanel coverage={REPORT} />);
+    const markup = renderToString(<LocaleProvider initialLocale="en"><CoveragePanel coverage={REPORT} /></LocaleProvider>);
     expect(markup).toContain("source coverage: 4 of 35");
     // "35 people" alone would be the count the SPEC says not to lead with.
     expect(markup).not.match(/<h2>35 people/i);
   });
 
   it("contains no percentage, in the headline or anywhere else", () => {
-    const markup = renderToString(<CoveragePanel coverage={REPORT} />);
+    const markup = renderToString(<LocaleProvider initialLocale="en"><CoveragePanel coverage={REPORT} /></LocaleProvider>);
     expect(markup.includes("%")).toBe(false);
   });
 
   it("says plainly when there is nothing loaded", () => {
-    const markup = renderToString(<CoveragePanel coverage={null} />);
+    const markup = renderToString(<LocaleProvider initialLocale="en"><CoveragePanel coverage={null} /></LocaleProvider>);
     expect(markup).toContain("Nothing loaded yet");
   });
 });
@@ -73,7 +74,7 @@ describe("the gap list", () => {
 
   it("puts the next step under each person", () => {
     expect(adviceLines(REPORT.gaps[0]).length).toBe(2);
-    const markup = renderToString(<CoveragePanel coverage={REPORT} />);
+    const markup = renderToString(<LocaleProvider initialLocale="en"><CoveragePanel coverage={REPORT} /></LocaleProvider>);
     expect(markup).toContain("find one primary source");
     expect(markup).toContain("establish the parish or municipality of origin");
   });
@@ -96,7 +97,7 @@ describe("the gap list", () => {
         },
       ],
     };
-    const markup = renderToString(<CoveragePanel coverage={treeOnly} />);
+    const markup = renderToString(<LocaleProvider initialLocale="en"><CoveragePanel coverage={treeOnly} /></LocaleProvider>);
     expect(markup).toContain("A relative from a tree");
     expect(markup).toContain("no_source");
   });
@@ -104,9 +105,9 @@ describe("the gap list", () => {
   it("counts the rows the panel did not show", () => {
     const truncated: Coverage = { ...REPORT, gaps: REPORT.gaps.slice(1) };
     expect(gapCountLine(truncated)).toBe("31 person(s) missing something");
-    const markup = renderToString(<CoveragePanel coverage={truncated} />);
+    const markup = renderToString(<LocaleProvider initialLocale="en"><CoveragePanel coverage={truncated} /></LocaleProvider>);
     // React's server renderer splits the number from the text, so check the two parts.
-    expect(markup).toContain("30<!-- --> more not shown");
+    expect(markup).toContain("30 more not shown");
   });
 
   it("says so when nobody has a gap", () => {
@@ -118,14 +119,14 @@ describe("the gap list", () => {
       people_with_gaps: 0,
       gaps: [],
     };
-    const markup = renderToString(<CoveragePanel coverage={clean} />);
+    const markup = renderToString(<LocaleProvider initialLocale="en"><CoveragePanel coverage={clean} /></LocaleProvider>);
     expect(markup).toContain("Every person in the database has a source");
   });
 });
 
 describe("the panel takes no decisions", () => {
   it("offers no button and no control", () => {
-    const markup = renderToString(<CoveragePanel coverage={REPORT} />);
+    const markup = renderToString(<LocaleProvider initialLocale="en"><CoveragePanel coverage={REPORT} /></LocaleProvider>);
     expect(markup.includes("<button")).toBe(false);
     expect(markup.includes("<input")).toBe(false);
   });

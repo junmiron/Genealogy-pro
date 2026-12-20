@@ -4,6 +4,7 @@ import {
   importGedcom,
   inspectGedcom,
 } from "../lib/api";
+import { useLocale } from "../lib/i18n";
 import { Dialog } from "./dialog";
 
 interface GedcomStudioModalProps {
@@ -20,6 +21,7 @@ export function GedcomStudioModal({
   onImportComplete,
   onRefresh,
 }: GedcomStudioModalProps) {
+  const { t } = useLocale();
   const [filePath, setFilePath] = useState(
     "tests/fixtures/gedcom/myheritage_sample/o3zdwk_0880415ab6qjd250aj39cw_A.ged"
   );
@@ -43,7 +45,7 @@ export function GedcomStudioModal({
       setFileContent(text || "");
     };
     reader.onerror = () => {
-      setError("No se pudo leer el archivo seleccionado.");
+      setError(t("gedcom.fileReadError"));
     };
     reader.readAsText(file, "utf-8");
   }
@@ -61,12 +63,12 @@ export function GedcomStudioModal({
           : { file_path: filePath.trim() };
 
       if (activeMode === "file_upload" && !fileContent.trim()) {
-        setError("Por favor seleccione un archivo .ged primero.");
+        setError(t("gedcom.selectFileFirst"));
         setLoading(false);
         return;
       }
       if (activeMode === "path_input" && !filePath.trim()) {
-        setError("Por favor indique la ruta local del archivo .ged.");
+        setError(t("gedcom.pathRequired"));
         setLoading(false);
         return;
       }
@@ -74,7 +76,7 @@ export function GedcomStudioModal({
       const res = await inspectGedcom(payload);
       setResult(res);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Error inspeccionando archivo GEDCOM");
+      setError(err instanceof Error ? err.message : t("gedcom.inspectError"));
     } finally {
       setLoading(false);
     }
@@ -103,7 +105,7 @@ export function GedcomStudioModal({
         if (onImportComplete) onImportComplete();
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Error importando archivo GEDCOM");
+      setError(err instanceof Error ? err.message : t("gedcom.importError"));
     } finally {
       setLoading(false);
     }
@@ -112,15 +114,11 @@ export function GedcomStudioModal({
   return (
     <Dialog
       open={isOpen}
-      title="📦 Importar Archivo GEDCOM (MyHeritage / FamilySearch / Estándar)"
+      title={t("gedcom.title")}
       onClose={onClose}
     >
         <div className="gedcom-intro-box">
-          <p>
-            Importe árboles genealógicos en formato <strong>GEDCOM 5.5.1</strong> con
-            preservación 100% fiel de <em>vendor tags</em> (MyHeritage, Family Tree Builder,
-            fotografías vinculadas, identificadores <code>_UID</code>).
-          </p>
+          <p>{t("gedcom.intro")}</p>
         </div>
 
         {/* Input Mode Selector */}
@@ -129,22 +127,20 @@ export function GedcomStudioModal({
             type="button"
             className={`mode-tab-btn ${activeMode === "file_upload" ? "active" : ""}`}
             onClick={() => setActiveMode("file_upload")}
-          >
-            📂 Subir Archivo desde tu Equipo (.ged)
+          > {t("gedcom.uploadTab")}
           </button>
           <button
             type="button"
             className={`mode-tab-btn ${activeMode === "path_input" ? "active" : ""}`}
             onClick={() => setActiveMode("path_input")}
-          >
-            💻 Indicar Ruta Local en Disco
+          > {t("gedcom.pathTab")}
           </button>
         </div>
 
         {activeMode === "file_upload" ? (
           <div className="gedcom-file-dropzone">
             <label className="file-input-label">
-              <span>Seleccione archivo .ged:</span>
+              <span>{t("gedcom.selectFile")}</span>
               <input
                 type="file"
                 accept=".ged,.gedcom"
@@ -154,21 +150,23 @@ export function GedcomStudioModal({
             </label>
             {selectedFileName && (
               <div className="file-selected-badge">
-                ✓ Archivo cargado: <strong>{selectedFileName}</strong> (
-                {(fileContent.length / 1024).toFixed(1)} KB)
+                {t("gedcom.fileLoaded", {
+                  name: selectedFileName,
+                  size: (fileContent.length / 1024).toFixed(1),
+                })}
               </div>
             )}
           </div>
         ) : (
           <div className="gedcom-path-input-group">
             <label>
-              <span>Ruta del Archivo GEDCOM:</span>
+              <span>{t("gedcom.pathLabel")}</span>
               <input
                 type="text"
                 className="gedcom-path-field"
                 value={filePath}
                 onChange={(e) => setFilePath(e.target.value)}
-                placeholder="ej. tests/fixtures/gedcom/myheritage_sample/o3zdwk_0880415ab6qjd250aj39cw_A.ged"
+                placeholder={t("gedcom.pathPlaceholder")}
               />
             </label>
           </div>
@@ -184,23 +182,21 @@ export function GedcomStudioModal({
             onClick={handleInspect}
             disabled={loading}
           >
-            {loading ? "Analizando..." : "🔍 Inspeccionar & Diagnosticar (Sin Escribir)"}
+            {loading ? t("gedcom.analyzing") : t("gedcom.inspect")}
           </button>
           <button
             type="button"
             className="btn-secondary"
             onClick={() => handleImport(true)}
             disabled={loading}
-          >
-            🛡️ Simulación (Dry-Run Seguro)
+          > {t("gedcom.dryRun")}
           </button>
           <button
             type="button"
             className="btn-primary"
             onClick={() => handleImport(false)}
             disabled={loading}
-          >
-            📥 Importar al Árbol Activo
+          > {t("gedcom.importAction")}
           </button>
         </div>
 
@@ -210,10 +206,10 @@ export function GedcomStudioModal({
             <div className="report-header">
               <span className={`badge ${result.success ? "badge-success" : "badge-offline"}`}>
                 {result.dry_run
-                  ? "✓ Simulación Exitosa (Sin cambios persistidos)"
+                  ? t("gedcom.successDryRun")
                   : result.success
-                  ? "✓ Importación Completada con Éxito"
-                  : "⚠️ Importación con Observaciones"}
+                  ? t("gedcom.successImport")
+                  : t("gedcom.successWarnings")}
               </span>
               <span className="file-tag">{result.file_name}</span>
             </div>
@@ -221,32 +217,32 @@ export function GedcomStudioModal({
             <div className="report-stats-grid">
               <div className="stat-card">
                 <strong>{result.total_persons}</strong>
-                <span>Personas Detectadas</span>
+                <span>{t("gedcom.statPersons")}</span>
               </div>
               <div className="stat-card">
                 <strong>{result.total_families}</strong>
-                <span>Familias / Vínculos</span>
+                <span>{t("gedcom.statFamilies")}</span>
               </div>
               <div className="stat-card">
                 <strong>{result.total_sources}</strong>
-                <span>Fuentes & Citas</span>
+                <span>{t("gedcom.statSources")}</span>
               </div>
               <div className="stat-card">
                 <strong>{result.warning_count}</strong>
-                <span>Avisos de Reparación</span>
+                <span>{t("gedcom.statWarnings")}</span>
               </div>
             </div>
 
             {/* Counts detail if real import */}
             {Object.keys(result.created_counts).length > 0 && (
               <div className="report-counts-detail">
-                <h4>Detalle de Entidades Procesadas:</h4>
+                <h4>{t("gedcom.detailTitle")}</h4>
                 <ul>
                   {Object.entries(result.created_counts).map(([kind, count]) => (
                     <li key={kind}>
-                      <strong>{kind}:</strong> {count} creados
-                      {result.updated_counts[kind] ? `, ${result.updated_counts[kind]} actualizados` : ""}
-                      {result.reused_counts[kind] ? `, ${result.reused_counts[kind]} reutilizados` : ""}
+                      <strong>{kind}:</strong> {t("gedcom.created", { count })}
+                      {result.updated_counts[kind] ? `, ${t("gedcom.updated", { count: result.updated_counts[kind] })}` : ""}
+                      {result.reused_counts[kind] ? `, ${t("gedcom.reused", { count: result.reused_counts[kind] })}` : ""}
                     </li>
                   ))}
                 </ul>
@@ -256,18 +252,18 @@ export function GedcomStudioModal({
             {/* Findings if any */}
             {result.findings.length > 0 && (
               <div className="report-findings-box">
-                <h4>Observaciones de Formato & Normalización ({result.findings.length}):</h4>
+                <h4>{t("gedcom.findingsTitle", { count: result.findings.length })}</h4>
                 <div className="findings-scroll-list">
                   {result.findings.slice(0, 10).map((f, idx) => (
                     <div key={idx} className={`finding-item finding-${f.severity.toLowerCase()}`}>
                       <span className="finding-badge">{f.code}</span>
                       <span className="finding-msg">{f.message}</span>
-                      {f.line_no && <span className="finding-line">Línea {f.line_no}</span>}
+                      {f.line_no && <span className="finding-line">{t("gedcom.line", { line: f.line_no })}</span>}
                     </div>
                   ))}
                   {result.findings.length > 10 && (
                     <p className="findings-more">
-                      ... y {result.findings.length - 10} observaciones adicionales corregidas automáticamente.
+                      {t("gedcom.moreFindings", { count: result.findings.length - 10 })}
                     </p>
                   )}
                 </div>
@@ -283,8 +279,7 @@ export function GedcomStudioModal({
                     onClose();
                     onRefresh?.();
                   }}
-                >
-                  🌳 Ver Árbol Genealógico Actualizado
+                > {t("gedcom.viewTree")}
                 </button>
               </div>
             )}

@@ -13,6 +13,7 @@ what the model wrote.
 */
 
 import { QueueEntry } from "../lib/api";
+import { useLocale } from "../lib/i18n";
 import { confidenceLabel, corrections, eventLabel, hasReason, pageLabel } from "../lib/queue-format";
 
 export function ProposalCard({
@@ -38,15 +39,16 @@ export function ProposalCard({
   onAccept: () => void;
   onReject: () => void;
 }) {
+  const { t, locale } = useLocale();
   const reasonMissing = !hasReason(note);
-  const page = pageLabel(entry);
+  const page = pageLabel(entry, locale);
   const changed = corrections(entry.proposal, value, eventDate);
 
   return (
     <article className="proposal">
       <div className="proposal-head">
         <strong>{entry.person.label}</strong>
-        <span>{eventLabel(entry)}</span>
+        <span>{eventLabel(entry, locale)}</span>
       </div>
 
       {/* pre-wrap keeps the source's line breaks and tabs: a pasted results table is only
@@ -55,72 +57,70 @@ export function ProposalCard({
 
       {entry.proposal.match_status === "uncertain" && (
         <p className="uncertain-match">
-          Uncertain match
+          {t("proposal.uncertain")}
           {entry.proposal.match_reason ? `: ${entry.proposal.match_reason}` : ""}
         </p>
       )}
 
       <dl className="proposal-meta">
         <div>
-          <dt>Source</dt>
+          <dt>{t("proposal.source")}</dt>
           <dd>{entry.source.citation}</dd>
         </div>
         <div>
-          <dt>Model</dt>
+          <dt>{t("proposal.model")}</dt>
           <dd>
             {entry.proposal.model_id}
             {page ? `, ${page}` : ""}
           </dd>
         </div>
         <div>
-          <dt>Reading confidence</dt>
-          <dd>{confidenceLabel(entry.proposal.confidence)}</dd>
+          <dt>{t("proposal.readingConfidence")}</dt>
+          <dd>{confidenceLabel(entry.proposal.confidence, locale)}</dd>
         </div>
       </dl>
 
       <div className="endorsement">
-        <span>Endorse</span>
+        <span>{t("proposal.endorse")}</span>
         <label>
-          <span>Value</span>
+          <span>{t("proposal.value")}</span>
           <input
             type="text"
             value={value}
             onChange={(event) => onValue(event.target.value)}
-            aria-label={`Value to endorse for ${entry.person.label}`}
+            aria-label={t("proposal.valueAria", { name: entry.person.label })}
           />
         </label>
         <label>
-          <span>Date</span>
+          <span>{t("proposal.date")}</span>
           <input
             type="text"
             value={eventDate}
             onChange={(event) => onEventDate(event.target.value)}
-            aria-label="Date to endorse"
+            aria-label={t("proposal.dateAria")}
           />
         </label>
-        {changed && (
-          <span className="hint">corrected before accepting; the model's words stay above</span>
-        )}
+        {changed && <span className="hint">{t("proposal.correctedHint")}</span>}
       </div>
 
       <label className="reason">
-        <span>Why — in your own words</span>
+        <span>{t("proposal.why")}</span>
         <textarea
           value={note}
           onChange={(event) => onNote(event.target.value)}
-          placeholder="What did you check, and against what?"
+          placeholder={t("proposal.whyPlaceholder")}
         />
       </label>
 
       <div className="actions">
         <button type="button" disabled={reasonMissing || busy} onClick={onAccept}>
-          Accept as evidence
+          {t("proposal.accept")}
         </button>
         <button type="button" disabled={reasonMissing || busy} onClick={onReject}>
-          Reject
+          {t("proposal.reject")}
         </button>
-        {busy && <span className="busy">deciding…</span>}
-        {reasonMissing && !busy && <span className="hint">a reason is required</span>}
+        {busy && <span className="busy">{t("proposal.deciding")}</span>}
+        {reasonMissing && !busy && <span className="hint">{t("proposal.reasonRequired")}</span>}
       </div>
     </article>
   );

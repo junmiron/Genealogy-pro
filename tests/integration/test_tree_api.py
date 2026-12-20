@@ -57,6 +57,31 @@ def test_the_api_returns_the_tree_the_library_built(client) -> None:
     assert body["discovered_nodes"] == library.discovered_nodes
 
 
+def test_the_people_directory_lists_live_people_and_filters_them(client) -> None:
+    """The workspace picker reads the people directory, never the coverage report."""
+    http, db_path, root = client
+
+    body = http.get("/api/persons").json()
+    assert any(entry["id"] == root and entry["label"] == "Aurora Outeiro" for entry in body)
+
+    filtered = http.get("/api/persons", params={"q": "aurora"}).json()
+    assert [entry["id"] for entry in filtered] == [root]
+
+    by_id = http.get("/api/persons", params={"q": root}).json()
+    assert [entry["id"] for entry in by_id] == [root]
+
+    limited = http.get("/api/persons", params={"limit": 1}).json()
+    assert len(limited) == 1
+
+    conn = connect(db_path)
+    conn.execute(
+        "UPDATE person SET tombstoned_at = '2026-01-01T00:00:00+00:00' WHERE id = ?", (root,)
+    )
+    conn.commit()
+    conn.close()
+    assert http.get("/api/persons", params={"q": "aurora"}).json() == []
+
+
 def test_the_person_page_states_the_living_verdict_and_who_made_it(client) -> None:
     """A redaction the screen cannot explain is a redaction nobody can trust (AD-13, SPEC 4).
 

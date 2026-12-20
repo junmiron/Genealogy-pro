@@ -213,7 +213,7 @@ export function CustomSourcesPanel() {
               <span>{t("sources.recordTypes")}</span>
               <input
                 type="text"
-                placeholder="civil, parish, immigration, census"
+                placeholder={t("sources.recordTypesPlaceholder")}
                 value={recordTypes}
                 onChange={(e) => setRecordTypes(e.target.value)}
               />

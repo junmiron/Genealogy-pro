@@ -7,6 +7,7 @@ dependency (SPEC §12).
 */
 
 import { renderToString } from "react-dom/server";
+import { LocaleProvider } from "../lib/i18n";
 
 import { describe, expect, it } from "vitest";
 
@@ -54,7 +55,7 @@ const TIMELINE: Timeline = {
 };
 
 describe("the tree panel", () => {
-  const html = renderToString(<TreePanel tree={TREE} onOpenChain={() => {}} />);
+  const html = renderToString(<LocaleProvider initialLocale="en"><TreePanel tree={TREE} onOpenChain={() => {}} /></LocaleProvider>);
 
   it("states the floor the lines were drawn at", () => {
     expect(html).toContain("lines drawn at: highly likely or better");
@@ -93,7 +94,7 @@ describe("the tree panel", () => {
 });
 
 describe("the timeline panel", () => {
-  const html = renderToString(<TimelinePanel timeline={TIMELINE} onOpenChain={() => {}} />);
+  const html = renderToString(<LocaleProvider initialLocale="en"><TimelinePanel timeline={TIMELINE} onOpenChain={() => {}} /></LocaleProvider>);
 
   it("shows the dated conclusions with their band and witnesses", () => {
     expect(html).toContain("1884-01-03 — proven, 1 document behind it");

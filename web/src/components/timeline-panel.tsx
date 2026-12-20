@@ -10,6 +10,7 @@ computed (SPEC §6 rule 5, ADR-019).
 */
 
 import { Timeline } from "../lib/api";
+import { useLocale } from "../lib/i18n";
 import { timelineLabel } from "../lib/tree-format";
 
 export function TimelinePanel({
@@ -19,17 +20,18 @@ export function TimelinePanel({
   timeline: Timeline;
   onOpenChain: (claimId: string) => void;
 }) {
+  const { t, locale } = useLocale();
   return (
     <section className="timeline">
-      <h2>Chronology</h2>
+      <h2>{t("timelinePanel.title")}</h2>
 
-      {timeline.entries.length === 0 && <p className="empty">no dated conclusion for this person yet</p>}
+      {timeline.entries.length === 0 && <p className="empty">{t("timelinePanel.empty")}</p>}
 
       <ol>
         {timeline.entries.map((entry) => (
           <li key={entry.claim_id}>
             <button type="button" onClick={() => onOpenChain(entry.claim_id)}>
-              {timelineLabel(entry)}
+              {timelineLabel(entry, locale)}
             </button>
           </li>
         ))}
@@ -37,12 +39,12 @@ export function TimelinePanel({
 
       {timeline.undated.length > 0 && (
         <div className="undated">
-          <strong>no date on these:</strong>
+          <strong>{t("timelinePanel.undated")}</strong>
           <ul>
             {timeline.undated.map((entry) => (
               <li key={entry.claim_id}>
                 <button type="button" onClick={() => onOpenChain(entry.claim_id)}>
-                  {timelineLabel(entry)}
+                  {timelineLabel(entry, locale)}
                 </button>
               </li>
             ))}
@@ -52,12 +54,12 @@ export function TimelinePanel({
 
       {timeline.rejected.length > 0 && (
         <div className="rejected">
-          <strong>decided against, not on the line:</strong>
+          <strong>{t("timelinePanel.rejected")}</strong>
           <ul>
             {timeline.rejected.map((entry) => (
               <li key={entry.claim_id}>
                 <button type="button" onClick={() => onOpenChain(entry.claim_id)}>
-                  {timelineLabel(entry)}
+                  {timelineLabel(entry, locale)}
                 </button>
               </li>
             ))}
@@ -66,7 +68,9 @@ export function TimelinePanel({
       )}
 
       <p className="witness-count">
-        {`${timeline.witness_count} distinct ${timeline.witness_count === 1 ? "extract" : "extracts"} behind the chronology`}
+        {timeline.witness_count === 1
+          ? t("timelinePanel.witnessOne")
+          : t("timelinePanel.witnessMany", { count: timeline.witness_count })}
       </p>
     </section>
   );

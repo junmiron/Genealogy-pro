@@ -7,7 +7,7 @@ vi.mock("../lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../lib/api")>();
   return {
     ...actual,
-    fetchCoverage: vi.fn().mockRejectedValue(new Error("cobertura caída")),
+    fetchPeopleDirectory: vi.fn().mockRejectedValue(new Error("directorio caído")),
   };
 });
 
@@ -16,6 +16,6 @@ import { TreeStudio } from "./tree-studio";
 describe("TreeStudio error state", () => {
   it("shows a failed people read", async () => {
     render(<TreeStudio onOpenPersonPage={() => {}} />);
-    expect(await screen.findByRole("alert")).toHaveTextContent("cobertura caída");
+    expect(await screen.findByRole("alert")).toHaveTextContent("directorio caído");
   });
 });

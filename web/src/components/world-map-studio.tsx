@@ -7,9 +7,11 @@ import {
   WorldMapData,
 } from "../lib/api";
 import { useLocale } from "../lib/i18n";
+import { eventWords } from "../lib/tree-format";
 
 interface WorldMapStudioProps {
   personId?: string;
+  personLabel?: string;
   onOpenPersonPage?: (personId: string) => void;
   onOpenTimeline?: (personId: string) => void;
 }
@@ -47,10 +49,11 @@ const CONTINENTS_PATHS = [
 
 export function WorldMapStudio({
   personId = "",
+  personLabel = "",
   onOpenPersonPage,
   onOpenTimeline,
 }: WorldMapStudioProps) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const [data, setData] = useState<WorldMapData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -183,12 +186,22 @@ export function WorldMapStudio({
 
   function getEventIcon(eventType: string) {
     const ev = eventType.toLowerCase();
-    if (ev.includes("birth") || ev.includes("nacimiento")) return "👶";
-    if (ev.includes("death") || ev.includes("defuncion")) return "🕊️";
-    if (ev.includes("marriage") || ev.includes("matrimonio")) return "💍";
-    if (ev.includes("residence") || ev.includes("censo")) return "🏡";
-    if (ev.includes("migration") || ev.includes("inmigra")) return "🚢";
-    return "📜";
+    if (ev.includes("birth") || ev.includes("nacimiento")) {
+      return t("map.filter.birth").trim().slice(0, 1).toUpperCase();
+    }
+    if (ev.includes("death") || ev.includes("defuncion")) {
+      return t("map.filter.death").trim().slice(0, 1).toUpperCase();
+    }
+    if (ev.includes("marriage") || ev.includes("matrimonio")) {
+      return t("map.filter.marriage").trim().slice(0, 1).toUpperCase();
+    }
+    if (ev.includes("residence") || ev.includes("censo")) {
+      return t("map.filter.residence").trim().slice(0, 1).toUpperCase();
+    }
+    if (ev.includes("migration") || ev.includes("inmigra")) {
+      return t("map.filter.migration").trim().slice(0, 1).toUpperCase();
+    }
+    return "•";
   }
 
   return (
@@ -203,7 +216,9 @@ export function WorldMapStudio({
         {/* Person context comes from the shell's one control; this view shows what it selected. */}
         <div className="map-selector-group">
           <span className="map-person-context">
-            {t("map.lineage", { name: selectedPersonId || t("map.allAncestors") })}
+            {t("map.lineage", {
+              name: personLabel || selectedPersonId || t("map.allAncestors"),
+            })}
           </span>
         </div>
       </div>
@@ -550,6 +565,7 @@ export function WorldMapStudio({
                 type="button"
                 className="btn-modal-close"
                 onClick={() => setSelectedPlace(null)}
+                aria-label={t("dialog.close")}
               >
                 ✕
               </button>
@@ -564,7 +580,7 @@ export function WorldMapStudio({
                     <div className="event-details">
                       <strong>{ev.person_name}</strong>
                       <span className="event-tag">
-                        {(ev.event_type || "").toUpperCase()} ·{" "}
+                        {eventWords(ev.event_type, locale).toUpperCase()} ·{" "}
                         {ev.date_str || (ev.anchor_year ? t("map.year", { year: ev.anchor_year }) : t("map.unknownDate"))}
                       </span>
                     </div>

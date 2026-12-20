@@ -7,13 +7,27 @@ guess made here.
 */
 
 import { Tree, TreeLink, UnprovenLink } from "../lib/api";
-import { bandWords, contestedLines, edgeLabel, gapLabel, labelsOf, truncationNote } from "../lib/tree-format";
+import { useLocale } from "../lib/i18n";
+import {
+  bandWords,
+  contestedLines,
+  edgeLabel,
+  gapLabel,
+  labelsOf,
+  relationLabel,
+  truncationNote,
+} from "../lib/tree-format";
 
 /** One line, one door: the edge itself opens the chain of the conclusion drawn there. When a line
  * merged several claims, the extra ones are still listed -- a chain is per conclusion, and hiding
  * the second claim would hide evidence (SPEC §4).
  */
-function chainDoor(claims: string[], onOpenChain: (claimId: string) => void, label: string) {
+function chainDoor(
+  claims: string[],
+  onOpenChain: (claimId: string) => void,
+  label: string,
+  alsoClaim: (index: number) => string
+) {
   return (
     <>
       <button type="button" onClick={() => onOpenChain(claims[0])}>
@@ -23,7 +37,7 @@ function chainDoor(claims: string[], onOpenChain: (claimId: string) => void, lab
         <span className="more-chains">
           {claims.slice(1).map((claimId, index) => (
             <button type="button" key={claimId} onClick={() => onOpenChain(claimId)}>
-              {`also claim ${index + 2}`}
+              {alsoClaim(index + 2)}
             </button>
           ))}
         </span>
@@ -33,44 +47,51 @@ function chainDoor(claims: string[], onOpenChain: (claimId: string) => void, lab
 }
 
 export function TreePanel({ tree, onOpenChain }: { tree: Tree; onOpenChain: (claimId: string) => void }) {
+  const { t, locale } = useLocale();
   const labels = labelsOf(tree.nodes);
 
   return (
     <section className="tree">
       <p className="tree-floor">
-        {`lines drawn at: ${bandWords(tree.band_floor)} or better · ${tree.generations} generations each way`}
+        {t("treePanel.floor", {
+          band: bandWords(tree.band_floor, locale),
+          generations: tree.generations,
+        })}
       </p>
 
-      {tree.truncated && <p className="truncated">{truncationNote(tree)}</p>}
+      {tree.truncated && <p className="truncated">{truncationNote(tree, locale)}</p>}
       {tree.retired_endpoints.length > 0 && (
         <p className="retired">
-          {`${tree.retired_endpoints.length} line(s) end in a retired record: ${tree.retired_endpoints.join(", ")}`}
+          {t("treePanel.retired", {
+            count: tree.retired_endpoints.length,
+            ids: tree.retired_endpoints.join(", "),
+          })}
         </p>
       )}
 
       {tree.nodes.map((node) => (
         <div key={node.person_id} className={`tree-node gen-${node.generation}`}>
           <span className="tree-name">{node.label}</span>
-          <span className="tree-relation">{node.relation}</span>
+          <span className="tree-relation">{relationLabel(node.relation, locale)}</span>
           {node.birth_year !== null && <span className="tree-years">{node.birth_year}</span>}
-          {node.contested && <span className="contested">contested parentage</span>}
+          {node.contested && <span className="contested">{t("treePanel.contested")}</span>}
           {node.caveat !== "" && <span className="caveat">{node.caveat}</span>}
         </div>
       ))}
 
-      {tree.links.length === 0 && (
-        <p className="empty">no lineage conclusion reaches this person yet</p>
-      )}
+      {tree.links.length === 0 && <p className="empty">{t("treePanel.empty")}</p>}
 
       {tree.links.map((link: TreeLink) => (
         <p key={`${link.child_id}-${link.parent_id}`} className={link.dashed ? "edge dashed" : "edge"}>
-          {chainDoor(link.claim_ids, onOpenChain, edgeLabel(link, labels))}
+          {chainDoor(link.claim_ids, onOpenChain, edgeLabel(link, labels, locale), (index) =>
+            t("treePanel.alsoClaim", { index })
+          )}
         </p>
       ))}
 
       {contestedLines(tree, labels).length > 0 && (
         <div className="contested-panel">
-          <h3>Competing parentage</h3>
+          <h3>{t("treePanel.competing")}</h3>
           <ul>
             {contestedLines(tree, labels).map((line) => (
               <li key={line}>{line}</li>
@@ -81,11 +102,13 @@ export function TreePanel({ tree, onOpenChain }: { tree: Tree; onOpenChain: (cla
 
       {tree.unproven.length > 0 && (
         <div className="gap-panel">
-          <h3>Asserted but not supported by the evidence</h3>
+          <h3>{t("treePanel.unprovenTitle")}</h3>
           <ul>
             {tree.unproven.map((gap: UnprovenLink) => (
               <li key={`${gap.child_id}-${gap.parent_id}-${gap.reason_code}`}>
-                {chainDoor(gap.claim_ids, onOpenChain, gapLabel(gap))}
+                {chainDoor(gap.claim_ids, onOpenChain, gapLabel(gap, locale), (index) =>
+                  t("treePanel.alsoClaim", { index })
+                )}
               </li>
             ))}
           </ul>

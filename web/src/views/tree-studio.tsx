@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+
 import {
-  Coverage,
   createPersonCanvas,
+  fetchPeopleDirectory,
   fetchTree,
   linkParentChildCanvas,
   linkSpouseCanvas,
@@ -9,8 +10,9 @@ import {
   TreeNode,
 } from "../lib/api";
 import { workspaceStore } from "../lib/use-workspace";
-import { readCoverage } from "../lib/workspace-reads";
 import { useLocale } from "../lib/i18n";
+import type { PersonRef } from "../lib/workspace-store";
+import { Dialog } from "../components/dialog";
 import { GedcomStudioModal } from "../components/gedcom-studio-modal";
 import { ErrorBanner } from "../components/error-banner";
 import { ProfileDrawer } from "../components/profile-drawer";
@@ -20,10 +22,65 @@ interface TreeStudioProps {
   onOpenPersonPage: (personId: string) => void;
   onOpenChain?: (claimId: string) => void;
   onRefreshWorkspace?: () => void;
+  onOpenSection?: (section: string) => void;
+  /** The shell's shared people directory. Omitted only by standalone renders and tests. */
+  people?: PersonRef[];
+  person?: PersonRef | null;
 }
 
-export function TreeStudio({ onOpenPersonPage, onOpenChain, onRefreshWorkspace }: TreeStudioProps) {
+interface RelativeModalState {
+  isOpen: boolean;
+  targetId: string;
+  role: "father" | "mother" | "spouse" | "child";
+  givenName: string;
+  surname: string;
+  birthYear: string;
+  deathYear: string;
+  sex: string;
+  living: string;
+  existingPersonId: string;
+  mode: "create" | "link_existing";
+}
+
+const EMPTY_RELATIVE: RelativeModalState = {
+  isOpen: false,
+  targetId: "",
+  role: "father",
+  givenName: "",
+  surname: "",
+  birthYear: "",
+  deathYear: "",
+  sex: "M",
+  living: "unknown",
+  existingPersonId: "",
+  mode: "create",
+};
+
+function mergePeople(base: PersonRef[], extra: PersonRef[]): PersonRef[] {
+  const merged = [...base];
+  const indexById = new Map(merged.map((person, index) => [person.id, index]));
+  for (const person of extra) {
+    const existing = indexById.get(person.id);
+    if (existing === undefined) {
+      indexById.set(person.id, merged.length);
+      merged.push(person);
+    } else {
+      merged[existing] = { ...merged[existing], label: person.label };
+    }
+  }
+  return merged;
+}
+
+export function TreeStudio({
+  onOpenPersonPage,
+  onOpenChain,
+  onRefreshWorkspace,
+  onOpenSection,
+  people: providedPeople,
+  person: sharedPerson,
+}: TreeStudioProps) {
   const { t } = useLocale();
+  const [localPeople, setLocalPeople] = useState<PersonRef[]>(providedPeople ?? []);
   const [rootPersonId, setRootPersonId] = useState<string>("");
   const [tree, setTree] = useState<Tree | null>(null);
   const [selectedNode, setSelectedNode] = useState<TreeNode | null>(null);
@@ -33,9 +90,6 @@ export function TreeStudio({ onOpenPersonPage, onOpenChain, onRefreshWorkspace }
   const [error, setError] = useState("");
   const [isGedcomModalOpen, setIsGedcomModalOpen] = useState(false);
 
-  // People list for omnibox
-  const [knownPeople, setKnownPeople] = useState<{ id: string; label: string }[]>([]);
-
   // First person creator modal for empty trees
   const [showCreateFirst, setShowCreateFirst] = useState(false);
   const [firstGiven, setFirstGiven] = useState("");
@@ -43,56 +97,95 @@ export function TreeStudio({ onOpenPersonPage, onOpenChain, onRefreshWorkspace }
   const [firstBirth, setFirstBirth] = useState("");
   const [firstSex, setFirstSex] = useState("M");
 
-  // Relative creation/linking modal state
-  const [relModal, setRelModal] = useState<{
-    isOpen: boolean;
-    targetId: string;
-    role: "father" | "mother" | "spouse" | "child";
-    givenName: string;
-    surname: string;
-    birthYear: string;
-    sex: string;
-    existingPersonId: string;
-    mode: "create" | "link_existing";
-  }>({
-    isOpen: false,
-    targetId: "",
-    role: "father",
-    givenName: "",
-    surname: "",
-    birthYear: "",
-    sex: "M",
-    existingPersonId: "",
-    mode: "create",
-  });
+  const [relModal, setRelModal] = useState<RelativeModalState>(EMPTY_RELATIVE);
+  const lastEmittedPerson = useRef<string | null>(null);
 
-  async function discoverPeople() {
-    try {
-      const cov: Coverage = await readCoverage(workspaceStore);
-      const list = cov.gaps.map((g) => ({ id: g.person_id, label: g.label }));
-      setKnownPeople(list);
-      if (list.length > 0 && !rootPersonId) {
-        setRootPersonId(list[0].id);
-        loadTree(list[0].id, generations, includeUnproven);
-      }
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t("treeStudio.peopleError"));
-    }
-  }
+  const directory = providedPeople ?? localPeople;
 
+  // Standalone renders (tests) load the directory themselves; the shell passes it in.
   useEffect(() => {
-    discoverPeople();
-  }, []);
+    if (providedPeople !== undefined) {
+      setLocalPeople(providedPeople);
+      return;
+    }
+    let cancelled = false;
+    fetchPeopleDirectory()
+      .then((entries) => {
+        if (!cancelled) setLocalPeople(entries);
+      })
+      .catch((cause) => {
+        if (!cancelled) {
+          setError(cause instanceof Error ? cause.message : t("treeStudio.peopleError"));
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+    // t only supplies the error wording; a locale change must not refetch the directory.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [providedPeople]);
 
-  async function loadTree(personId: string, gen: number, unproven: boolean) {
+  // Pick the shared person when present, otherwise the first directory person.
+  useEffect(() => {
+    if (rootPersonId !== "") return;
+    const candidate = sharedPerson ?? directory[0] ?? null;
+    if (candidate) {
+      setRootPersonId(candidate.id);
+    }
+  }, [rootPersonId, sharedPerson, directory]);
+
+  // Load the tree around the selected root.
+  useEffect(() => {
+    if (rootPersonId === "") return;
+    void loadTree(rootPersonId, generations, includeUnproven);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rootPersonId]);
+
+  // Follow a person selected elsewhere in the shell (search, dashboard, another view), but do not
+  // re-root the tree when the selection came from clicking a card in this same tree.
+  useEffect(() => {
+    if (!sharedPerson) return;
+    if (sharedPerson.id === rootPersonId) {
+      lastEmittedPerson.current = null;
+      return;
+    }
+    if (lastEmittedPerson.current === sharedPerson.id) {
+      lastEmittedPerson.current = null;
+      return;
+    }
+    if (!directory.some((entry) => entry.id === sharedPerson.id)) return;
+    setRootPersonId(sharedPerson.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sharedPerson?.id]);
+
+  async function loadTree(
+    personId: string,
+    gen: number,
+    unproven: boolean,
+    keepSelected = false
+  ) {
     if (!personId) return;
     setLoading(true);
     setError("");
     try {
       const data = await fetchTree(personId, gen, unproven);
       setTree(data);
-      const current = data.nodes.find((n) => n.person_id === personId) ?? data.nodes[0] ?? null;
-      setSelectedNode(current);
+      const rootNode = data.nodes.find((node) => node.person_id === personId) ?? data.nodes[0] ?? null;
+      setSelectedNode((current) => {
+        if (!keepSelected || !current) return rootNode;
+        return data.nodes.find((node) => node.person_id === current.person_id) ?? rootNode;
+      });
+      // The tree's own labels are authoritative over any placeholder label from creation.
+      const treePeople = data.nodes.map((node) => ({ id: node.person_id, label: node.label }));
+      setLocalPeople((current) => mergePeople(current, treePeople));
+      const contextTarget = rootNode ?? data.nodes[0];
+      if (contextTarget) {
+        lastEmittedPerson.current = contextTarget.person_id;
+        workspaceStore.dispatch({
+          type: "selectPerson",
+          person: { id: contextTarget.person_id, label: contextTarget.label },
+        });
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : t("treeStudio.loadError"));
     } finally {
@@ -100,37 +193,72 @@ export function TreeStudio({ onOpenPersonPage, onOpenChain, onRefreshWorkspace }
     }
   }
 
-  function handleSelectPerson(personId: string) {
-    if (!tree) return;
-    const node = tree.nodes.find((n) => n.person_id === personId);
-    if (node) {
-      setSelectedNode(node);
+  function selectSharedPerson(personId: string) {
+    const fromTree = tree?.nodes.find((node) => node.person_id === personId);
+    const fromDirectory = directory.find((entry) => entry.id === personId);
+    const ref = fromTree
+      ? { id: fromTree.person_id, label: fromTree.label }
+      : fromDirectory
+        ? { id: fromDirectory.id, label: fromDirectory.label }
+        : null;
+    if (ref) {
+      lastEmittedPerson.current = ref.id;
+      workspaceStore.dispatch({ type: "selectPerson", person: ref });
     }
   }
 
   function handleCenterOnPerson(personId: string) {
+    if (!personId) return;
     setRootPersonId(personId);
-    loadTree(personId, generations, includeUnproven);
+    selectSharedPerson(personId);
+    if (personId === rootPersonId) {
+      void loadTree(personId, generations, includeUnproven);
+    }
   }
 
-  async function handleCreateFirstPerson(e: React.FormEvent) {
-    e.preventDefault();
-    if (!firstGiven.trim() || !firstSurname.trim()) return;
+  function handleSelectNode(personId: string) {
+    const node = tree?.nodes.find((item) => item.person_id === personId);
+    if (!node) return;
+    setSelectedNode(node);
+    lastEmittedPerson.current = node.person_id;
+    workspaceStore.dispatch({
+      type: "selectPerson",
+      person: { id: node.person_id, label: node.label },
+    });
+  }
+
+  function handleChangeDepth(next: number) {
+    setGenerations(next);
+    if (rootPersonId) void loadTree(rootPersonId, next, includeUnproven, true);
+  }
+
+  function handleChangeUnproven(next: boolean) {
+    setIncludeUnproven(next);
+    if (rootPersonId) void loadTree(rootPersonId, generations, next, true);
+  }
+
+  async function handleCreateFirstPerson(event: React.FormEvent) {
+    event.preventDefault();
+    if (!firstGiven.trim() && !firstSurname.trim()) return;
     setLoading(true);
+    setError("");
     try {
-      const p = await createPersonCanvas({
+      const created = await createPersonCanvas({
         given_name: firstGiven.trim(),
         surname: firstSurname.trim(),
         birth_year: firstBirth ? parseInt(firstBirth, 10) : undefined,
         sex: firstSex,
       });
+      const label = `${created.given_name ?? ""} ${created.surname ?? ""}`.trim() || created.id;
+      setLocalPeople((current) => mergePeople([{ id: created.id, label }], current));
       setShowCreateFirst(false);
       setFirstGiven("");
       setFirstSurname("");
       setFirstBirth("");
-      setRootPersonId(p.id);
-      await discoverPeople();
-      await loadTree(p.id, generations, includeUnproven);
+      setRootPersonId(created.id);
+      await loadTree(created.id, generations, includeUnproven);
+      lastEmittedPerson.current = created.id;
+      workspaceStore.dispatch({ type: "selectPerson", person: { id: created.id, label } });
     } catch (err) {
       setError(err instanceof Error ? err.message : t("treeStudio.createError"));
     } finally {
@@ -138,10 +266,11 @@ export function TreeStudio({ onOpenPersonPage, onOpenChain, onRefreshWorkspace }
     }
   }
 
-  async function handleLinkOrAddRelative(e: React.FormEvent) {
-    e.preventDefault();
+  async function handleLinkOrAddRelative(event: React.FormEvent) {
+    event.preventDefault();
     if (!relModal.targetId) return;
     setLoading(true);
+    setError("");
     try {
       let relativeId = relModal.existingPersonId;
       if (relModal.mode === "create") {
@@ -149,37 +278,31 @@ export function TreeStudio({ onOpenPersonPage, onOpenChain, onRefreshWorkspace }
           setError(t("treeStudio.nameRequired"));
           return;
         }
-        const newP = await createPersonCanvas({
+        const created = await createPersonCanvas({
           given_name: relModal.givenName.trim(),
           surname: relModal.surname.trim(),
           sex: relModal.sex || undefined,
           birth_year: relModal.birthYear ? parseInt(relModal.birthYear, 10) : undefined,
+          death_year: relModal.deathYear ? parseInt(relModal.deathYear, 10) : undefined,
+          living: relModal.living,
         });
-        relativeId = newP.id;
+        relativeId = created.id;
+        const label = `${created.given_name ?? ""} ${created.surname ?? ""}`.trim() || created.id;
+        setLocalPeople((current) => mergePeople(current, [{ id: created.id, label }]));
       }
 
       if (!relativeId) return;
 
       if (relModal.role === "father" || relModal.role === "mother") {
-        await linkParentChildCanvas({
-          child_id: relModal.targetId,
-          parent_id: relativeId,
-        });
+        await linkParentChildCanvas({ child_id: relModal.targetId, parent_id: relativeId });
       } else if (relModal.role === "child") {
-        await linkParentChildCanvas({
-          child_id: relativeId,
-          parent_id: relModal.targetId,
-        });
+        await linkParentChildCanvas({ child_id: relativeId, parent_id: relModal.targetId });
       } else if (relModal.role === "spouse") {
-        await linkSpouseCanvas({
-          person_a_id: relModal.targetId,
-          person_b_id: relativeId,
-        });
+        await linkSpouseCanvas({ person_a_id: relModal.targetId, person_b_id: relativeId });
       }
 
-      setRelModal((m) => ({ ...m, isOpen: false }));
-      await discoverPeople();
-      if (rootPersonId) await loadTree(rootPersonId, generations, includeUnproven);
+      setRelModal((current) => ({ ...current, isOpen: false }));
+      if (rootPersonId) await loadTree(rootPersonId, generations, includeUnproven, true);
     } catch (err) {
       setError(err instanceof Error ? err.message : t("treeStudio.linkError"));
     } finally {
@@ -187,79 +310,101 @@ export function TreeStudio({ onOpenPersonPage, onOpenChain, onRefreshWorkspace }
     }
   }
 
+  const unsupportedLinks = useMemo(
+    () => tree?.links.filter((link) => link.dashed).length ?? 0,
+    [tree]
+  );
+
+  const relativeTitle =
+    relModal.role === "father"
+      ? t("treeStudio.linkFather")
+      : relModal.role === "mother"
+        ? t("treeStudio.linkMother")
+        : relModal.role === "spouse"
+          ? t("treeStudio.linkSpouse")
+          : t("treeStudio.linkChild");
+
+  const targetNode = tree?.nodes.find((node) => node.person_id === relModal.targetId);
+
   return (
     <div className="tree-studio-view" aria-label={t("treeStudio.aria")}>
-      {/* Studio Toolbar */}
+      <div className="studio-heading">
+        <div>
+          <h2>{t("treeStudio.title")}</h2>
+          <p>{t("treeStudio.subtitle")}</p>
+        </div>
+        <div className="studio-stats" aria-live="polite">
+          {tree && tree.nodes.length > 0 && (
+            <>
+              <span className="stat-chip">{t("treeStudio.peopleCount", { count: tree.nodes.length })}</span>
+              {unsupportedLinks > 0 && (
+                <span className="stat-chip stat-chip-warn">
+                  {t("treeStudio.unsupportedCount", { count: unsupportedLinks })}
+                </span>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+
       <div className="studio-toolbar">
         <div className="toolbar-left">
-          <label className="omnibox-label">
-            <span>{t("treeStudio.focusOn")}</span>
+          <label className="field-inline">
+            <span>{t("treeStudio.focusLabel")}</span>
             <select
               className="person-omnibox-select"
               value={rootPersonId}
-              onChange={(e) => handleCenterOnPerson(e.target.value)}
+              aria-label={t("treeStudio.focusLabel")}
+              onChange={(event) => handleCenterOnPerson(event.target.value)}
             >
-              {knownPeople.length === 0 && <option value="">{t("treeStudio.emptyTree")}</option>}
-              {knownPeople.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.label} [{p.id.slice(0, 10)}]
+              {directory.length === 0 && <option value="">{t("treeStudio.emptyTree")}</option>}
+              {directory.map((person) => (
+                <option key={person.id} value={person.id}>
+                  {person.label}
                 </option>
               ))}
             </select>
           </label>
 
-          <label className="gen-label">
-            <span>{t("treeStudio.generations")}</span>
-            <input
-              type="number"
-              min={1}
-              max={10}
+          <label className="field-inline">
+            <span>{t("treeStudio.depth")}</span>
+            <select
+              aria-label={t("treeStudio.depth")}
               value={generations}
-              onChange={(e) => {
-                const val = parseInt(e.target.value, 10) || 4;
-                setGenerations(val);
-                if (rootPersonId) loadTree(rootPersonId, val, includeUnproven);
-              }}
-            />
+              onChange={(event) => handleChangeDepth(parseInt(event.target.value, 10) || 4)}
+            >
+              {[2, 3, 4, 5, 6].map((count) => (
+                <option key={count} value={count}>
+                  {t("treeStudio.generationsCount", { count })}
+                </option>
+              ))}
+            </select>
           </label>
 
           <label className="checkbox-label">
             <input
               type="checkbox"
               checked={includeUnproven}
-              onChange={(e) => {
-                setIncludeUnproven(e.target.checked);
-                if (rootPersonId) loadTree(rootPersonId, generations, e.target.checked);
-              }}
+              onChange={(event) => handleChangeUnproven(event.target.checked)}
             />
-            <span>{t("treeStudio.showGaps")}</span>
+            <span>{t("treeStudio.showGapsLabel")}</span>
           </label>
         </div>
 
         <div className="toolbar-right">
           <button
             type="button"
-            className="btn-secondary btn-gedcom-trigger"
-            onClick={() => setIsGedcomModalOpen(true)}
-            title={t("treeStudio.importGedcomTitle")}
-          >
-            {t("treeStudio.importGedcom")}
-          </button>
-
-          <button
-            type="button"
             className="btn-add-person"
             onClick={() => setShowCreateFirst(true)}
             title={t("treeStudio.newPersonTitle")}
           >
-            {t("treeStudio.newPerson")}
+            {t("treeStudio.addPerson")}
           </button>
         </div>
       </div>
 
       <ErrorBanner message={error} />
 
-      {/* Main Interactive Studio Canvas & Drawer */}
       <div className="studio-canvas-layout">
         <div className="canvas-main-area">
           {loading && <div className="canvas-loading-overlay">{t("treeStudio.rendering")}</div>}
@@ -268,19 +413,23 @@ export function TreeStudio({ onOpenPersonPage, onOpenChain, onRefreshWorkspace }
             <TreeCanvas
               tree={tree}
               selectedPersonId={selectedNode?.person_id ?? null}
-              onSelectPerson={handleSelectPerson}
+              onSelectPerson={handleSelectNode}
               onOpenChain={onOpenChain}
-              onTreeMutated={() => {
-                discoverPeople();
-                if (rootPersonId) loadTree(rootPersonId, generations, includeUnproven);
-              }}
             />
           ) : (
             <div className="empty-tree-state">
-              <span className="empty-icon">🌳</span>
+              <span className="empty-icon" aria-hidden="true">
+                <svg viewBox="0 0 64 64" width="56" height="56" fill="none" stroke="currentColor" strokeWidth="2.5">
+                  <circle cx="32" cy="14" r="7" />
+                  <circle cx="17" cy="42" r="7" />
+                  <circle cx="47" cy="42" r="7" />
+                  <path d="M32 21v9M32 30l-11 7M32 30l11 7M17 49v7h30v-7" />
+                </svg>
+              </span>
               <h3>{t("treeStudio.startTitle")}</h3>
               <p>{t("treeStudio.startNote")}</p>
-              <div className="empty-tree-actions" style={{ display: "flex", gap: "0.75rem", justifyContent: "center" }}>
+              <p className="empty-hint">{t("treeStudio.emptyStateHint")}</p>
+              <div className="empty-tree-actions">
                 <button
                   type="button"
                   className="btn-secondary"
@@ -300,208 +449,71 @@ export function TreeStudio({ onOpenPersonPage, onOpenChain, onRefreshWorkspace }
           )}
         </div>
 
-        {/* Profile Details Drawer */}
-        {selectedNode && (
+        {selectedNode ? (
           <ProfileDrawer
             node={selectedNode}
             onClose={() => setSelectedNode(null)}
             onOpenPersonPage={onOpenPersonPage}
+            onOpenSection={onOpenSection}
             onAddRelative={(targetId, role) => {
-              const targetNode = tree?.nodes.find((n) => n.person_id === targetId);
-              const defaultSurname = targetNode?.label.includes(",")
-                ? targetNode.label.split(",")[0].trim()
-                : "";
+              const node = tree?.nodes.find((item) => item.person_id === targetId);
+              const defaultSurname = node ? node.label.split(",")[0]?.trim() ?? "" : "";
               setRelModal({
+                ...EMPTY_RELATIVE,
                 isOpen: true,
                 targetId,
                 role,
-                givenName: "",
                 surname: role === "spouse" ? "" : defaultSurname,
-                birthYear: "",
                 sex: role === "father" ? "M" : role === "mother" ? "F" : "M",
-                existingPersonId: "",
-                mode: "create",
               });
             }}
             onPersonUpdated={async () => {
-              await discoverPeople();
-              if (rootPersonId) await loadTree(rootPersonId, generations, includeUnproven);
+              if (rootPersonId) await loadTree(rootPersonId, generations, includeUnproven, true);
             }}
           />
+        ) : (
+          <aside className="inspector-empty">
+            <p>{t("treeStudio.selectHint")}</p>
+          </aside>
         )}
       </div>
 
-      {/* Add / Link Relative Modal */}
-      {relModal.isOpen && (
-        <div className="modal-backdrop">
-          <div className="modal-dialog">
-            <div className="modal-header">
-              <h3>
-                {relModal.role === "father"
-                  ? t("treeStudio.linkFather")
-                  : relModal.role === "mother"
-                  ? t("treeStudio.linkMother")
-                  : relModal.role === "spouse"
-                  ? t("treeStudio.linkSpouse")
-                  : t("treeStudio.linkChild")}
-              </h3>
-              <button
-                type="button"
-                className="btn-close"
-                onClick={() => setRelModal((m) => ({ ...m, isOpen: false }))}
-              >
-                ✕
-              </button>
-            </div>
-
-            <form onSubmit={handleLinkOrAddRelative} className="modal-form">
-              <div style={{ display: "flex", gap: "8px", marginBottom: "12px" }}>
-                <button
-                  type="button"
-                  onClick={() => setRelModal((m) => ({ ...m, mode: "create" }))}
-                  style={{
-                    flex: 1,
-                    padding: "6px",
-                    borderRadius: "4px",
-                    border: "1px solid #cbd5e1",
-                    background: relModal.mode === "create" ? "#0f172a" : "#f8fafc",
-                    color: relModal.mode === "create" ? "#ffffff" : "#475569",
-                    fontWeight: 600,
-                    fontSize: "0.85rem",
-                    cursor: "pointer",
-                  }}
-                >
-                  {t("treeStudio.createNewPerson")}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setRelModal((m) => ({ ...m, mode: "link_existing" }))}
-                  style={{
-                    flex: 1,
-                    padding: "6px",
-                    borderRadius: "4px",
-                    border: "1px solid #cbd5e1",
-                    background: relModal.mode === "link_existing" ? "#0f172a" : "#f8fafc",
-                    color: relModal.mode === "link_existing" ? "#ffffff" : "#475569",
-                    fontWeight: 600,
-                    fontSize: "0.85rem",
-                    cursor: "pointer",
-                  }}
-                >
-                  {t("treeStudio.linkExistingPerson")}
-                </button>
-              </div>
-
-              {relModal.mode === "create" ? (
-                <>
-                  <div className="form-row">
-                    <label>
-                      <span>{t("treeStudio.givenNames")}</span>
-                      <input
-                        type="text"
-                        required
-                        placeholder={t("treeStudio.givenPlaceholder")}
-                        value={relModal.givenName}
-                        onChange={(e) => setRelModal((m) => ({ ...m, givenName: e.target.value }))}
-                      />
-                    </label>
-                    <label>
-                      <span>{t("treeStudio.surnames")}</span>
-                      <input
-                        type="text"
-                        required
-                        placeholder={t("treeStudio.surnamePlaceholder")}
-                        value={relModal.surname}
-                        onChange={(e) => setRelModal((m) => ({ ...m, surname: e.target.value }))}
-                      />
-                    </label>
-                  </div>
-
-                  <div className="form-row">
-                    <label>
-                      <span>{t("treeStudio.birthYear")}</span>
-                      <input
-                        type="number"
-                        placeholder="1950"
-                        value={relModal.birthYear}
-                        onChange={(e) => setRelModal((m) => ({ ...m, birthYear: e.target.value }))}
-                      />
-                    </label>
-                    <label>
-                      <span>{t("treeStudio.sex")}</span>
-                      <select
-                        value={relModal.sex}
-                        onChange={(e) => setRelModal((m) => ({ ...m, sex: e.target.value }))}
-                      >
-                        <option value="M">{t("treeStudio.maleM")}</option>
-                        <option value="F">{t("treeStudio.femaleF")}</option>
-                        <option value="">{t("treeStudio.unspecified")}</option>
-                      </select>
-                    </label>
-                  </div>
-                </>
-              ) : (
-                <label style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-                  <span style={{ fontWeight: 600, fontSize: "0.85rem" }}>{t("treeStudio.selectPerson")}</span>
-                  <select
-                    required
-                    value={relModal.existingPersonId}
-                    onChange={(e) => setRelModal((m) => ({ ...m, existingPersonId: e.target.value }))}
-                    style={{ padding: "8px", borderRadius: "4px", border: "1px solid #cbd5e1" }}
-                  >
-                    <option value="">{t("treeStudio.choosePerson")}</option>
-                    {knownPeople
-                      .filter((p) => p.id !== relModal.targetId)
-                      .map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.label}
-                        </option>
-                      ))}
-                  </select>
-                </label>
-              )}
-
-              <div className="modal-actions" style={{ marginTop: "16px" }}>
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  onClick={() => setRelModal((m) => ({ ...m, isOpen: false }))}
-                >
-                  {t("dialog.cancel")}
-                </button>
-                <button type="submit" className="btn-primary" disabled={loading}>
-                  {loading ? t("treeStudio.linking") : t("treeStudio.linkRelationship")}
-                </button>
-              </div>
-            </form>
+      <Dialog
+        open={relModal.isOpen}
+        title={targetNode ? `${relativeTitle} — ${targetNode.label}` : relativeTitle}
+        onClose={() => setRelModal((current) => ({ ...current, isOpen: false }))}
+      >
+        <form onSubmit={handleLinkOrAddRelative} className="modal-form">
+          <div className="segmented-control" role="group">
+            <button
+              type="button"
+              className={`segmented-btn ${relModal.mode === "create" ? "active" : ""}`}
+              onClick={() => setRelModal((current) => ({ ...current, mode: "create" }))}
+            >
+              {t("treeStudio.createNewPerson")}
+            </button>
+            <button
+              type="button"
+              className={`segmented-btn ${relModal.mode === "link_existing" ? "active" : ""}`}
+              onClick={() => setRelModal((current) => ({ ...current, mode: "link_existing" }))}
+            >
+              {t("treeStudio.linkExistingPerson")}
+            </button>
           </div>
-        </div>
-      )}
 
-      {/* Create First Person Modal */}
-      {showCreateFirst && (
-        <div className="modal-backdrop">
-          <div className="modal-dialog">
-            <div className="modal-header">
-              <h3>{t("treeStudio.createPersonTitle")}</h3>
-              <button
-                type="button"
-                className="btn-close"
-                onClick={() => setShowCreateFirst(false)}
-              >
-                ✕
-              </button>
-            </div>
-            <form onSubmit={handleCreateFirstPerson} className="modal-form">
+          {relModal.mode === "create" ? (
+            <>
               <div className="form-row">
                 <label>
                   <span>{t("treeStudio.givenNames")}</span>
                   <input
                     type="text"
                     required
-                    placeholder={t("treeStudio.givenPlaceholderFirst")}
-                    value={firstGiven}
-                    onChange={(e) => setFirstGiven(e.target.value)}
+                    placeholder={t("treeStudio.givenPlaceholder")}
+                    value={relModal.givenName}
+                    onChange={(event) =>
+                      setRelModal((current) => ({ ...current, givenName: event.target.value }))
+                    }
                   />
                 </label>
                 <label>
@@ -510,8 +522,10 @@ export function TreeStudio({ onOpenPersonPage, onOpenChain, onRefreshWorkspace }
                     type="text"
                     required
                     placeholder={t("treeStudio.surnamePlaceholder")}
-                    value={firstSurname}
-                    onChange={(e) => setFirstSurname(e.target.value)}
+                    value={relModal.surname}
+                    onChange={(event) =>
+                      setRelModal((current) => ({ ...current, surname: event.target.value }))
+                    }
                   />
                 </label>
               </div>
@@ -521,43 +535,161 @@ export function TreeStudio({ onOpenPersonPage, onOpenChain, onRefreshWorkspace }
                   <span>{t("treeStudio.birthYear")}</span>
                   <input
                     type="number"
-                    placeholder="1945"
-                    value={firstBirth}
-                    onChange={(e) => setFirstBirth(e.target.value)}
+                    placeholder="1950"
+                    value={relModal.birthYear}
+                    onChange={(event) =>
+                      setRelModal((current) => ({ ...current, birthYear: event.target.value }))
+                    }
                   />
                 </label>
                 <label>
-                  <span>{t("treeStudio.sex")}</span>
-                  <select value={firstSex} onChange={(e) => setFirstSex(e.target.value)}>
-                    <option value="M">{t("treeStudio.male")}</option>
-                    <option value="F">{t("treeStudio.female")}</option>
-                  </select>
+                  <span>{t("treeStudio.deathYear")}</span>
+                  <input
+                    type="number"
+                    placeholder="2010"
+                    value={relModal.deathYear}
+                    onChange={(event) =>
+                      setRelModal((current) => ({ ...current, deathYear: event.target.value }))
+                    }
+                  />
                 </label>
               </div>
 
-              <div className="modal-actions">
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  onClick={() => setShowCreateFirst(false)}
-                >
-                  {t("dialog.cancel")}
-                </button>
-                <button type="submit" className="btn-primary">
-                  {t("treeStudio.createPerson")}
-                </button>
+              <div className="form-row">
+                <label>
+                  <span>{t("treeStudio.sex")}</span>
+                  <select
+                    value={relModal.sex}
+                    onChange={(event) =>
+                      setRelModal((current) => ({ ...current, sex: event.target.value }))
+                    }
+                  >
+                    <option value="M">{t("treeStudio.maleM")}</option>
+                    <option value="F">{t("treeStudio.femaleF")}</option>
+                    <option value="">{t("treeStudio.unspecified")}</option>
+                  </select>
+                </label>
+                <label>
+                  <span>{t("treeStudio.livingStatus")}</span>
+                  <select
+                    value={relModal.living}
+                    onChange={(event) =>
+                      setRelModal((current) => ({ ...current, living: event.target.value }))
+                    }
+                  >
+                    <option value="yes">{t("treeStudio.livingYes")}</option>
+                    <option value="no">{t("treeStudio.livingNo")}</option>
+                    <option value="unknown">{t("treeStudio.livingUnknown")}</option>
+                  </select>
+                </label>
               </div>
-            </form>
-          </div>
-        </div>
-      )}
+            </>
+          ) : (
+            <label>
+              <span>{t("treeStudio.selectPerson")}</span>
+              <select
+                required
+                value={relModal.existingPersonId}
+                onChange={(event) =>
+                  setRelModal((current) => ({ ...current, existingPersonId: event.target.value }))
+                }
+              >
+                <option value="">{t("treeStudio.choosePerson")}</option>
+                {directory
+                  .filter((person) => person.id !== relModal.targetId)
+                  .map((person) => (
+                    <option key={person.id} value={person.id}>
+                      {person.label}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          )}
 
-      {/* Import GEDCOM Modal */}
+          <div className="modal-actions">
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => setRelModal((current) => ({ ...current, isOpen: false }))}
+            >
+              {t("dialog.cancel")}
+            </button>
+            <button type="submit" className="btn-primary" disabled={loading}>
+              {loading ? t("treeStudio.linking") : t("treeStudio.linkRelationship")}
+            </button>
+          </div>
+        </form>
+      </Dialog>
+
+      <Dialog
+        open={showCreateFirst}
+        title={t("treeStudio.createPersonTitle")}
+        onClose={() => setShowCreateFirst(false)}
+      >
+        <form onSubmit={handleCreateFirstPerson} className="modal-form">
+          <div className="form-row">
+            <label>
+              <span>{t("treeStudio.givenNames")}</span>
+              <input
+                type="text"
+                required
+                placeholder={t("treeStudio.givenPlaceholderFirst")}
+                value={firstGiven}
+                onChange={(event) => setFirstGiven(event.target.value)}
+              />
+            </label>
+            <label>
+              <span>{t("treeStudio.surnames")}</span>
+              <input
+                type="text"
+                required
+                placeholder={t("treeStudio.surnamePlaceholder")}
+                value={firstSurname}
+                onChange={(event) => setFirstSurname(event.target.value)}
+              />
+            </label>
+          </div>
+
+          <div className="form-row">
+            <label>
+              <span>{t("treeStudio.birthYear")}</span>
+              <input
+                type="number"
+                placeholder="1945"
+                value={firstBirth}
+                onChange={(event) => setFirstBirth(event.target.value)}
+              />
+            </label>
+            <label>
+              <span>{t("treeStudio.sex")}</span>
+              <select value={firstSex} onChange={(event) => setFirstSex(event.target.value)}>
+                <option value="M">{t("treeStudio.male")}</option>
+                <option value="F">{t("treeStudio.female")}</option>
+              </select>
+            </label>
+          </div>
+
+          <div className="modal-actions">
+            <button type="button" className="btn-secondary" onClick={() => setShowCreateFirst(false)}>
+              {t("dialog.cancel")}
+            </button>
+            <button type="submit" className="btn-primary">
+              {t("treeStudio.createPerson")}
+            </button>
+          </div>
+        </form>
+      </Dialog>
+
       <GedcomStudioModal
         isOpen={isGedcomModalOpen}
         onClose={() => setIsGedcomModalOpen(false)}
         onImportComplete={() => {
-          discoverPeople();
+          if (providedPeople === undefined) {
+            fetchPeopleDirectory()
+              .then((entries) => setLocalPeople(entries))
+              .catch(() => undefined);
+          }
+          if (rootPersonId) void loadTree(rootPersonId, generations, includeUnproven, true);
           onRefreshWorkspace?.();
         }}
         onRefresh={onRefreshWorkspace}

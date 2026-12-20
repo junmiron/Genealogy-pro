@@ -108,7 +108,7 @@ export function ConsistencyPanel({ onSelectPerson }: ConsistencyPanelProps) {
 
       {!loading && report && findings.length === 0 && (
         <div className="all-clean-card">
-          <span className="clean-icon">✅</span>
+          <span className="clean-icon">✓</span>
           <h3>{t("coherence.cleanTitle")}</h3>
           <p>{t("coherence.cleanNote")}</p>
         </div>
@@ -118,7 +118,7 @@ export function ConsistencyPanel({ onSelectPerson }: ConsistencyPanelProps) {
         {findings.map((f, idx) => (
           <div key={`${f.code}-${f.person_id}-${idx}`} className={`finding-card severity-${f.severity}`}>
             <div className="finding-badge-row">
-              <span className={`badge-severity badge-${f.severity || "info"}`}>{(f.severity || "info").toUpperCase()}</span>
+              <span className={`badge-severity badge-${f.severity || "info"}`}>{t(`severity.${f.severity || "info"}` as "severity.error" | "severity.warning" | "severity.info")}</span>
               <span className="badge-code">{f.code}</span>
             </div>
 

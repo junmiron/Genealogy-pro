@@ -67,6 +67,14 @@ class ProposalModel(BaseModel):
     decided_at: datetime | None
 
 
+class PersonDirectoryEntryModel(BaseModel):
+    """One choice in the people directory: a stable id and the label a researcher reads."""
+
+    id: str
+
+    label: str
+
+
 class PersonModel(BaseModel):
     """Enough of a person to identify the suggestion's subject without a second lookup.
 

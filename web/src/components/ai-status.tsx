@@ -15,7 +15,7 @@ export function AiStatusPanel({
   onStatusUpdated,
   interactive = false,
 }: AiStatusPanelProps) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const [currentStatus, setCurrentStatus] = useState<AiStatus | null>(status);
   const [selectedBackend, setSelectedBackend] = useState<string>(
     status?.backend || "strata"
@@ -104,17 +104,17 @@ export function AiStatusPanel({
         </div>
       )}
 
-      <p className="ai-status-server">{serverLine(active)}</p>
+      <p className="ai-status-server">{serverLine(active, locale)}</p>
 
       {active.models.length > 0 && (
         <ul className="ai-status-models">
           {active.models.map((model) => (
-            <li key={model.model_id}>{modelLine(model)}</li>
+            <li key={model.model_id}>{modelLine(model, locale)}</li>
           ))}
         </ul>
       )}
 
-      <p className="ai-status-off">{offLine(active)}</p>
+      <p className="ai-status-off">{offLine(active, locale)}</p>
 
       {noteLine(active) !== "" && <p className="ai-status-note">{noteLine(active)}</p>}
       {guidanceLine(active) !== "" && <p className="ai-status-guidance">{guidanceLine(active)}</p>}

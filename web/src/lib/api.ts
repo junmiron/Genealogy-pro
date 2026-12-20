@@ -338,6 +338,12 @@ export type LivingStatus = {
   reason: string;
 };
 
+/** One row in the live people directory (`GET /api/persons`). */
+export type PersonDirectoryEntry = {
+  id: string;
+  label: string;
+};
+
 export type PersonPage = {
   person: {
     id: string;
@@ -434,6 +440,18 @@ export async function searchArchive(
     method: "POST",
     body: JSON.stringify(query),
   })) as ArchiveSearchResult;
+}
+
+/** The live people directory that powers the one shell person control and the tree focus selector.
+ * It is a directory read, never the coverage report. */
+export async function fetchPeopleDirectory(
+  query = "",
+  limit = 500
+): Promise<PersonDirectoryEntry[]> {
+  const params = new URLSearchParams();
+  if (query.trim()) params.set("q", query.trim());
+  params.set("limit", String(limit));
+  return (await request(`/api/persons?${params.toString()}`)) as PersonDirectoryEntry[];
 }
 
 /** Read-only views. The browser never decides what a line means; the server's projection does, and

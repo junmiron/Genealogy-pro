@@ -25,6 +25,8 @@ from playwright.sync_api import Browser, Page, sync_playwright
 
 from genealogy_pro.ai.extraction import ExtractedDate, ExtractedRecord
 from genealogy_pro.app.main import create_app
+from genealogy_pro.app.routes.setup import build_setup_router
+from genealogy_pro.app.settings import SettingsStore
 from genealogy_pro.capture.evidence import EvidenceOptions, add_evidence
 from genealogy_pro.domain.entities import Person
 from genealogy_pro.domain.enums import ClaimType, SourceTier, TriState
@@ -128,7 +130,15 @@ def browser(world: tuple[Path, str, str]) -> Iterator[tuple[Page, str, str, str]
     db, person_id, claim_id = world
     port = _free_port()
     base = f"http://127.0.0.1:{port}"
-    app: FastAPI = create_app(db, web_dir=DIST)
+    # Isolated per-user settings: the browser path tests exercise the workspace, so the first-run
+    # wizard is answered once in a temp home instead of touching the developer's settings.
+    store = SettingsStore(home=db.parent / "app-home")
+    store.set_setup_choice("skip")
+    app: FastAPI = create_app(
+        db,
+        web_dir=DIST,
+        setup_router=build_setup_router(store=store, use_global_supervisor=False),
+    )
     runner = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error"))
     thread = threading.Thread(target=runner.run, daemon=True)
     thread.start()

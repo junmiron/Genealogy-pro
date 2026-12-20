@@ -22,6 +22,7 @@ from genealogy_pro.app.schemas import (
     ConsistencyFindingModel,
     ConsistencyReportModel,
     LivingStatusModel,
+    PersonDirectoryEntryModel,
     PersonModel,
     PersonPageModel,
     TimelineEntryModel,
@@ -44,7 +45,7 @@ from genealogy_pro.evidence.tree_view import (
     UnprovenLink,
 )
 from genealogy_pro.privacy.living import LivingJudgement
-from genealogy_pro.storage.repositories import RecordNotFoundError
+from genealogy_pro.storage.repositories import PersonRepository, RecordNotFoundError
 
 Database = Annotated[sqlite3.Connection, Depends(get_connection)]
 
@@ -184,6 +185,28 @@ def build_tree_router() -> APIRouter:
             info_count=sum(1 for f in models if f.severity == "info"),
             total_count=len(models),
         )
+
+    @router.get("/persons", response_model=list[PersonDirectoryEntryModel])
+    def people_directory(
+        conn: Database,
+        q: str = Query(
+            default="", max_length=200, description="case-insensitive name or id filter"
+        ),
+        limit: int = Query(default=200, ge=1, le=1000),
+    ) -> list[PersonDirectoryEntryModel]:
+        """The workspace people directory: every live person, optionally filtered."""
+        needle = q.strip().casefold()
+        people = PersonRepository(conn).list_live()
+        if needle:
+            people = [
+                person
+                for person in people
+                if needle in person.display_name.casefold() or needle in person.id.casefold()
+            ]
+        return [
+            PersonDirectoryEntryModel(id=person.id, label=person.display_name)
+            for person in people[:limit]
+        ]
 
     @router.get("/tree/{person_id}", response_model=TreeModel)
     def tree(

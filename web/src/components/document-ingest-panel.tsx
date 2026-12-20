@@ -4,6 +4,7 @@ import { useLocale } from "../lib/i18n";
 
 interface DocumentIngestPanelProps {
   personId?: string;
+  personLabel?: string;
   onOpenReviewQueue?: () => void;
 }
 
@@ -48,6 +49,7 @@ export function ArrivalSummary({
 
 export function DocumentIngestPanel({
   personId = "",
+  personLabel = "",
   onOpenReviewQueue,
 }: DocumentIngestPanelProps) {
   const { t } = useLocale();
@@ -285,7 +287,7 @@ export function DocumentIngestPanel({
 
               {!selectedFile ? (
                 <div className="dropzone-empty">
-                  <div className="dropzone-icon">📁</div>
+                  <div className="dropzone-icon">↑</div>
                   <p className="dropzone-main-text">
                     {t("ingest.dropMain")}
                   </p>
@@ -312,7 +314,7 @@ export function DocumentIngestPanel({
                     </div>
                   )}
                   <div className="file-info-details">
-                    <span className="file-selected-name">📄 {selectedFile.name}</span>
+                    <span className="file-selected-name"> {selectedFile.name}</span>
                     <span className="file-selected-size">
                       {(selectedFile.size / 1024 > 1024
                         ? `${(selectedFile.size / (1024 * 1024)).toFixed(2)} MB`
@@ -361,7 +363,7 @@ export function DocumentIngestPanel({
             <label>
               <span>{t("ingest.linkPerson")}</span>
               <span className="person-context-label">
-                {subjectPersonId || t("ingest.unlinked")}
+                {personLabel || subjectPersonId || t("ingest.unlinked")}
               </span>
             </label>
 
@@ -398,7 +400,7 @@ export function DocumentIngestPanel({
                       <option value="">{t("ingest.modelAuto")}</option>
                       {serverModels.map((m) => (
                         <option key={m.model_id} value={m.model_id}>
-                          {m.model_id} {m.vision ? "👁️ [Visión VLM]" : "💬 [LLM]"} {m.loaded ? "✓" : ""}
+                          {m.model_id} {m.vision ? t("ingest.modelVisionTag") : t("deepResearch.llmTag")} {m.loaded ? "" : ""}
                         </option>
                       ))}
                       <option value="__custom__">{t("ingest.modelCustomOption")}</option>
@@ -408,7 +410,7 @@ export function DocumentIngestPanel({
                       <input
                         type="text"
                         aria-label={t("ingest.modelManualAria")}
-                        placeholder="ej. qwen2.5-vl-7b-instruct o llama-3.2-11b-vision"
+                        placeholder={t("ingest.modelPlaceholder")}
                         value={customModel}
                         onChange={(e) => setCustomModel(e.target.value)}
                       />
@@ -418,7 +420,7 @@ export function DocumentIngestPanel({
                     <input
                       type="text"
                       className="custom-model-input"
-                      placeholder="ej. qwen2.5-vl-7b-instruct"
+                      placeholder={t("ingest.modelPlaceholderShort")}
                       value={customModel}
                       onChange={(e) => setCustomModel(e.target.value)}
                     />
@@ -431,7 +433,7 @@ export function DocumentIngestPanel({
                   title={t("ingest.refreshModelsTitle")}
                   disabled={loadingModels}
                 >
-                  🔄 {loadingModels ? t("ai.probing") : t("ingest.refresh")}
+                   {loadingModels ? t("ai.probing") : t("ingest.refresh")}
                 </button>
               </div>
               <span className="input-tip">
@@ -553,7 +555,7 @@ export function DocumentIngestPanel({
           {bulkError && <div className="error-banner">{bulkError}</div>}
           <label>
             <span>{t("ingest.bulkFolder")}</span>
-            <input type="text" value={bulkFolder} onChange={(e) => setBulkFolder(e.target.value)} placeholder="C:\ruta\a\carpeta" />
+            <input type="text" value={bulkFolder} onChange={(e) => setBulkFolder(e.target.value)} placeholder={t("ingest.bulkFolderPlaceholder")} />
           </label>
           <div className="form-row">
             <label>

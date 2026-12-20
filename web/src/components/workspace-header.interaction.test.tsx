@@ -31,7 +31,7 @@ describe("WorkspaceHeader dialogs", () => {
     const trigger = screen.getByRole("button", { name: /Nuevo Árbol/ });
     await user.click(trigger);
 
-    const dialog = screen.getByRole("dialog", { name: "🌱 Crear Nuevo Árbol Genealógico" });
+    const dialog = screen.getByRole("dialog", { name: "Crear Nuevo Árbol Genealógico" });
     expect(dialog).toHaveAttribute("open");
 
     fireEvent(dialog, new Event("cancel"));

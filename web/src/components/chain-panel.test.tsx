@@ -7,6 +7,7 @@ its own — it only formats what `load_chain` returned.
 */
 
 import { renderToString } from "react-dom/server";
+import { LocaleProvider } from "../lib/i18n";
 import { describe, expect, it } from "vitest";
 
 import type { Chain } from "../lib/api";
@@ -54,7 +55,7 @@ const CHAIN: Chain = {
 };
 
 describe("a chain on screen", () => {
-  const html = renderToString(<ChainPanel chain={CHAIN} />);
+  const html = renderToString(<LocaleProvider initialLocale="en"><ChainPanel chain={CHAIN} /></LocaleProvider>);
 
   it("leads with the verdict, not with the score", () => {
     const verdictAt = html.indexOf("proven — audit trail intact");
@@ -104,7 +105,7 @@ describe("a chain the gate refused", () => {
     proven: false,
     failed_conditions: ["1 supporting source(s), needs at least 2"],
   };
-  const html = renderToString(<ChainPanel chain={unproven} />);
+  const html = renderToString(<LocaleProvider initialLocale="en"><ChainPanel chain={unproven} /></LocaleProvider>);
 
   it("states the verdict and every condition that failed", () => {
     expect(html).toContain("not proven");

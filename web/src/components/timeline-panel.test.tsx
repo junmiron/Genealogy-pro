@@ -8,6 +8,7 @@ than a claim the page makes on its own.
 */
 
 import { renderToString } from "react-dom/server";
+import { LocaleProvider } from "../lib/i18n";
 
 import { describe, expect, it } from "vitest";
 
@@ -79,7 +80,7 @@ function lines(html: string): string[] {
 
 describe("the chronology", () => {
   it("puts the dated, supported conclusions on the line in the server's order", () => {
-    const html = renderToString(<TimelinePanel timeline={TIMELINE} onOpenChain={() => {}} />);
+    const html = renderToString(<LocaleProvider initialLocale="en"><TimelinePanel timeline={TIMELINE} onOpenChain={() => {}} /></LocaleProvider>);
 
     expect(lines(html)).toEqual([
       "3 de enero de 1884 — proven, 2 documents behind it",
@@ -88,7 +89,7 @@ describe("the chronology", () => {
   });
 
   it("names an undated conclusion beside the line instead of dropping it", () => {
-    const html = renderToString(<TimelinePanel timeline={TIMELINE} onOpenChain={() => {}} />);
+    const html = renderToString(<LocaleProvider initialLocale="en"><TimelinePanel timeline={TIMELINE} onOpenChain={() => {}} /></LocaleProvider>);
 
     expect(html).toContain("no date on these");
     expect(html).toContain("carpenter — no band yet, 1 document behind it");
@@ -97,7 +98,7 @@ describe("the chronology", () => {
   });
 
   it("shows a rejected conclusion beside the line, never on it", () => {
-    const html = renderToString(<TimelinePanel timeline={TIMELINE} onOpenChain={() => {}} />);
+    const html = renderToString(<LocaleProvider initialLocale="en"><TimelinePanel timeline={TIMELINE} onOpenChain={() => {}} /></LocaleProvider>);
 
     expect(html).toContain("decided against, not on the line");
     expect(html).toContain("1886");
@@ -106,14 +107,14 @@ describe("the chronology", () => {
   });
 
   it("counts distinct extracts and never prints a percentage", () => {
-    const html = renderToString(<TimelinePanel timeline={TIMELINE} onOpenChain={() => {}} />);
+    const html = renderToString(<LocaleProvider initialLocale="en"><TimelinePanel timeline={TIMELINE} onOpenChain={() => {}} /></LocaleProvider>);
 
     expect(html).toContain("4 distinct extracts behind the chronology");
     expect(html).not.toContain("%");
   });
 
   it("makes every conclusion a door to its chain", () => {
-    const html = renderToString(<TimelinePanel timeline={TIMELINE} onOpenChain={() => {}} />);
+    const html = renderToString(<LocaleProvider initialLocale="en"><TimelinePanel timeline={TIMELINE} onOpenChain={() => {}} /></LocaleProvider>);
 
     // The button carries no verdict of its own: it only names the claim the server will read.
     expect(html).toContain('<button type="button"')
@@ -122,10 +123,12 @@ describe("the chronology", () => {
 
   it("says so plainly when there is nothing dated", () => {
     const html = renderToString(
-      <TimelinePanel
-        timeline={{ person_id: "PER-9", entries: [], undated: [], rejected: [], witness_count: 0 }}
-        onOpenChain={() => {}}
-      />
+      <LocaleProvider initialLocale="en">
+        <TimelinePanel
+          timeline={{ person_id: "PER-9", entries: [], undated: [], rejected: [], witness_count: 0 }}
+          onOpenChain={() => {}}
+        />
+      </LocaleProvider>
     );
 
     expect(html).toContain("no dated conclusion for this person yet");

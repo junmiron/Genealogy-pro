@@ -9,31 +9,32 @@ number promising something it cannot promise.
 */
 
 import type { Coverage } from "../lib/api";
+import { useLocale } from "../lib/i18n";
 import { adviceLines, gapCountLine, gapLine, headlineLine } from "../lib/coverage-format";
 
 export function CoveragePanel({ coverage }: { coverage: Coverage | null }) {
+  const { t, locale } = useLocale();
+
   if (coverage === null) {
     return (
-      <section className="coverage" aria-label="Source coverage">
-        <h2>Source coverage</h2>
-        <p>Nothing loaded yet — import a GEDCOM to see who is sourced.</p>
+      <section className="coverage" aria-label={t("coverage.aria")}>
+        <h2>{t("coverage.title")}</h2>
+        <p>{t("coverage.nothingLoaded")}</p>
       </section>
     );
   }
 
   return (
-    <section className="coverage" aria-label="Source coverage">
+    <section className="coverage" aria-label={t("coverage.aria")}>
       <h2>{headlineLine(coverage)}</h2>
-      <p className="coverage-count">{gapCountLine(coverage)}</p>
+      <p className="coverage-count">{gapCountLine(coverage, locale)}</p>
 
-      {coverage.gaps.length === 0 && (
-        <p>Every person in the database has a source, a birth date, a death record and a place.</p>
-      )}
+      {coverage.gaps.length === 0 && <p>{t("coverage.everyoneSourced")}</p>}
 
       <ul className="coverage-gaps">
         {coverage.gaps.map((gap) => (
           <li key={gap.person_id} className="coverage-gap">
-            <p>{gapLine(gap)}</p>
+            <p>{gapLine(gap, locale)}</p>
             <ul className="coverage-advice">
               {adviceLines(gap).map((step) => (
                 <li key={step}>{step}</li>
@@ -45,8 +46,7 @@ export function CoveragePanel({ coverage }: { coverage: Coverage | null }) {
 
       {coverage.people_with_gaps > coverage.gaps.length && (
         <p className="coverage-more">
-          {coverage.people_with_gaps - coverage.gaps.length} more not shown — run `gpro coverage`
-          for all of them
+          {t("coverage.moreNotShown", { count: coverage.people_with_gaps - coverage.gaps.length })}
         </p>
       )}
     </section>

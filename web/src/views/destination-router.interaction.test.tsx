@@ -34,7 +34,7 @@ describe("DestinationRouter", () => {
       <DestinationRouter {...props} route={{ kind: "person", personId: "PER-9" }} />
     );
     await waitFor(() =>
-      expect(container.querySelector('input[aria-label="person id"]')).not.toBeNull()
+      expect(container.querySelector('input[aria-label="id de la persona"]')).not.toBeNull()
     );
   });
 });

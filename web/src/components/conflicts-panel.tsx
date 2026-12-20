@@ -7,6 +7,7 @@ the same comparison would drift, and SPEC §4's whole point is that a conflict i
 */
 
 import type { Conflict, SweepReport } from "../lib/api";
+import { useLocale } from "../lib/i18n";
 import { conflictLine, outcomeLine, sideLine, sweepLine } from "../lib/conflict-format";
 
 export function ConflictsPanel({
@@ -18,38 +19,37 @@ export function ConflictsPanel({
   report: SweepReport | null;
   onScan: () => void;
 }) {
+  const { t, locale } = useLocale();
   const open = conflicts.filter((conflict) => !conflict.resolved);
   const settled = conflicts.filter((conflict) => conflict.resolved);
 
   return (
     <section className="conflicts">
-      <h3>What disagrees</h3>
-      {report !== null && <p className="conflicts-sweep">{sweepLine(report)}</p>}
-      {conflicts.length === 0 && (
-        <p>No disagreement is filed for this person. Run the sweep if the records look inconsistent.</p>
-      )}
+      <h3>{t("conflicts.title")}</h3>
+      {report !== null && <p className="conflicts-sweep">{sweepLine(report, locale)}</p>}
+      {conflicts.length === 0 && <p>{t("conflicts.empty")}</p>}
 
       <ul className="conflict-list">
         {open.map((conflict) => (
           <li key={conflict.id} className="conflict">
-            <p className="conflict-head">{conflictLine(conflict)}</p>
+            <p className="conflict-head">{conflictLine(conflict, locale)}</p>
             <ul className="conflict-sides">
               {conflict.sides.map((side) => (
-                <li key={side.side}>{sideLine(side)}</li>
+                <li key={side.side}>{sideLine(side, locale)}</li>
               ))}
             </ul>
-            <p className="conflict-status">{outcomeLine(conflict)}</p>
+            <p className="conflict-status">{outcomeLine(conflict, locale)}</p>
           </li>
         ))}
       </ul>
 
       {settled.length > 0 && (
         <div className="conflict-settled">
-          <h4>Already settled</h4>
+          <h4>{t("conflicts.settledTitle")}</h4>
           <ul>
             {settled.map((conflict) => (
               <li key={conflict.id}>
-                {conflictLine(conflict)} — {outcomeLine(conflict)}
+                {conflictLine(conflict, locale)} — {outcomeLine(conflict, locale)}
               </li>
             ))}
           </ul>
@@ -57,7 +57,7 @@ export function ConflictsPanel({
       )}
 
       <button type="button" onClick={onScan}>
-        Sweep this person&apos;s records
+        {t("conflicts.sweep")}
       </button>
     </section>
   );

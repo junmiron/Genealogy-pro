@@ -4,7 +4,14 @@ import { describe, expect, it, vi } from "vitest";
 
 import * as api from "./api";
 import { createWorkspaceStore } from "./workspace-store";
-import { AI_STATUS_KEY, coverageKey, readAiStatus, readCoverage } from "./workspace-reads";
+import {
+  AI_STATUS_KEY,
+  coverageKey,
+  PEOPLE_KEY,
+  readAiStatus,
+  readCoverage,
+  readPeople,
+} from "./workspace-reads";
 
 describe("workspace reads", () => {
   it("fetches coverage once per key across callers", async () => {
@@ -23,6 +30,23 @@ describe("workspace reads", () => {
 
     expect(coverage).toHaveBeenCalledTimes(1);
     expect(store.getState().cache[coverageKey()]?.status).toBe("ready");
+    coverage.mockRestore();
+  });
+
+  it("fetches the people directory once per key, never coverage", async () => {
+    const people = vi
+      .spyOn(api, "fetchPeopleDirectory")
+      .mockResolvedValue([{ id: "PER-1", label: "Aurora Núñez" }]);
+    const coverage = vi.spyOn(api, "fetchCoverage");
+    const store = createWorkspaceStore();
+
+    await Promise.all([readPeople(store), readPeople(store)]);
+    await readPeople(store);
+
+    expect(people).toHaveBeenCalledTimes(1);
+    expect(coverage).not.toHaveBeenCalled();
+    expect(store.getState().cache[PEOPLE_KEY]?.status).toBe("ready");
+    people.mockRestore();
     coverage.mockRestore();
   });
 

@@ -24,7 +24,7 @@ interface PersonPageViewProps {
 }
 
 export function PersonPageView({ personId: requestedPersonId = "" }: PersonPageViewProps = {}) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const [personId, setPersonId] = useState(requestedPersonId);
   const [generations, setGenerations] = useState(5);
   const [showGaps, setShowGaps] = useState(false);
@@ -102,7 +102,7 @@ export function PersonPageView({ personId: requestedPersonId = "" }: PersonPageV
   }
 
   return (
-    <section className="person-page" aria-label="Person page">
+    <section className="person-page" aria-label={t("personPage.aria")}>
       <form
         className="person-search"
         onSubmit={(event) => {
@@ -117,7 +117,7 @@ export function PersonPageView({ personId: requestedPersonId = "" }: PersonPageV
             value={personId}
             onChange={(event) => setPersonId(event.target.value)}
             placeholder="PER-…"
-            aria-label="person id"
+            aria-label={t("personPage.personIdAria")}
           />
         </label>
         <label>
@@ -148,11 +148,11 @@ export function PersonPageView({ personId: requestedPersonId = "" }: PersonPageV
       {page !== null && (
         <>
           <h2>{page.person.label}</h2>
-          <p className="person-identity">{identityLine(page.person)}</p>
+          <p className="person-identity">{identityLine(page.person, locale)}</p>
           <p className="person-id">{page.person.id}</p>
-          <p className="living-status">{livingWords(page.living)}</p>
-          {redactionNote(page.living) !== "" && (
-            <p className="living-note">{redactionNote(page.living)}</p>
+          <p className="living-status">{livingWords(page.living, locale)}</p>
+          {redactionNote(page.living, locale) !== "" && (
+            <p className="living-note">{redactionNote(page.living, locale)}</p>
           )}
           <p className="report-link">
             <a href={reportUrl(page.person.id)} rel="noopener">

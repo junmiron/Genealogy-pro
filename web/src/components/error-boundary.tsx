@@ -1,5 +1,6 @@
 import { Component, ErrorInfo, ReactNode } from "react";
 import { activateWorkspaceTree } from "../lib/api";
+import { useLocale } from "../lib/i18n";
 
 interface Props {
   children: ReactNode;
@@ -10,6 +11,37 @@ interface State {
   hasError: boolean;
   error: Error | null;
   recovering: boolean;
+}
+
+function ErrorFallback({
+  title,
+  error,
+  recovering,
+  onRetry,
+  onReset,
+}: {
+  title?: string;
+  error: Error | null;
+  recovering: boolean;
+  onRetry: () => void;
+  onReset: () => void;
+}) {
+  const { t } = useLocale();
+  return (
+    <div className="error-boundary-card" role="alert">
+      <h2>{title || t("errorBoundary.title")}</h2>
+      <p className="error-boundary-message">{t("errorBoundary.message")}</p>
+      <pre className="error-boundary-pre">{error?.message || t("errorBoundary.unknown")}</pre>
+      <div className="error-boundary-actions">
+        <button type="button" className="btn-danger" onClick={onRetry} disabled={recovering}>
+          {t("errorBoundary.retry")}
+        </button>
+        <button type="button" className="btn-secondary" onClick={onReset} disabled={recovering}>
+          {recovering ? t("errorBoundary.restoring") : t("errorBoundary.resetTree")}
+        </button>
+      </div>
+    </div>
+  );
 }
 
 export class ErrorBoundary extends Component<Props, State> {
@@ -45,68 +77,13 @@ export class ErrorBoundary extends Component<Props, State> {
   public override render() {
     if (this.state.hasError) {
       return (
-        <div className="error-boundary-card" role="alert" style={{
-          padding: "2rem",
-          margin: "1.5rem",
-          background: "#fff1f2",
-          border: "2px solid #fecdd3",
-          borderRadius: "12px",
-          color: "#9f1239",
-          boxShadow: "0 4px 12px rgba(0,0,0,0.05)"
-        }}>
-          <h2 style={{ margin: "0 0 0.75rem", fontSize: "1.3rem", display: "flex", alignItems: "center", gap: "0.5rem" }}>
-            <span>⚠️</span> {this.props.fallbackTitle || "Error al cargar el panel"}
-          </h2>
-          <p style={{ margin: "0 0 1rem", fontSize: "0.95rem", lineHeight: "1.5", color: "#881337" }}>
-            Se produjo un problema al renderizar esta sección (posiblemente debido a datos de árbol vacíos o incompatibles):
-          </p>
-          <pre style={{
-            background: "#ffe4e6",
-            padding: "0.75rem 1rem",
-            borderRadius: "6px",
-            fontSize: "0.85rem",
-            overflowX: "auto",
-            margin: "0 0 1.25rem",
-            color: "#be123c",
-            fontFamily: "monospace"
-          }}>
-            {this.state.error?.message || "Error desconocido"}
-          </pre>
-          <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
-            <button
-              type="button"
-              onClick={this.handleRetry}
-              disabled={this.state.recovering}
-              style={{
-                background: "#e11d48",
-                color: "#fff",
-                border: "none",
-                padding: "0.5rem 1.25rem",
-                borderRadius: "6px",
-                fontWeight: 600,
-                cursor: "pointer"
-              }}
-            >
-              🔄 Reintentar
-            </button>
-            <button
-              type="button"
-              onClick={this.handleResetToDefaultTree}
-              disabled={this.state.recovering}
-              style={{
-                background: "#0284c7",
-                color: "#fff",
-                border: "none",
-                padding: "0.5rem 1.25rem",
-                borderRadius: "6px",
-                fontWeight: 600,
-                cursor: "pointer"
-              }}
-            >
-              {this.state.recovering ? "Restaurando..." : "🌳 Volver al Árbol Predeterminado (Default Tree)"}
-            </button>
-          </div>
-        </div>
+        <ErrorFallback
+          title={this.props.fallbackTitle}
+          error={this.state.error}
+          recovering={this.state.recovering}
+          onRetry={this.handleRetry}
+          onReset={() => void this.handleResetToDefaultTree()}
+        />
       );
     }
 

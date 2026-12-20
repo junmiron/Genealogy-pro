@@ -7,25 +7,29 @@ tested without a browser (SPEC §11).
 */
 
 import { LivingStatus } from "./api";
+import { translate, type Locale, type MessageKey } from "./i18n";
 
-const STATUS_WORDS: Record<string, string> = {
-  living: "Flagged living",
-  "not living": "Not living",
-  undecidable: "Living status undecidable",
+const STATUS_KEYS: Record<string, MessageKey> = {
+  living: "living.status.living",
+  "not living": "living.status.notLiving",
+  undecidable: "living.status.undecidable",
 };
 
 /** One line: the verdict, who made it, and why. The reason is never dropped, because a redaction
  * a researcher cannot question is a redaction they cannot trust. */
-export function livingWords(living: LivingStatus): string {
-  const verdict = STATUS_WORDS[living.status] ?? living.status;
-  const by = living.source === "the record" ? "a person decided" : "the rule inferred";
-  return `${verdict} — ${by}: ${living.reason}`;
+export function livingWords(living: LivingStatus, locale: Locale = "en"): string {
+  const verdictKey = STATUS_KEYS[living.status];
+  const verdict = verdictKey ? translate(locale, verdictKey) : living.status;
+  const by =
+    living.source === "the record"
+      ? translate(locale, "living.byRecord")
+      : translate(locale, "living.byRule");
+  return translate(locale, "living.words", { verdict, by, reason: living.reason });
 }
 
 /** What a living person's page says about what an export will contain. Stated up front rather than
  * discovered in a downloaded file. */
-export function redactionNote(living: LivingStatus): string {
+export function redactionNote(living: LivingStatus, locale: Locale = "en"): string {
   if (living.status !== "living") return "";
-  return "Exports of this person withhold dates, places and quotations (AD-13). " +
-    "`gpro gedcom export --include-living` writes them.";
+  return translate(locale, "living.redactionNote");
 }

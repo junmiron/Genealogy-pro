@@ -7,6 +7,7 @@ severity number leaks into the markup.
 */
 
 import { renderToString } from "react-dom/server";
+import { LocaleProvider } from "../lib/i18n";
 
 import { describe, expect, it } from "vitest";
 
@@ -58,7 +59,9 @@ const SETTLED: Conflict = {
 
 function render(conflicts: Conflict[], report: SweepReport | null = null) {
   return renderToString(
-    <ConflictsPanel conflicts={conflicts} report={report} onScan={() => {}} />
+    <LocaleProvider initialLocale="en">
+      <ConflictsPanel conflicts={conflicts} report={report} onScan={() => {}} />
+    </LocaleProvider>
   );
 }
 

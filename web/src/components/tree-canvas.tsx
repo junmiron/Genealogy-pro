@@ -1,28 +1,28 @@
-import { useEffect, useRef, useState } from "react";
-import { Tree, TreeLink, TreeNode, createPersonCanvas, linkParentChildCanvas, linkSpouseCanvas } from "../lib/api";
-import { relationLabel } from "../lib/tree-format";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+import { Tree, TreeLink, TreeNode } from "../lib/api";
+import { useLocale } from "../lib/i18n";
+import {
+  clamp,
+  fitTransform,
+  layoutTree,
+  MAX_TREE_ZOOM,
+  MIN_TREE_ZOOM,
+} from "../lib/tree-layout";
+import { edgeLabel, labelsOf, relationGroup, relationLabel } from "../lib/tree-format";
 
 interface TreeCanvasProps {
   tree: Tree;
   selectedPersonId: string | null;
   onSelectPerson: (personId: string) => void;
   onOpenChain?: (claimId: string) => void;
-  onTreeMutated?: () => void;
 }
 
-interface RelativeModalState {
-  isOpen: boolean;
-  targetPersonId: string;
-  targetPersonName: string;
-  role: "father" | "mother" | "spouse" | "child";
-}
+const FALLBACK_VIEWPORT = { width: 960, height: 600 };
 
-interface LayoutNode {
-  node: TreeNode;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
+function bandClass(link: TreeLink): string {
+  const band = (link.band ?? "").toLowerCase().replaceAll("_", "-");
+  return band === "" ? "band-unknown" : `band-${band}`;
 }
 
 export function TreeCanvas({
@@ -30,190 +30,181 @@ export function TreeCanvas({
   selectedPersonId,
   onSelectPerson,
   onOpenChain,
-  onTreeMutated,
 }: TreeCanvasProps) {
-  // Pan and zoom state
+  const { t, locale } = useLocale();
   const [zoom, setZoom] = useState(1);
-  const [pan, setPan] = useState({ x: 120, y: 180 });
+  const [pan, setPan] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
-  const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
-
-  // Quick add relative modal
-  const [modal, setModal] = useState<RelativeModalState>({
-    isOpen: false,
-    targetPersonId: "",
-    targetPersonName: "",
-    role: "father",
-  });
-  const [relGivenName, setRelGivenName] = useState("");
-  const [relSurname, setRelSurname] = useState("");
-  const [relBirthYear, setRelBirthYear] = useState<string>("");
-  const [relDeathYear, setRelDeathYear] = useState<string>("");
-  const [relLiving, setRelLiving] = useState<string>("yes");
-  const [isSaving, setIsSaving] = useState(false);
-  const [saveError, setSaveError] = useState("");
-
   const canvasRef = useRef<HTMLDivElement>(null);
+  const dragRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
+  const userAdjusted = useRef(false);
 
-  // Mouse wheel zoom
-  useEffect(() => {
-    const el = canvasRef.current;
-    if (!el) return;
-    const handleWheel = (e: WheelEvent) => {
-      e.preventDefault();
-      const zoomFactor = e.deltaY < 0 ? 1.1 : 0.9;
-      setZoom((prev) => Math.max(0.3, Math.min(2.5, prev * zoomFactor)));
-    };
-    el.addEventListener("wheel", handleWheel, { passive: false });
-    return () => el.removeEventListener("wheel", handleWheel);
+  const layout = useMemo(
+    () => layoutTree(tree.nodes, tree.links, { rootId: tree.root_id }),
+    [tree.nodes, tree.links, tree.root_id]
+  );
+  const labels = useMemo(() => labelsOf(tree.nodes), [tree.nodes]);
+
+  const viewportSize = useCallback(() => {
+    const element = canvasRef.current;
+    if (element && element.clientWidth > 80 && element.clientHeight > 80) {
+      return { width: element.clientWidth, height: element.clientHeight };
+    }
+    return FALLBACK_VIEWPORT;
   }, []);
 
-  function handleMouseDown(e: React.MouseEvent) {
-    if ((e.target as HTMLElement).closest(".tree-node-card") || (e.target as HTMLElement).closest(".canvas-controls")) {
-      return;
-    }
-    setIsDragging(true);
-    setDragStart({ x: e.clientX - pan.x, y: e.clientY - pan.y });
-  }
+  const fitTree = useCallback(() => {
+    const next = fitTransform(layout.bounds, viewportSize());
+    setZoom(next.zoom);
+    setPan(next.pan);
+    userAdjusted.current = false;
+  }, [layout.bounds, viewportSize]);
 
-  function handleMouseMove(e: React.MouseEvent) {
-    if (!isDragging) return;
-    setPan({ x: e.clientX - dragStart.x, y: e.clientY - dragStart.y });
-  }
+  // Fit on load, when the tree changes, and on first real viewport measurement.
+  useEffect(() => {
+    userAdjusted.current = false;
+    fitTree();
+  }, [tree.root_id, tree.nodes.length, tree.generations, fitTree]);
 
-  function handleMouseUp() {
-    setIsDragging(false);
-  }
-
-  // Hierarchical generational positioning
-  const CARD_WIDTH = 220;
-  const CARD_HEIGHT = 100;
-  const HORIZONTAL_GAP = 280;
-  const VERTICAL_GAP = 140;
-
-  // Group nodes by generation
-  const generationGroups: Record<number, TreeNode[]> = {};
-  tree.nodes.forEach((node) => {
-    const gen = node.generation;
-    if (!generationGroups[gen]) generationGroups[gen] = [];
-    generationGroups[gen].push(node);
-  });
-
-  const sortedGens = Object.keys(generationGroups)
-    .map(Number)
-    .sort((a, b) => a - b);
-
-  const layoutNodes: Record<string, LayoutNode> = {};
-
-  sortedGens.forEach((gen) => {
-    const nodesInGen = generationGroups[gen];
-    const totalHeight = nodesInGen.length * VERTICAL_GAP;
-    const startY = -(totalHeight / 2);
-
-    nodesInGen.forEach((node, idx) => {
-      layoutNodes[node.person_id] = {
-        node,
-        x: gen * HORIZONTAL_GAP,
-        y: startY + idx * VERTICAL_GAP,
-        width: CARD_WIDTH,
-        height: CARD_HEIGHT,
-      };
+  useEffect(() => {
+    const element = canvasRef.current;
+    if (!element || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      if (!userAdjusted.current) fitTree();
     });
-  });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [fitTree]);
 
-  function openAddModal(targetId: string, role: "father" | "mother" | "spouse" | "child") {
-    const target = tree.nodes.find((n) => n.person_id === targetId);
-    const targetName = target ? target.label : "Persona";
-    const surnameGuess = target ? target.label.split(",")[0]?.trim() : "";
-
-    setModal({
-      isOpen: true,
-      targetPersonId: targetId,
-      targetPersonName: targetName,
-      role,
-    });
-    setRelGivenName("");
-    setRelSurname(surnameGuess);
-    setRelBirthYear("");
-    setRelDeathYear("");
-    setRelLiving(role === "child" ? "yes" : "no");
-    setSaveError("");
-  }
-
-  async function handleSaveRelative(e: React.FormEvent) {
-    e.preventDefault();
-    if (!relGivenName.trim() || !relSurname.trim()) {
-      setSaveError("Nombre y Apellido son obligatorios.");
-      return;
-    }
-    setIsSaving(true);
-    setSaveError("");
-    try {
-      const sex = modal.role === "father" ? "M" : modal.role === "mother" ? "F" : undefined;
-      const bYear = relBirthYear ? parseInt(relBirthYear, 10) : undefined;
-      const dYear = relDeathYear ? parseInt(relDeathYear, 10) : undefined;
-
-      const newPerson = await createPersonCanvas({
-        given_name: relGivenName.trim(),
-        surname: relSurname.trim(),
-        sex,
-        birth_year: bYear,
-        death_year: dYear,
-        living: relLiving,
+  // Wheel zoom around the pointer, only while the canvas has focus or pointer.
+  useEffect(() => {
+    const element = canvasRef.current;
+    if (!element) return;
+    const handleWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      userAdjusted.current = true;
+      const rect = element.getBoundingClientRect();
+      const pointerX = event.clientX - rect.left;
+      const pointerY = event.clientY - rect.top;
+      const factor = event.deltaY < 0 ? 1.1 : 0.9;
+      const nextZoom = clamp(zoom * factor, MIN_TREE_ZOOM, MAX_TREE_ZOOM);
+      setPan({
+        x: pointerX - ((pointerX - pan.x) / zoom) * nextZoom,
+        y: pointerY - ((pointerY - pan.y) / zoom) * nextZoom,
       });
+      setZoom(nextZoom);
+    };
+    element.addEventListener("wheel", handleWheel, { passive: false });
+    return () => element.removeEventListener("wheel", handleWheel);
+  }, [zoom, pan]);
 
-      if (modal.role === "father" || modal.role === "mother") {
-        await linkParentChildCanvas({
-          child_id: modal.targetPersonId,
-          parent_id: newPerson.id,
-        });
-      } else if (modal.role === "child") {
-        await linkParentChildCanvas({
-          child_id: newPerson.id,
-          parent_id: modal.targetPersonId,
-        });
-      } else if (modal.role === "spouse") {
-        await linkSpouseCanvas({
-          person_a_id: modal.targetPersonId,
-          person_b_id: newPerson.id,
-        });
-      }
+  function zoomBy(factor: number) {
+    userAdjusted.current = true;
+    const { width, height } = viewportSize();
+    const centerX = width / 2;
+    const centerY = height / 2;
+    const nextZoom = clamp(zoom * factor, MIN_TREE_ZOOM, MAX_TREE_ZOOM);
+    setPan((current) => ({
+      x: centerX - ((centerX - current.x) / zoom) * nextZoom,
+      y: centerY - ((centerY - current.y) / zoom) * nextZoom,
+    }));
+    setZoom(nextZoom);
+  }
 
-      setModal((prev) => ({ ...prev, isOpen: false }));
-      if (onTreeMutated) onTreeMutated();
-    } catch (err) {
-      setSaveError(err instanceof Error ? err.message : "Error creando pariente");
-    } finally {
-      setIsSaving(false);
+  function handlePointerDown(event: React.PointerEvent<HTMLDivElement>) {
+    if (event.button !== 0) return;
+    const target = event.target as HTMLElement;
+    if (target.closest(".tree-node-card, .canvas-controls, .tree-legend, .witness-bubble")) {
+      return;
     }
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    dragRef.current = { x: event.clientX, y: event.clientY, panX: pan.x, panY: pan.y };
+    setIsDragging(true);
+  }
+
+  function handlePointerMove(event: React.PointerEvent<HTMLDivElement>) {
+    const drag = dragRef.current;
+    if (!drag) return;
+    userAdjusted.current = true;
+    setPan({
+      x: drag.panX + (event.clientX - drag.x),
+      y: drag.panY + (event.clientY - drag.y),
+    });
+  }
+
+  function endDrag(event?: React.PointerEvent<HTMLDivElement>) {
+    if (event?.currentTarget.hasPointerCapture?.(event.pointerId)) {
+      event.currentTarget.releasePointerCapture?.(event.pointerId);
+    }
+    dragRef.current = null;
+    setIsDragging(false);
   }
 
   return (
     <div
-      className="visual-tree-container"
       ref={canvasRef}
-      onMouseDown={handleMouseDown}
-      onMouseMove={handleMouseMove}
-      onMouseUp={handleMouseUp}
+      className={`visual-tree-container ${isDragging ? "is-dragging" : ""}`}
+      role="region"
+      aria-label={t("treeStudio.title")}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={endDrag}
+      onPointerCancel={endDrag}
+      onPointerLeave={(event) => {
+        if (dragRef.current) endDrag(event);
+      }}
     >
-      <div className="canvas-controls">
-        <button type="button" onClick={() => setZoom((z) => Math.min(2.5, z + 0.15))} title="Acercar">
-          🔍+
-        </button>
-        <button type="button" onClick={() => setZoom((z) => Math.max(0.3, z - 0.15))} title="Alejar">
-          🔍-
+      <div className="canvas-controls" role="toolbar" aria-label={t("treeStudio.resetView")}>
+        <button
+          type="button"
+          onClick={() => zoomBy(1.15)}
+          title={t("treeStudio.zoomIn")}
+          aria-label={t("treeStudio.zoomIn")}
+        >
+          +
         </button>
         <button
           type="button"
-          onClick={() => {
-            setZoom(1);
-            setPan({ x: 120, y: 180 });
-          }}
-          title="Centrar Árbol"
+          onClick={() => zoomBy(1 / 1.15)}
+          title={t("treeStudio.zoomOut")}
+          aria-label={t("treeStudio.zoomOut")}
         >
-          🎯 Reset
+          −
         </button>
-        <span className="zoom-indicator">{Math.round(zoom * 100)}%</span>
+        <button
+          type="button"
+          className="canvas-fit-button"
+          onClick={fitTree}
+          title={t("treeStudio.resetView")}
+          aria-label={t("treeStudio.resetView")}
+        >
+          {t("treeStudio.fit")}
+        </button>
+        <span className="zoom-indicator" aria-live="polite">
+          {Math.round(zoom * 100)}%
+        </span>
+      </div>
+
+      <div className="tree-legend" role="group" aria-label={t("treeStudio.legendLabel")}>
+        <span className="legend-item">
+          <span className="legend-swatch band-proven" /> {t("treeStudio.legendProven")}
+        </span>
+        <span className="legend-item">
+          <span className="legend-swatch band-highly-likely" /> {t("treeStudio.legendLikely")}
+        </span>
+        <span className="legend-item">
+          <span className="legend-swatch band-probable" /> {t("treeStudio.legendProbable")}
+        </span>
+        <span className="legend-item">
+          <span className="legend-swatch band-possible" /> {t("treeStudio.legendPossible")}
+        </span>
+        <span className="legend-item">
+          <span className="legend-swatch band-unsupported dashed" />{" "}
+          {t("treeStudio.legendUnsupported")}
+        </span>
+        <span className="legend-item">
+          <span className="legend-witness-dot">1</span> {t("treeStudio.legendWitness")}
+        </span>
       </div>
 
       <div
@@ -223,226 +214,137 @@ export function TreeCanvas({
           transformOrigin: "0 0",
         }}
       >
-        {/* SVG Connectors between nodes */}
-        <svg className="canvas-connectors" style={{ overflow: "visible" }}>
+        <svg
+          className="canvas-connectors"
+          width="1"
+          height="1"
+          style={{ overflow: "visible" }}
+          aria-hidden="true"
+        >
           {tree.links.map((link: TreeLink) => {
-            const child = layoutNodes[link.child_id];
-            const parent = layoutNodes[link.parent_id];
+            const child = layout.positions[link.child_id];
+            const parent = layout.positions[link.parent_id];
             if (!child || !parent) return null;
 
-            // Connect right side of child to left side of parent (or vice versa depending on gen)
-            const x1 = child.x + child.width;
-            const y1 = child.y + child.height / 2;
-            const x2 = parent.x;
-            const y2 = parent.y + parent.height / 2;
-            const midX = (x1 + x2) / 2;
-
-            const pathData = `M ${x1} ${y1} C ${midX} ${y1}, ${midX} ${y2}, ${x2} ${y2}`;
+            const parentAbove = parent.y <= child.y;
+            const x1 = parent.centerX;
+            const y1 = parentAbove ? parent.y + parent.height : parent.y;
+            const x2 = child.centerX;
+            const y2 = parentAbove ? child.y : child.y + child.height;
+            const middleY = (y1 + y2) / 2;
+            const pathData = `M ${x1} ${y1} C ${x1} ${middleY}, ${x2} ${middleY}, ${x2} ${y2}`;
+            const classes = [
+              "tree-connection-line",
+              bandClass(link),
+              link.dashed ? "dashed" : "",
+              link.conflict_reasons.length > 0 ? "contested" : "",
+            ]
+              .filter(Boolean)
+              .join(" ");
 
             return (
-              <g key={`${link.child_id}-${link.parent_id}`}>
-                <path
-                  d={pathData}
-                  className={`tree-connection-line ${link.dashed ? "dashed" : ""}`}
-                  stroke={link.dashed ? "#9ca3af" : "#4b5563"}
-                  strokeWidth={link.dashed ? "2" : "2.5"}
-                  strokeDasharray={link.dashed ? "6,4" : "none"}
-                  fill="none"
-                />
-                {link.evidence_count > 0 && (
-                  <circle
-                    cx={midX}
-                    cy={(y1 + y2) / 2}
-                    r="9"
-                    fill="#2563eb"
-                    className="connection-witness-bubble"
-                    onClick={() => {
-                      if (link.claim_ids.length > 0 && onOpenChain) {
-                        onOpenChain(link.claim_ids[0]);
-                      }
-                    }}
-                  />
-                )}
-              </g>
+              <path
+                key={`${link.child_id}-${link.parent_id}`}
+                d={pathData}
+                className={classes}
+                fill="none"
+                vectorEffect="non-scaling-stroke"
+              />
             );
           })}
         </svg>
 
-        {/* HTML Node Cards */}
-        {Object.values(layoutNodes).map(({ node, x, y, width, height }) => {
+        {tree.links.map((link: TreeLink) => {
+          const child = layout.positions[link.child_id];
+          const parent = layout.positions[link.parent_id];
+          if (!child || !parent || link.claim_ids.length === 0) return null;
+          const parentAbove = parent.y <= child.y;
+          const y1 = parentAbove ? parent.y + parent.height : parent.y;
+          const y2 = parentAbove ? child.y : child.y + child.height;
+          const midX = (parent.centerX + child.centerX) / 2;
+          const midY = (y1 + y2) / 2;
+          return (
+            <button
+              key={`witness-${link.child_id}-${link.parent_id}`}
+              type="button"
+              className={`witness-bubble ${link.dashed ? "unsupported" : ""} ${
+                link.evidence_count === 0 ? "zero" : ""
+              }`}
+              style={{ left: `${midX}px`, top: `${midY}px` }}
+              title={`${edgeLabel(link, labels, locale)} — ${t("treeStudio.witnessTitle", {
+                count: link.evidence_count,
+              })}`}
+              aria-label={`${edgeLabel(link, labels, locale)}. ${t("treeStudio.witnessTitle", {
+                count: link.evidence_count,
+              })}`}
+              onClick={(event) => {
+                event.stopPropagation();
+                if (onOpenChain) onOpenChain(link.claim_ids[0]);
+              }}
+            >
+              {link.evidence_count}
+            </button>
+          );
+        })}
+
+        {tree.nodes.map((node: TreeNode) => {
+          const position = layout.positions[node.person_id];
+          if (!position) return null;
           const isSelected = selectedPersonId === node.person_id;
+          const isRoot = tree.root_id === node.person_id;
           const lifespan =
             node.birth_year !== null || node.death_year !== null
               ? `${node.birth_year ?? "?"} – ${node.death_year ?? ""}`
-              : "";
+              : t("drawer.noDates");
+          const relation = relationLabel(node.relation, locale) || relationLabel("self", locale);
+          const name = `${node.label}, ${relation}${
+            node.birth_year !== null || node.death_year !== null ? `, ${lifespan}` : ""
+          }`;
 
           return (
-            <div
+            <button
               key={node.person_id}
-              className={`tree-node-card ${isSelected ? "selected" : ""} ${
-                node.contested ? "contested-node" : ""
-              }`}
+              type="button"
+              className={[
+                "tree-node-card",
+                `relation-${relationGroup(node.relation)}`,
+                isSelected ? "selected" : "",
+                isRoot ? "root-node" : "",
+                node.contested ? "contested-node" : "",
+              ]
+                .filter(Boolean)
+                .join(" ")}
               style={{
-                left: `${x}px`,
-                top: `${y}px`,
-                width: `${width}px`,
-                minHeight: `${height}px`,
+                left: `${position.x}px`,
+                top: `${position.y}px`,
+                width: `${position.width}px`,
+                height: `${position.height}px`,
               }}
+              aria-pressed={isSelected}
+              aria-label={name}
+              title={node.caveat ? `${node.label} — ${node.caveat}` : node.label}
               onClick={() => onSelectPerson(node.person_id)}
             >
-              <div className="card-top-bar">
-                <span className="card-relation">{relationLabel(node.relation) || `Gen ${node.generation}`}</span>
-                {node.contested && <span className="card-contested-tag" title="Parentesco disputado">⚠️</span>}
-              </div>
-
-              <div className="card-name" title={node.label}>
+              <span className="card-top-bar">
+                <span className="card-relation">{relation}</span>
+                <span className="card-top-tags">
+                  {isRoot && <span className="card-focus-tag">{t("drawer.rootPerson")}</span>}
+                  {node.contested && (
+                    <span className="card-contested-tag" title={t("drawer.contestedTitle")}>
+                      !
+                    </span>
+                  )}
+                </span>
+              </span>
+              <span className="card-name" title={node.label}>
                 {node.label}
-              </div>
-
-              {lifespan && <div className="card-lifespan">{lifespan}</div>}
-
-              {/* Hover Quick Actions */}
-              <div className="card-hover-actions">
-                <button
-                  type="button"
-                  className="quick-btn"
-                  title="Agregar Padre"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    openAddModal(node.person_id, "father");
-                  }}
-                >
-                  +Padre
-                </button>
-                <button
-                  type="button"
-                  className="quick-btn"
-                  title="Agregar Madre"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    openAddModal(node.person_id, "mother");
-                  }}
-                >
-                  +Madre
-                </button>
-                <button
-                  type="button"
-                  className="quick-btn"
-                  title="Agregar Cónyuge"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    openAddModal(node.person_id, "spouse");
-                  }}
-                >
-                  +Cónyuge
-                </button>
-                <button
-                  type="button"
-                  className="quick-btn"
-                  title="Agregar Hijo/a"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    openAddModal(node.person_id, "child");
-                  }}
-                >
-                  +Hijo
-                </button>
-              </div>
-            </div>
+              </span>
+              <span className="card-lifespan">{lifespan}</span>
+              {node.caveat && <span className="card-caveat">{node.caveat}</span>}
+            </button>
           );
         })}
       </div>
-
-      {/* Quick Add Relative Modal */}
-      {modal.isOpen && (
-        <div className="modal-backdrop">
-          <div className="modal-dialog">
-            <div className="modal-header">
-              <h3>
-                Agregar {modal.role === "father" ? "Padre" : modal.role === "mother" ? "Madre" : modal.role === "spouse" ? "Cónyuge" : "Hijo/a"} a{" "}
-                <em>{modal.targetPersonName}</em>
-              </h3>
-              <button
-                type="button"
-                className="btn-close"
-                onClick={() => setModal((prev) => ({ ...prev, isOpen: false }))}
-              >
-                ✕
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveRelative} className="modal-form">
-              {saveError && <div className="error-banner">{saveError}</div>}
-
-              <div className="form-row">
-                <label>
-                  <span>Nombre(s):</span>
-                  <input
-                    type="text"
-                    required
-                    placeholder="ej. Juan Carlos"
-                    value={relGivenName}
-                    onChange={(e) => setRelGivenName(e.target.value)}
-                  />
-                </label>
-                <label>
-                  <span>Apellido(s):</span>
-                  <input
-                    type="text"
-                    required
-                    placeholder="ej. Mirón"
-                    value={relSurname}
-                    onChange={(e) => setRelSurname(e.target.value)}
-                  />
-                </label>
-              </div>
-
-              <div className="form-row">
-                <label>
-                  <span>Año Nacimiento:</span>
-                  <input
-                    type="number"
-                    placeholder="1950"
-                    value={relBirthYear}
-                    onChange={(e) => setRelBirthYear(e.target.value)}
-                  />
-                </label>
-                <label>
-                  <span>Año Defunción:</span>
-                  <input
-                    type="number"
-                    placeholder="2010"
-                    value={relDeathYear}
-                    onChange={(e) => setRelDeathYear(e.target.value)}
-                  />
-                </label>
-              </div>
-
-              <label>
-                <span>¿Vive actualmente?:</span>
-                <select value={relLiving} onChange={(e) => setRelLiving(e.target.value)}>
-                  <option value="yes">Sí, con vida</option>
-                  <option value="no">No, fallecido/a</option>
-                  <option value="unknown">Desconocido</option>
-                </select>
-              </label>
-
-              <div className="modal-actions">
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  onClick={() => setModal((prev) => ({ ...prev, isOpen: false }))}
-                >
-                  Cancelar
-                </button>
-                <button type="submit" className="btn-primary" disabled={isSaving}>
-                  {isSaving ? "Guardando en Árbol..." : "Crear y Vincular"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

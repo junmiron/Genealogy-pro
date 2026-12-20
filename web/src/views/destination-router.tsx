@@ -8,6 +8,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 
 import { Chain, fetchChain, AiStatus } from "../lib/api";
 import type { PersonRef, Route } from "../lib/workspace-store";
+import type { PersonDirectoryEntry } from "../lib/api";
 import { useLocale, type MessageKey } from "../lib/i18n";
 import { ChainPanel } from "../components/chain-panel";
 import { ErrorBanner } from "../components/error-banner";
@@ -56,6 +57,7 @@ interface DestinationRouterProps {
   route: Route;
   person: PersonRef | null;
   aiStatus: AiStatus | null;
+  people?: PersonDirectoryEntry[];
   onOpenPersonPage: (personId: string) => void;
   onOpenChain: (claimId: string) => void;
   onRefreshWorkspace: () => void;
@@ -100,12 +102,14 @@ function SectionView(
   const {
     person,
     aiStatus,
+    people,
     onOpenPersonPage,
     onOpenChain,
     onRefreshWorkspace,
     onSelectSection,
     onAiStatusUpdated,
   } = props;
+  const personLabel = person?.label ?? "";
   switch (section) {
     case "tree":
       return (
@@ -113,12 +117,16 @@ function SectionView(
           onOpenPersonPage={onOpenPersonPage}
           onOpenChain={onOpenChain}
           onRefreshWorkspace={onRefreshWorkspace}
+          onOpenSection={onSelectSection}
+          people={people}
+          person={person}
         />
       );
     case "timeline":
       return (
         <LifeStoryTimeline
           personId={person?.id ?? ""}
+          personLabel={personLabel}
           onOpenPersonPage={onOpenPersonPage}
           onOpenTree={() => onSelectSection("tree")}
         />
@@ -127,6 +135,7 @@ function SectionView(
       return (
         <WorldMapStudio
           personId={person?.id ?? ""}
+          personLabel={personLabel}
           onOpenPersonPage={onOpenPersonPage}
           onOpenTimeline={(personId) => {
             onOpenPersonPage(personId);
@@ -137,11 +146,12 @@ function SectionView(
     case "coherence":
       return <ConsistencyPanel onSelectPerson={onOpenPersonPage} />;
     case "deep-research":
-      return <DeepResearchPanel personId={person?.id ?? ""} />;
+      return <DeepResearchPanel personId={person?.id ?? ""} personLabel={personLabel} />;
     case "ingest":
       return (
         <DocumentIngestPanel
           personId={person?.id ?? ""}
+          personLabel={personLabel}
           onOpenReviewQueue={() => onSelectSection("review")}
         />
       );
@@ -156,7 +166,13 @@ function SectionView(
     case "sources":
       return <CustomSourcesPanel />;
     case "dashboard":
-      return <Dashboard />;
+      return (
+        <Dashboard
+          person={person}
+          onSelectSection={onSelectSection}
+          onOpenPersonPage={onOpenPersonPage}
+        />
+      );
     case "research":
       return <Research />;
     case "discovery":

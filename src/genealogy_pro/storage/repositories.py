@@ -518,6 +518,31 @@ class PersonRepository(_Writer):
             living=read_vocabulary(TriState, row["living"], "living", str(row["id"])),
         )
 
+    def list_live(self) -> list[Person]:
+        """Every live person, ordered deterministically by normalized name and id.
+
+        Used by the workspace people directory: a picker must not be built from a reporting read
+        such as coverage, whose list is filtered and bounded for a different purpose.
+        """
+        rows = self._conn.execute(
+            "SELECT * FROM person WHERE tombstoned_at IS NULL "
+            "ORDER BY CASE WHEN given_name IS NULL OR TRIM(given_name) = '' THEN 1 ELSE 0 END, "
+            "normalized_name, id"
+        ).fetchall()
+        return [
+            Person(
+                id=str(row["id"]),
+                normalized_name=str(row["normalized_name"]),
+                given_name=row["given_name"],
+                surname=row["surname"],
+                sex=row["sex"],
+                birth_year=row["birth_year"],
+                death_year=row["death_year"],
+                living=read_vocabulary(TriState, row["living"], "living", str(row["id"])),
+            )
+            for row in rows
+        ]
+
     def update(
         self, person: Person, *, reason: str = "", at: datetime | None = None
     ) -> ProvenanceEvent | None:

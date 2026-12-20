@@ -82,7 +82,7 @@ export function ReviewQueue({ person }: { person?: string }) {
   }
 
   return (
-    <section className="queue" aria-label="Review queue">
+    <section className="queue" aria-label={t("review.aria")}>
       <h1>{t("review.title")}</h1>
       <p className="queue-note">{t("review.note")}</p>
 

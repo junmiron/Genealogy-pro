@@ -20,10 +20,12 @@ import {
   startAssistedSearch,
 } from "../lib/api";
 import { A2uiCard, CardAction } from "../lib/a2ui";
+import { useLocale } from "../lib/i18n";
 import { ErrorBanner } from "./error-banner";
 
 interface DeepResearchPanelProps {
   personId?: string;
+  personLabel?: string;
 }
 
 /** One prioritized lead, with how it may be searched and why.
@@ -31,18 +33,18 @@ interface DeepResearchPanelProps {
  * The method comes from the source's access profile on the server; the panel only shows it. A
  * lead that says `manual` is not a broken link -- it is one that has to be opened by hand. */
 export function LeadCard({ lead }: { lead: ResearchLead }) {
+  const { t } = useLocale();
   return (
     <div className={`lead-card priority-${lead.priority}`}>
       <div className="lead-header">
         <span className="lead-category-tag">{(lead.category || "").toUpperCase()}</span>
         <span className="lead-country-badge">{lead.country}</span>
-        <span className="lead-priority-badge">Prioridad {lead.priority}</span>
+        <span className="lead-priority-badge">{t("deepResearch.leadPriority", { priority: lead.priority })}</span>
       </div>
       <div className="lead-body">
         <strong>{lead.source_name}</strong>
         <p>{lead.lead_description}</p>
-        <p className="lead-access">
-          Acceso: <strong>{lead.access_method ?? "manual"}</strong>
+        <p className="lead-access"> {t("deepResearch.leadAccess")} <strong>{lead.access_method ?? t("deepResearch.manual")}</strong>
           {lead.access_reason ? ` - ${lead.access_reason}` : ""}
         </p>
       </div>
@@ -51,16 +53,17 @@ export function LeadCard({ lead }: { lead: ResearchLead }) {
         target="_blank"
         rel="noreferrer"
         className="btn-open-search"
-      >
-        Abrir Búsqueda en Registro ↗
+      > {t("deepResearch.leadOpen")}
       </a>
     </div>
   );
 }
 
-export function DeepResearchPanel({ personId = "" }: DeepResearchPanelProps) {
+export function DeepResearchPanel({ personId = "", personLabel = "" }: DeepResearchPanelProps) {
+  const { t } = useLocale();
   // The shell's person control owns selection; this panel reads it.
   const selectedPersonId = personId;
+  const selectedPersonName = personLabel || selectedPersonId;
   const [countryFilter, setCountryFilter] = useState("");
   const [aiBackend, setAiBackend] = useState("auto");
   const [serverModels, setServerModels] = useState<AiModel[]>([]);
@@ -95,7 +98,7 @@ export function DeepResearchPanel({ personId = "" }: DeepResearchPanelProps) {
     } catch (cause) {
       setServerModels([]);
       setError(
-        cause instanceof Error ? cause.message : "No se pudieron detectar los modelos del servidor IA."
+        cause instanceof Error ? cause.message : t("deepResearch.error.models")
       );
     } finally {
       setLoadingModels(false);
@@ -133,7 +136,7 @@ export function DeepResearchPanel({ personId = "" }: DeepResearchPanelProps) {
       const data = await fetchPacksSources(country);
       setSources(data);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "No se pudo cargar el catálogo de fuentes.");
+      setError(cause instanceof Error ? cause.message : t("deepResearch.error.catalog"));
     }
   }
 
@@ -164,7 +167,7 @@ export function DeepResearchPanel({ personId = "" }: DeepResearchPanelProps) {
       );
       setDossier(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Error ejecutando investigación");
+      setError(err instanceof Error ? err.message : t("deepResearch.error.investigate"));
     } finally {
       setLoading(false);
     }
@@ -183,15 +186,14 @@ export function DeepResearchPanel({ personId = "" }: DeepResearchPanelProps) {
       });
       setSearchResults(data);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "No se pudieron buscar registros.");
+      setError(cause instanceof Error ? cause.message : t("deepResearch.error.search"));
     } finally {
       setSearching(false);
     }
   }
 
   function replaceItem(updated: ResearchItem) {
-    setRun((current) =>
-      current === null
+    setRun((current) => current === null
         ? current
         : {
             ...current,
@@ -214,7 +216,7 @@ export function DeepResearchPanel({ personId = "" }: DeepResearchPanelProps) {
       setRun({ ...created, items: page });
     } catch (cause) {
       setError(
-        cause instanceof Error ? cause.message : "No se pudo preparar la cola de búsquedas."
+        cause instanceof Error ? cause.message : t("deepResearch.error.queue")
       );
     } finally {
       setQueueBusy(false);
@@ -226,7 +228,7 @@ export function DeepResearchPanel({ personId = "" }: DeepResearchPanelProps) {
     try {
       replaceItem(await confirmResearchItem(itemId));
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "No se pudo confirmar la búsqueda.");
+      setError(cause instanceof Error ? cause.message : t("deepResearch.error.confirm"));
     }
   }
 
@@ -242,13 +244,11 @@ export function DeepResearchPanel({ personId = "" }: DeepResearchPanelProps) {
         model_id: chosenModel(),
       });
       setPasteResult(result);
-      setRun((current) =>
-        current === null
+      setRun((current) => current === null
           ? current
           : {
               ...current,
-              items: current.items.map((item) =>
-                item.id === result.item_id
+              items: current.items.map((item) => item.id === result.item_id
                   ? {
                       ...item,
                       state: result.state,
@@ -262,7 +262,7 @@ export function DeepResearchPanel({ personId = "" }: DeepResearchPanelProps) {
       setPasteText("");
     } catch (cause) {
       setError(
-        cause instanceof Error ? cause.message : "No se pudieron leer los resultados pegados."
+        cause instanceof Error ? cause.message : t("deepResearch.error.paste")
       );
     } finally {
       setPasteBusy(false);
@@ -285,13 +285,11 @@ export function DeepResearchPanel({ personId = "" }: DeepResearchPanelProps) {
     const state = result.state;
     if (state !== null) {
       const reason = result.pasted?.warning ?? result.message;
-      setRun((current) =>
-        current === null
+      setRun((current) => current === null
           ? current
           : {
               ...current,
-              items: current.items.map((item) =>
-                item.id === result.item_id ? { ...item, state, state_reason: reason } : item
+              items: current.items.map((item) => item.id === result.item_id ? { ...item, state, state_reason: reason } : item
               ),
             }
       );
@@ -308,7 +306,7 @@ export function DeepResearchPanel({ personId = "" }: DeepResearchPanelProps) {
       setAssisted(result);
       applyAssisted(result);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "No se pudo abrir la búsqueda asistida.");
+      setError(cause instanceof Error ? cause.message : t("deepResearch.error.assisted"));
     } finally {
       setAssistedBusy(false);
     }
@@ -326,7 +324,7 @@ export function DeepResearchPanel({ personId = "" }: DeepResearchPanelProps) {
       applyAssisted(result);
     } catch (cause) {
       setError(
-        cause instanceof Error ? cause.message : "No se pudo enviar la respuesta del captcha."
+        cause instanceof Error ? cause.message : t("deepResearch.error.captcha")
       );
     } finally {
       setAssistedBusy(false);
@@ -334,13 +332,10 @@ export function DeepResearchPanel({ personId = "" }: DeepResearchPanelProps) {
   }
 
   return (
-    <section className="deep-research-panel" aria-label="deep research agent">
+    <section className="deep-research-panel" aria-label={t("deepResearch.aria")}>
       <div className="panel-header">
-        <h2>🧭 Agente Investigador Profundo & Registros Abiertos por País</h2>
-        <p className="panel-subtitle">
-          Investigue orígenes migratorios, manifiestos de barcos (CEMLA, CISEI, Ellis Island),
-          censos históricos, actas de estado civil (PARES, Antenati) y hemerotecas digitales.
-        </p>
+        <h2>{t("deepResearch.title")}</h2>
+        <p className="panel-subtitle">{t("deepResearch.subtitle")}</p>
       </div>
 
       <ErrorBanner message={error} />
@@ -348,41 +343,41 @@ export function DeepResearchPanel({ personId = "" }: DeepResearchPanelProps) {
       <div className="research-agent-grid">
         {/* Investigation form */}
         <div className="agent-runner-card">
-          <h3>🤖 Iniciar Investigación en Línea de Ancestro</h3>
+          <h3>{t("deepResearch.startTitle")}</h3>
           <form onSubmit={handleInvestigate} className="investigate-form">
             <label>
-              <span>Ancestro a Investigar:</span>
+              <span>{t("deepResearch.ancestorLabel")}</span>
               <span className="person-context-label">
-                {selectedPersonId || "ninguno seleccionado"}
+                {selectedPersonName || t("deepResearch.noneSelected")}
               </span>
             </label>
 
             <label>
-              <span>Foco Geográfico / Corredor Migratorio:</span>
+              <span>{t("deepResearch.geoFocus")}</span>
               <select
                 value={countryFilter}
                 onChange={(e) => setCountryFilter(e.target.value)}
               >
-                <option value="">🌐 Global (Todos los países: AR, ES, IT, PL, US - Recomendado)</option>
-                <option value="AR">🇦🇷 Argentina (CEMLA, AGN, Censos 1869/1895)</option>
-                <option value="ES">🇪🇸 España (PARES, Registro Civil, BNE)</option>
-                <option value="IT">🇮🇹 Italia (Antenati, CISEI, Stato Civile)</option>
-                <option value="PL">🇵🇱 Polonia (Geneteka, Szukaj w Archiwach, BaSIA, Polona)</option>
-                <option value="US">🇺🇸 Estados Unidos (Ellis Island, NARA, Census)</option>
+                <option value="">{t("deepResearch.country.global")}</option>
+                <option value="AR">{t("deepResearch.country.ar")}</option>
+                <option value="ES">{t("deepResearch.country.es")}</option>
+                <option value="IT">{t("deepResearch.country.it")}</option>
+                <option value="PL">{t("deepResearch.country.pl")}</option>
+                <option value="US">{t("deepResearch.country.us")}</option>
               </select>
             </label>
 
             <label>
-              <span>Motor de Síntesis IA:</span>
+              <span>{t("deepResearch.backendLabel")}</span>
               <select
-                aria-label="motor ia sintesis"
+                aria-label={t("deepResearch.backendAria")}
                 value={aiBackend}
                 onChange={(e) => setAiBackend(e.target.value)}
               >
-                <option value="auto">Auto-detectar (Strata / LM Studio)</option>
+                <option value="auto">{t("deepResearch.backend.auto")}</option>
                 <option value="lmstudio">LM Studio (localhost:1234)</option>
                 <option value="strata">Strata (127.0.0.1:47831)</option>
-                <option value="none">Heurístico / Sin IA (Reglas locales)</option>
+                <option value="none">{t("deepResearch.backend.heuristic")}</option>
               </select>
             </label>
 
@@ -390,30 +385,29 @@ export function DeepResearchPanel({ personId = "" }: DeepResearchPanelProps) {
               <div className="model-selection-box">
                 <div className="model-header-row">
                   <label className="model-label">
-                    <span>
-                      Modelo LLM de Síntesis:
-                      {loadingModels && <em className="loading-badge"> (detectando...)</em>}
+                    <span>{t("deepResearch.modelLabel")}
+                      {loadingModels && <em className="loading-badge"> {t("deepResearch.detecting")}</em>}
                     </span>
                     {serverModels.length > 0 ? (
                       <select
-                        aria-label="modelo llm seleccionado"
+                        aria-label={t("deepResearch.modelAria")}
                         value={selectedModel}
                         onChange={(e) => setSelectedModel(e.target.value)}
                       >
-                        <option value="">-- Automático / Primer modelo disponible --</option>
+                        <option value="">{t("deepResearch.modelAuto")}</option>
                         {serverModels.map((m) => (
                           <option key={m.model_id} value={m.model_id}>
-                            {m.model_id} {m.vision ? "👁️ [Visión]" : "💬 [LLM]"} {m.loaded ? "✓" : ""}
+                            {m.model_id} {m.vision ? t("deepResearch.visionTag") : t("deepResearch.llmTag")} {m.loaded ? "" : ""}
                           </option>
                         ))}
-                        <option value="__custom__">✏️ Escribir modelo personalizado...</option>
+                        <option value="__custom__">{t("deepResearch.modelCustom")}</option>
                       </select>
                     ) : (
                       <div className="custom-model-input-group">
                         <input
                           type="text"
-                          aria-label="modelo llm manual"
-                          placeholder="ej. qwen2.5-7b-instruct o llama-3.1-8b"
+                          aria-label={t("deepResearch.modelManualAria")}
+                          placeholder={t("deepResearch.modelPlaceholder")}
                           value={customModel}
                           onChange={(e) => setCustomModel(e.target.value)}
                         />
@@ -423,7 +417,7 @@ export function DeepResearchPanel({ personId = "" }: DeepResearchPanelProps) {
                       <input
                         type="text"
                         className="custom-model-input"
-                        placeholder="ej. qwen2.5-7b-instruct"
+                        placeholder={t("deepResearch.modelPlaceholderShort")}
                         value={customModel}
                         onChange={(e) => setCustomModel(e.target.value)}
                       />
@@ -433,17 +427,17 @@ export function DeepResearchPanel({ personId = "" }: DeepResearchPanelProps) {
                     type="button"
                     className="btn-refresh-models"
                     onClick={() => refreshModels(aiBackend, true)}
-                    title="Consultar modelos cargados en el servidor local"
+                    title={t("deepResearch.refreshTitle")}
                     disabled={loadingModels}
                   >
-                    🔄 {loadingModels ? "Sondeando..." : "Actualizar"}
+                     {loadingModels ? t("deepResearch.probing") : t("deepResearch.refresh")}
                   </button>
                 </div>
               </div>
             )}
 
             <button type="submit" className="btn-primary" disabled={loading}>
-              {loading ? "Analizando y cruzando archivos..." : "🔍 Investigar Ancestro"}
+              {loading ? t("deepResearch.analyzing") : t("deepResearch.investigate")}
             </button>
           </form>
 
@@ -451,16 +445,16 @@ export function DeepResearchPanel({ personId = "" }: DeepResearchPanelProps) {
           {dossier && (
             <div className="dossier-result">
               <div className="dossier-header">
-                <h4>Expediente de Investigación: {dossier.person_name}</h4>
+                <h4>{t("deepResearch.dossierTitle", { name: dossier.person_name })}</h4>
               </div>
 
               {dossier.identified_gaps.length > 0 && (
                 <div className="gaps-box">
-                  <strong>Lagunas Documentales Detectadas:</strong>
+                  <strong>{t("deepResearch.gapsDetected")}</strong>
                   <ul>
                     {dossier.identified_gaps.map((g) => (
                       <li key={g} className="gap-tag">
-                        ⚠️ {g}
+                         {g}
                       </li>
                     ))}
                   </ul>
@@ -469,10 +463,9 @@ export function DeepResearchPanel({ personId = "" }: DeepResearchPanelProps) {
 
               <div className="strategy-box">
                 <div className="strategy-box-header">
-                  <strong>Estrategia Recomendada por el Agente:</strong>
+                  <strong>{t("deepResearch.strategy")}</strong>
                   {dossier.backend_used && (
-                    <span className="ai-source-badge">
-                      🤖 Generado con {dossier.backend_used.toUpperCase()}
+                    <span className="ai-source-badge">{t("deepResearch.generatedWith", { backend: dossier.backend_used.toUpperCase() })}
                       {dossier.model_used ? ` (${dossier.model_used})` : ""}
                     </span>
                   )}
@@ -481,7 +474,7 @@ export function DeepResearchPanel({ personId = "" }: DeepResearchPanelProps) {
               </div>
 
               <div className="leads-list">
-                <strong>Pistas Priorizadas en Registros Abiertos ({dossier.leads.length}):</strong>
+                <strong>{t("deepResearch.leadsTitle", { count: dossier.leads.length })}</strong>
                 {dossier.leads.map((lead) => (
                   <LeadCard key={lead.source_id} lead={lead} />
                 ))}
@@ -492,7 +485,7 @@ export function DeepResearchPanel({ personId = "" }: DeepResearchPanelProps) {
 
         {/* Multi-Country Register Directory & Search */}
         <div className="registers-catalog-card">
-          <h3>🌐 Búsqueda Simultánea en Registros Abiertos</h3>
+          <h3>{t("deepResearch.searchTitle")}</h3>
           <div className="catalog-tabs">
             {["", "AR", "ES", "IT", "PL", "US"].map((c) => (
               <button
@@ -502,16 +495,16 @@ export function DeepResearchPanel({ personId = "" }: DeepResearchPanelProps) {
                 onClick={() => setCatalogCountry(c)}
               >
                 {c === ""
-                  ? "🌐 Todos los Países"
+                  ? t("deepResearch.allCountries")
                   : c === "AR"
-                  ? "🇦🇷 Argentina"
+                  ? t("header.pack.ar.label")
                   : c === "ES"
-                  ? "🇪🇸 España"
+                  ? t("header.pack.es.label")
                   : c === "IT"
-                  ? "🇮🇹 Italia"
+                  ? t("header.pack.it.label")
                   : c === "PL"
-                  ? "🇵🇱 Polonia"
-                  : "🇺🇸 EE.UU."}
+                  ? t("header.pack.pl.label")
+                  : t("header.pack.us.label")}
               </button>
             ))}
           </div>
@@ -520,37 +513,36 @@ export function DeepResearchPanel({ personId = "" }: DeepResearchPanelProps) {
             <div className="form-row">
               <input
                 type="text"
-                placeholder="Apellido (ej. Mirón)"
+                placeholder={t("deepResearch.surnamePlaceholder")}
                 value={searchSurname}
                 onChange={(e) => setSearchSurname(e.target.value)}
               />
               <input
                 type="text"
-                placeholder="Nombre (ej. Arnoldo)"
+                placeholder={t("deepResearch.givenPlaceholder")}
                 value={searchGivenName}
                 onChange={(e) => setSearchGivenName(e.target.value)}
               />
               <input
                 type="number"
-                placeholder="Año aprox."
+                placeholder={t("deepResearch.yearPlaceholder")}
                 style={{ width: "100px" }}
                 value={searchYear}
                 onChange={(e) => setSearchYear(e.target.value)}
               />
-              <button type="submit" className="btn-search-registers" disabled={searching}>
-                Buscar
+              <button type="submit" className="btn-search-registers" disabled={searching}> {t("deepResearch.search")}
               </button>
             </div>
           </form>
 
           <div className="registers-directory">
-            <h4>Repositorios Oficiales del Pack ({sources.length}):</h4>
+            <h4>{t("deepResearch.repositories", { count: sources.length })}</h4>
             <ul className="directory-list">
               {(searchResults.length > 0 ? searchResults : sources).map((src) => (
                 <li key={src.id} className="directory-item">
                   <div className="dir-item-info">
                     <strong>{src.name}</strong>
-                    <span className="badge-tier">Tier {src.tier}</span>
+                    <span className="badge-tier">{t("deepResearch.tier", { tier: src.tier })}</span>
                     <p className="dir-desc">{src.description}</p>
                   </div>
                   {src.search_url ? (
@@ -559,8 +551,7 @@ export function DeepResearchPanel({ personId = "" }: DeepResearchPanelProps) {
                       target="_blank"
                       rel="noreferrer"
                       className="btn-search-lead"
-                    >
-                      Consultar Archivo ↗
+                    > {t("deepResearch.consultArchive")}
                     </a>
                   ) : (
                     <a
@@ -568,8 +559,7 @@ export function DeepResearchPanel({ personId = "" }: DeepResearchPanelProps) {
                       target="_blank"
                       rel="noreferrer"
                       className="btn-visit-site"
-                    >
-                      Visitar Portal ↗
+                    > {t("deepResearch.visitPortal")}
                     </a>
                   )}
                 </li>
@@ -580,29 +570,26 @@ export function DeepResearchPanel({ personId = "" }: DeepResearchPanelProps) {
 
         {/* The run queue: what will be searched, what waits, and where a result is pasted */}
         <div className="agent-runner-card research-queue-card">
-          <h3>📋 Cola de Búsquedas del Ancestro</h3>
-          <p className="panel-subtitle">
-            Una fila por búsqueda: misma fuente, mismos apellidos y mismos años se trabajan una
-            sola vez.
-          </p>
+          <h3>{t("deepResearch.queueTitle")}</h3>
+          <p className="panel-subtitle">{t("deepResearch.queueSubtitle")}</p>
           <button
             type="button"
             className="btn-primary"
             onClick={handleStartRun}
             disabled={!selectedPersonId || queueBusy}
           >
-            {queueBusy ? "Preparando la cola..." : "Preparar búsquedas para este ancestro"}
+            {queueBusy ? t("deepResearch.queuePreparing") : t("deepResearch.queuePrepare")}
           </button>
           {!selectedPersonId && (
-            <p className="queue-hint">Seleccione un ancestro para preparar su cola.</p>
+            <p className="queue-hint">{t("deepResearch.queueSelectHint")}</p>
           )}
 
           {run && (
             <div className="queue-box">
               <p className="queue-summary">
-                {run.items.length} búsqueda(s) en la cola · {run.run.id}
+                {t("deepResearch.queueSummary", { count: run.items.length, runId: run.run.id })}
               </p>
-              <ul className="queue-list" aria-label="cola de búsquedas">
+              <ul className="queue-list" aria-label={t("deepResearch.queueAria")}>
                 {run.items.map((item) => {
                   const source = sourceOf(item.source_id);
                   const workable =
@@ -614,7 +601,7 @@ export function DeepResearchPanel({ personId = "" }: DeepResearchPanelProps) {
                         <span className="queue-state">{item.state}</span>
                       </div>
                       <p className="queue-terms">
-                        {item.surnames.length > 0 ? item.surnames.join(" · ") : "sin apellidos"}
+                        {item.surnames.length > 0 ? item.surnames.join(" · ") : t("deepResearch.noSurnames")}
                         {item.year_from !== null
                           ? ` · ${item.year_from}-${item.year_to ?? ""}`
                           : ""}
@@ -625,8 +612,7 @@ export function DeepResearchPanel({ personId = "" }: DeepResearchPanelProps) {
                           type="button"
                           className="btn-search-registers"
                           onClick={() => handleConfirm(item.id)}
-                        >
-                          Confirmar que puede buscarse
+                        > {t("deepResearch.confirmSearchable")}
                         </button>
                       )}
                       {source && (
@@ -635,8 +621,7 @@ export function DeepResearchPanel({ personId = "" }: DeepResearchPanelProps) {
                           href={searchUrl(source, item)}
                           target="_blank"
                           rel="noreferrer"
-                        >
-                          Abrir búsqueda ↗
+                        > {t("deepResearch.openSearch")}
                         </a>
                       )}
                       {workable && source?.access_method === "assisted" && (
@@ -645,8 +630,7 @@ export function DeepResearchPanel({ personId = "" }: DeepResearchPanelProps) {
                           className="btn-search-lead"
                           onClick={() => handleStartAssisted(item)}
                           disabled={assistedBusy}
-                        >
-                          Buscar en la app
+                        > {t("deepResearch.searchInApp")}
                         </button>
                       )}
                       {workable && (
@@ -658,8 +642,7 @@ export function DeepResearchPanel({ personId = "" }: DeepResearchPanelProps) {
                             setPasteText("");
                             setPasteResult(null);
                           }}
-                        >
-                          Pegar resultados
+                        > {t("deepResearch.pasteResults")}
                         </button>
                       )}
                     </li>
@@ -672,13 +655,13 @@ export function DeepResearchPanel({ personId = "" }: DeepResearchPanelProps) {
           {workingItem && (
             <form onSubmit={handlePaste} className="queue-paste-form">
               <label>
-                <span>Resultados pegados para {workingItem.source_id}:</span>
+                <span>{t("deepResearch.pasteFor", { source: workingItem.source_id })}</span>
                 <textarea
-                  aria-label="resultados pegados"
+                  aria-label={t("deepResearch.pasteAria")}
                   rows={6}
                   value={pasteText}
                   onChange={(e) => setPasteText(e.target.value)}
-                  placeholder="Pegue aquí la tabla de resultados tal como la muestra el archivo..."
+                  placeholder={t("deepResearch.pastePlaceholder")}
                 />
               </label>
               <button
@@ -686,16 +669,19 @@ export function DeepResearchPanel({ personId = "" }: DeepResearchPanelProps) {
                 className="btn-primary"
                 disabled={pasteBusy || !pasteText.trim()}
               >
-                {pasteBusy ? "Leyendo la página..." : "Procesar resultados"}
+                {pasteBusy ? t("deepResearch.pasteReading") : t("deepResearch.processResults")}
               </button>
             </form>
           )}
 
           {pasteResult && (
             <div className="paste-result" role="status">
-              <strong>{pasteResult.outcome}</strong> · {pasteResult.rows.length} fila(s) leída(s)
-              · {pasteResult.proposal_ids.length} propuesta(s) pendiente(s)
-              {pasteResult.warning && <p className="queue-warning">⚠️ {pasteResult.warning}</p>}
+              {t("deepResearch.pasteOutcome", {
+                outcome: pasteResult.outcome,
+                rows: pasteResult.rows.length,
+                proposals: pasteResult.proposal_ids.length,
+              })}
+              {pasteResult.warning && <p className="queue-warning"> {pasteResult.warning}</p>}
             </div>
           )}
 
@@ -705,20 +691,17 @@ export function DeepResearchPanel({ personId = "" }: DeepResearchPanelProps) {
               card={{
                 kind: "captcha",
                 surfaceId: `captcha-${assisted.session_id}`,
-                prompt: assisted.challenge.note || "Resuelva el captcha de la fuente",
+                prompt: assisted.challenge.note || t("deepResearch.captchaPrompt"),
                 imageUrl: `data:image/png;base64,${assisted.challenge.image}`,
-                fieldLabel: "Respuesta del captcha",
-                submitLabel: "Enviar respuesta",
+                fieldLabel: t("deepResearch.captchaLabel"),
+                submitLabel: t("deepResearch.captchaSubmit"),
                 actionName: "submit_captcha",
               }}
               onAction={handleCaptchaAnswer}
             />
           )}
           {assisted?.challenge?.kind === "widget" && (
-            <p className="queue-reason">
-              El captcha no es una imagen con respuesta de texto: complete la búsqueda en una
-              ventana visible o pegue los resultados.
-            </p>
+            <p className="queue-reason">{t("deepResearch.captchaWidget")}</p>
           )}
         </div>
       </div>

@@ -5,7 +5,9 @@ markup a decision depends on — two buttons, both inert until a reason exists �
 from the rendered string without pulling in jsdom. No new dependency (SPEC §12), same assertions.
 */
 
+import type { ReactElement } from "react";
 import { renderToString } from "react-dom/server";
+import { LocaleProvider } from "../lib/i18n";
 
 import { describe, expect, it } from "vitest";
 
@@ -47,8 +49,12 @@ function entry(confidence: number | null = 91): QueueEntry {
   };
 }
 
+function renderEn(node: ReactElement): string {
+  return renderToString(<LocaleProvider initialLocale="en">{node}</LocaleProvider>);
+}
+
 function render(note: string, busy = false, value = "3 January 1884", eventDate = "1884-01-03"): string {
-  return renderToString(
+  return renderEn(
     <ProposalCard
       entry={entry()}
       note={note}
@@ -129,7 +135,7 @@ describe("what the reviewer is shown", () => {
   });
 
   it("a missing confidence is named, not guessed at", () => {
-    const html = renderToString(
+    const html = renderEn(
       <ProposalCard
         entry={entry(null)}
         note="x"
@@ -166,7 +172,7 @@ describe("an uncertain arrival row", () => {
   }
 
   function renderArrival(one: QueueEntry): string {
-    return renderToString(
+    return renderEn(
       <ProposalCard
         entry={one}
         note="checked against the page"

@@ -7,12 +7,12 @@ import { ErrorBoundary } from "./components/error-boundary";
 import { PersonCombobox } from "./components/person-combobox";
 import { AiSetupDialog } from "./components/setup-wizard";
 import { WorkspaceHeader } from "./components/workspace-header";
-import { AiStatus, fetchSetupStatus, fetchTree, type SetupChoice, type SetupStatus } from "./lib/api";
+import { AiStatus, fetchSetupStatus, type SetupChoice, type SetupStatus } from "./lib/api";
 import { LocaleProvider, useLocale } from "./lib/i18n";
 import { destinationOf, formatRoute, parseRoute } from "./lib/routes";
 import { useWorkspace, workspaceStore } from "./lib/use-workspace";
-import { readAiStatus } from "./lib/workspace-reads";
-import type { Route } from "./lib/workspace-store";
+import { readAiStatus, readPeople } from "./lib/workspace-reads";
+import type { PersonRef, Route } from "./lib/workspace-store";
 import { DestinationRouter } from "./views/destination-router";
 
 /** Navigate: push a route into the hash, or replace it for context updates. */
@@ -31,7 +31,7 @@ function go(route: Route, replace = false) {
 export function App() {
   const { route, person, recentPersons } = useWorkspace();
   const { t } = useLocale();
-  const [knownPeople, setKnownPeople] = useState<{ id: string; label: string }[]>([]);
+  const [people, setPeople] = useState<PersonRef[]>([]);
   const [aiStatus, setAiStatus] = useState<AiStatus | null>(null);
   const [loadError, setLoadError] = useState("");
   const [dataEpoch, setDataEpoch] = useState(0);
@@ -84,19 +84,13 @@ export function App() {
       });
   }, []);
 
-  // The people directory is the selected person's tree read plus recent persons (the
-  // combobox receives those separately). Coverage is a reporting read, never the directory.
+  // One people directory for the whole shell, loaded from the person directory resource - never
+  // from coverage, which is a filtered reporting read.
   useEffect(() => {
-    if (!person) {
-      setKnownPeople([]);
-      return;
-    }
     let cancelled = false;
-    fetchTree(person.id, 4, true)
-      .then((tree) => {
-        if (!cancelled) {
-          setKnownPeople(tree.nodes.map((n) => ({ id: n.person_id, label: n.label })));
-        }
+    readPeople(workspaceStore)
+      .then((entries) => {
+        if (!cancelled) setPeople(entries);
       })
       .catch((cause) => {
         if (!cancelled) {
@@ -106,14 +100,27 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [person?.id]);
+  }, [dataEpoch, t]);
 
-  // The shared person context follows the person route.
+  // The shared person context follows the person route, resolving its label from the directory.
   useEffect(() => {
     if (route.kind !== "person" || route.personId === "") return;
-    const label = knownPeople.find((p) => p.id === route.personId)?.label ?? route.personId;
+    const label = people.find((entry) => entry.id === route.personId)?.label ?? route.personId;
     workspaceStore.dispatch({ type: "selectPerson", person: { id: route.personId, label } });
-  }, [route, knownPeople]);
+  }, [route, people]);
+
+  // Keep the shared context valid when the active tree changes, and give every section route a
+  // usable selected person as soon as the directory arrives.
+  useEffect(() => {
+    if (people.length === 0) return;
+    if (person && !people.some((entry) => entry.id === person.id)) {
+      workspaceStore.dispatch({ type: "clearPerson" });
+      return;
+    }
+    if (!person && route.kind === "section") {
+      workspaceStore.dispatch({ type: "selectPerson", person: people[0] });
+    }
+  }, [people, person, route.kind]);
 
   const activeTab =
     route.kind === "person" ? "person" : route.kind === "claim" ? "claim" : route.section;
@@ -121,7 +128,15 @@ export function App() {
   /** Drop cached reads and remount the content so every mounted panel refetches in place.
    *  Replaces the full page reload; the route and the header survive. */
   function refreshWorkspace() {
-    for (const prefix of ["tree:", "coverage:", "person:", "review:", "packs:", "ai-status"]) {
+    for (const prefix of [
+      "people",
+      "tree:",
+      "coverage:",
+      "person:",
+      "review:",
+      "packs:",
+      "ai-status",
+    ]) {
       workspaceStore.dispatch({ type: "invalidate", prefix });
     }
     setDataEpoch((epoch) => epoch + 1);
@@ -139,11 +154,23 @@ export function App() {
     go({ kind: "person", personId });
   }
 
+  /** Choosing a person in the search updates the shared context without leaving the current
+   *  research view; on the person route it moves to the chosen person's page. */
+  function handleSelectPerson(next: PersonRef) {
+    workspaceStore.dispatch({ type: "selectPerson", person: next });
+    if (route.kind === "person") {
+      go({ kind: "person", personId: next.id });
+    }
+  }
+
   const needsFirstRun = setupStatus?.needs_setup === true;
   const showWorkspace = setupChecked && !(wizardOpen && needsFirstRun);
 
   return (
     <div className="shell">
+      <a className="skip-link" href="#workspace-main">
+        {t("shell.skipToContent")}
+      </a>
       <ErrorBanner message={loadError} />
       <AiSetupDialog
         open={wizardOpen}
@@ -160,28 +187,34 @@ export function App() {
             />
           </ErrorBoundary>
 
-          <PersonCombobox
-            people={knownPeople}
-            recentPersons={recentPersons}
-            value={person}
-            onSelect={(next) => go({ kind: "person", personId: next.id })}
-            onOpen={(next) => go({ kind: "person", personId: next.id })}
-          />
+          <main id="workspace-main" className="workspace-main" tabIndex={-1}>
+            <div className="workspace-context-bar">
+              <span className="context-bar-label">{t("person.contextLabel")}</span>
+              <PersonCombobox
+                people={people}
+                recentPersons={recentPersons}
+                value={person}
+                onSelect={handleSelectPerson}
+                onOpen={(next) => go({ kind: "person", personId: next.id })}
+              />
+            </div>
 
-          <DestinationRouter
-            key={dataEpoch}
-            route={route}
-            person={person}
-            aiStatus={aiStatus}
-            onOpenPersonPage={handleOpenPersonPage}
-            onOpenChain={(claimId) => go({ kind: "claim", claimId })}
-            onRefreshWorkspace={refreshWorkspace}
-            onSelectSection={handleSelectTab}
-            onAiStatusUpdated={(status) => {
-              setAiStatus(status);
-              workspaceStore.dispatch({ type: "setAiStatus", status });
-            }}
-          />
+            <DestinationRouter
+              key={dataEpoch}
+              route={route}
+              person={person}
+              people={people}
+              aiStatus={aiStatus}
+              onOpenPersonPage={handleOpenPersonPage}
+              onOpenChain={(claimId) => go({ kind: "claim", claimId })}
+              onRefreshWorkspace={refreshWorkspace}
+              onSelectSection={handleSelectTab}
+              onAiStatusUpdated={(status) => {
+                setAiStatus(status);
+                workspaceStore.dispatch({ type: "setAiStatus", status });
+              }}
+            />
+          </main>
         </>
       )}
     </div>

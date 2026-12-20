@@ -32,6 +32,7 @@ uv run gpro serve --db data/genealogy.db --port 8766 --reload
 | `POST /api/conflicts/scan` | `app/conflict_view.py` | files the disagreements the corpus already contains |
 | `GET /api/claims/{id}/chain` | `app/chain_view.py` | verdict, witnesses, media, conflicts, calculation, trail, gaps |
 | `GET /api/tree/{id}`, `GET /api/person/{id}` | `app/tree_view.py`, `app/person_page.py` | tree + chronology in one call |
+| `GET /api/persons?q=&limit=` | `storage/repositories.py` (`PersonRepository.list_live`) | live people directory for the shell picker and tree focus selector; never coverage |
 | `GET /api/conflicts` | `app/conflict_view.py` | filed disagreements, each side with its documents |
 | `GET /api/coverage?limit=20` | `app/coverage_view.py` | headline counts + ranked gaps |
 
@@ -69,13 +70,25 @@ shared between requests, and SQLite serialises its use — WAL and foreign-key p
 
 `web/src` is a small Vite/React/TypeScript SPA:
 
-- `main.tsx` — the shell: header, the person control and the destination router. It owns no view state beyond the store.
+- `main.tsx` — the shell: header, the context bar with the one person control and the destination router. It owns no view state beyond the store.
 - `lib/workspace-store.ts`, `lib/use-workspace.ts` — one vanilla store (pure reducer) bound to React with `useSyncExternalStore`.
+- `lib/workspace-reads.ts` — shared cached reads (`readCoverage`, `readAiStatus`, `readPeople`); the people directory comes from `GET /api/persons`, never coverage.
 - `lib/routes.ts` — the route table, the matcher and the parse/format functions. It is the only place that knows the URL shape.
+- `lib/tree-layout.ts` — pure vertical generation layout, barycentric ordering and fit-to-viewport math for the tree canvas, covered by `tree-layout.test.ts`.
 - `views/destination-router.tsx` — one route, one mounted destination, one error boundary.
 - `views/` and `components/` — the destinations and their panels, each with its own test file (SPEC §11's `web/src/views` tier). They render what the store and the API give them; they compute nothing.
 - `lib/decisions.ts` — the reviewer's decision guard, kept out of the views so it can be tested without a browser. It enforces two rules the UI cannot break: no reason, no decision; and a rejection carries no corrected value, because rejecting a suggestion endorses nothing.
 - `lib/*.format.ts` — presentation helpers only. Each format module except `coverage-format.ts` has its own test file; the coverage panel's component test is where those numbers are rendered.
+
+### Shared person context and tree studio
+
+- The shell loads the live people directory once through the workspace cache and offers exactly one `PersonCombobox` in the context bar. Selecting a person updates the shared store without leaving the current section; the “Open” button pushes `#/person/:id`.
+- Section routes auto-select the first directory person when none is selected, so timeline, map, deep research and document ingest are usable immediately. Those views show the selected person’s label rather than a raw id.
+- The tree studio receives the shared directory and selected person, syncs card/focus selection back to the store, and lays generations out top-to-bottom with `lib/tree-layout.ts`. Ancestors sit above descendants, cards never overlap, and the view fits to the viewport on load with zoom, fit and pan controls. A legend names the confidence-band line colours, dashed unsupported links and witness-count buttons; each witness button opens its provenance chain.
+- The person inspector (`profile-drawer.tsx`) has Overview, Family and Edit tabs. Overview shows vitals, the server’s living status and reason, timeline/conflict counts, and shortcuts to the person’s timeline, map, deep research, document ingest, full person page and printable report. Family holds relationships, unlink confirmations and the single add-relative flow; Edit holds the existing core-field form.
+- The coverage dashboard adds a research workflow guide with links to review, ingest, coherence, tree and the selected person’s research views. `CoveragePanel` itself stays decision-free: no buttons, inputs or percentages.
+- Legacy panels outside the shell, tree studio and inspector (chain, conflicts, coverage, review card, tree/timeline panels, living wording, AI status, deep research, GEDCOM import, document ingest, consistency, custom sources, person page and queues) render their chrome from the same catalog in Spanish and English. Format helpers accept an optional locale with an English default; server-provided prose stays verbatim.
+- The Playwright browser-path fixture uses a temporary settings home with the first-run wizard already skipped, so the e2e suite tests the workspace without touching the developer’s local settings.
 
 ### Routes
 

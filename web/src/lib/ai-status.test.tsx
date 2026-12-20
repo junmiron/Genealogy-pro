@@ -5,6 +5,7 @@ wording is checkable from the markup string without a browser or a new dependenc
 */
 
 import { renderToString } from "react-dom/server";
+import { LocaleProvider } from "./i18n";
 
 import { describe, expect, it } from "vitest";
 
@@ -104,7 +105,7 @@ describe("the affordances that are off", () => {
 
 describe("the rendered panel", () => {
   it("shows a disabled affordance as a word, not a broken control", () => {
-    const html = renderToString(<AiStatusPanel status={status()} />);
+    const html = renderToString(<LocaleProvider initialLocale="en"><AiStatusPanel status={status()} /></LocaleProvider>);
     expect(html).toContain("Off: embedding search");
     // SPEC §14 acceptance 7: an unavailable affordance is visibly disabled, not an error and not
     // a button that will fail when pressed.
@@ -112,13 +113,13 @@ describe("the rendered panel", () => {
   });
 
   it("prints no percentage", () => {
-    const html = renderToString(<AiStatusPanel status={status()} />);
+    const html = renderToString(<LocaleProvider initialLocale="en"><AiStatusPanel status={status()} /></LocaleProvider>);
     expect(html).not.toContain("%");
   });
 
   it("is quiet about caching unless the answer was cached", () => {
-    const fresh = renderToString(<AiStatusPanel status={status()} />);
-    const cached = renderToString(<AiStatusPanel status={status({ cached: true })} />);
+    const fresh = renderToString(<LocaleProvider initialLocale="en"><AiStatusPanel status={status()} /></LocaleProvider>);
+    const cached = renderToString(<LocaleProvider initialLocale="en"><AiStatusPanel status={status({ cached: true })} /></LocaleProvider>);
     expect(fresh).not.toContain("cached");
     expect(cached).toContain("cached");
   });
