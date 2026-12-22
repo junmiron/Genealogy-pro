@@ -58,8 +58,18 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      - run: npm run build
+        working-directory: web
       - run: uv sync --group dev --extra retrieval
-      # m2 acceptance item 5 walks capture -> review -> tree -> report in real Chromium.
+      # m2 acceptance item 5 walks capture -> review -> tree -> report in real Chromium
+      # against the built SPA.
       - run: uv run playwright install --with-deps chromium
       - run: uv run python scripts/m1_acceptance.py
       - run: uv run python scripts/m2_acceptance.py
