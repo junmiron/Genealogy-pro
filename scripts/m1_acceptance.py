@@ -41,11 +41,51 @@ if GPRO is None:
 
 _mh = sorted((ROOT / "tests/fixtures/gedcom/myheritage_sample").glob("*.ged"))
 _anon = sorted((ROOT / "tests/fixtures/gedcom/anonymised").glob("*.ged"))
-FIXTURE = next(iter(_mh or _anon))
-
-DB = ROOT / f".scratch/m1accept_{int(time.time())}.db"
 
 (ROOT / ".scratch").mkdir(parents=True, exist_ok=True)
+
+
+def _with_record_uids(raw: bytes) -> bytes:
+    """Complete missing ``_UID`` lines so the re-import no-op checks have a stable identity key.
+
+    The tracked synthetic fixture keeps one person without a ``_UID`` on purpose (to exercise the
+    duplication warning), so the identity checks run against a scratch copy where every person
+    carries a deterministic key. Line endings are preserved byte for byte.
+    """
+    lines = raw.splitlines(keepends=True)
+    result: list[bytes] = []
+    block: list[bytes] = []
+    indi_index = 0
+
+    def emit(current: list[bytes], index: int) -> list[bytes]:
+        if not current:
+            return []
+        header = current[0]
+        is_indi = header.startswith(b"0 @") and header.rstrip(b"\r\n").endswith(b" INDI")
+        has_uid = any(line.startswith(b"1 _UID ") for line in current[1:])
+        if is_indi and not has_uid:
+            ending = b"\r\n" if header.endswith(b"\r\n") else b"\n"
+            uid = f"1 _UID 11111111-2222-4333-8444-{index:012d}".encode() + ending
+            return [header, uid, *current[1:]]
+        return current
+
+    for line in lines:
+        if line.startswith(b"0 "):
+            result.extend(emit(block, indi_index))
+            block = [line]
+            if line.rstrip(b"\r\n").endswith(b" INDI"):
+                indi_index += 1
+        else:
+            block.append(line)
+    result.extend(emit(block, indi_index))
+    return b"".join(result)
+
+
+FIXTURE_SOURCE = next(iter(_mh or _anon))
+FIXTURE = ROOT / ".scratch/m1accept_fixture.ged"
+FIXTURE.write_bytes(_with_record_uids(FIXTURE_SOURCE.read_bytes()))
+
+DB = ROOT / f".scratch/m1accept_{int(time.time())}.db"
 
 EXPORT = ROOT / ".scratch/m1accept.ged"
 
