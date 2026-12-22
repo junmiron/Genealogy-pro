@@ -41,6 +41,20 @@ from genealogy_pro.app.settings import (
     desktop_backend_name,
 )
 
+
+def _win_dll(name: str) -> Any:  # noqa: ANN401 - ctypes CDLL is dynamic
+    """Load a Windows DLL without a static WinDLL reference that Linux typeshed rejects."""
+    loader: Any = getattr(ctypes, "WinDLL", None)
+    if loader is None:  # pragma: no cover - Windows-only branch
+        raise OSError(f"ctypes.WinDLL is unavailable on this platform ({name})")
+    return loader(name, use_last_error=True)
+
+
+def _last_error() -> int:
+    getter: Any = getattr(ctypes, "get_last_error", None)
+    return int(getter()) if getter is not None else 0
+
+
 _AF_UNIX: Final[int] = getattr(socket, "AF_UNIX", socket.AF_INET)
 MUTEX_NAME: Final[str] = r"Local\GenealogyProDesktop"
 PIPE_NAME: Final[str] = r"\\.\pipe\GenealogyProDesktopActivate"
@@ -78,7 +92,7 @@ class WindowsInstanceGuard:
         if self._kernel32 is None:  # pragma: no cover - Windows-only branch
             from ctypes import wintypes  # noqa: PLC0415 - Windows-only ctypes helper
 
-            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel32 = _win_dll("kernel32")
             kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
             kernel32.CreateMutexW.restype = wintypes.HANDLE
             kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
@@ -130,7 +144,7 @@ class WindowsInstanceGuard:
     def acquire(self) -> bool:  # pragma: no cover - Windows-only branch
         kernel32 = self._k32()
         handle = kernel32.CreateMutexW(None, False, self.mutex_name)
-        error = ctypes.get_last_error()
+        error = _last_error()
         if not handle:
             # If the OS refuses the mutex, run rather than trap the user out of the app.
             self._primary = True
@@ -172,7 +186,7 @@ class WindowsInstanceGuard:
         try:
             while not self._stop.is_set():
                 ok = kernel32.ConnectNamedPipe(handle, None)
-                error = ctypes.get_last_error()
+                error = _last_error()
                 if not ok and error not in (0, 535):  # 535 = ERROR_PIPE_CONNECTED
                     if error == 232:  # ERROR_NO_DATA: client went away
                         kernel32.DisconnectNamedPipe(handle)
@@ -490,7 +504,7 @@ def _focus_windows_window(title: str) -> None:
     if sys.platform != "win32":  # pragma: no cover - Windows-only branch
         return
     try:  # pragma: no cover - Windows-only branch
-        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        user32 = _win_dll("user32")
         handle = user32.FindWindowW(None, title)
         if handle:
             user32.ShowWindow(handle, 9)  # SW_RESTORE

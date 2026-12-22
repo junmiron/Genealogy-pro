@@ -111,6 +111,12 @@ strict = true
 module = ["sentence_transformers", "sentence_transformers.*"]
 ignore_missing_imports = true
 
+# pywebview is a Windows-only dependency; on Linux mypy runs without it installed, and the
+# native window import is lazy so CLI and browser-launched builds never need the module.
+[[tool.mypy.overrides]]
+module = ["webview", "webview.*"]
+ignore_missing_imports = true
+
 # --- tests ---------------------------------------------------------------------
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -408,7 +408,10 @@ def total_ram_bytes(platform_name: str = sys.platform) -> int:
 
             status = _MemoryStatus()
             status.dwLength = ctypes.sizeof(_MemoryStatus)
-            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            win_dll = getattr(ctypes, "WinDLL", None)
+            if win_dll is None:  # pragma: no cover - Windows-only branch
+                return 0
+            kernel32 = win_dll("kernel32", use_last_error=True)
             if kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
                 return int(status.ullTotalPhys)
             return 0
