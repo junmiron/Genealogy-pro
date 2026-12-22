@@ -97,6 +97,44 @@ class FakeServer:
         self.stopped = True
 
 
+def test_browser_window_opens_url_focuses_and_stops(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    opened: list[str] = []
+    signals: list[object] = []
+    url = "http://127.0.0.1:1234"
+
+    def fake_open(target: str) -> bool:
+        opened.append(target)
+        return True
+
+    def fake_signal(handled: object, handler: object) -> None:
+        signals.append((handled, handler))
+
+    monkeypatch.setattr(desktop.signal, "signal", fake_signal)
+    window = desktop.BrowserWindow(url, open_browser=fake_open)
+    window.stop()
+    window.show()
+    window.focus()
+    assert opened == [url, url]
+    assert url in capsys.readouterr().out
+    assert len(signals) == 2
+
+
+def test_browser_window_signal_handler_sets_stop() -> None:
+    window = desktop.BrowserWindow("http://127.0.0.1:1234", open_browser=lambda _url: True)
+    assert not window._stop.is_set()
+    window._handle_stop(None, None)
+    assert window._stop.is_set()
+
+
+def test_build_window_uses_browser_off_windows(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(desktop.sys, "platform", "linux")
+    assert isinstance(desktop.build_window("http://127.0.0.1:1"), desktop.BrowserWindow)
+    monkeypatch.setattr(desktop.sys, "platform", "win32")
+    assert isinstance(desktop.build_window("http://127.0.0.1:1"), desktop._PyWebviewWindow)
+
+
 def test_desktop_backend_name_resolution(tmp_path: Path) -> None:
     store = make_store(tmp_path)
     assert desktop_backend_name(store=store, environ={}) == "strata"
@@ -404,7 +442,7 @@ def test_desktop_ai_status_reports_managed_runtime_model_context_and_vision(
         (model_dir / item.name).write_bytes(b"model")
     exe_dir = local_runtime_rt.runtime_directory(store.runtime_dir, "cpu")
     exe_dir.mkdir(parents=True, exist_ok=True)
-    (exe_dir / "llama-server.exe").write_bytes(b"exe")
+    (exe_dir / local_runtime_rt.executable_name()).write_bytes(b"exe")
 
     _VisionStubHandler.seen = []
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), _VisionStubHandler)

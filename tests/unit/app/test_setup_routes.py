@@ -120,7 +120,7 @@ def make_supervisor(store: SettingsStore, processes: list[FakeProcess]) -> Local
 def install_runtime(store: SettingsStore, backend: str = "cpu") -> None:
     directory = runtime.runtime_directory(store.runtime_dir, backend)
     directory.mkdir(parents=True, exist_ok=True)
-    (directory / "llama-server.exe").write_bytes(b"exe")
+    (directory / runtime.executable_name()).write_bytes(b"exe")
 
 
 def make_client(

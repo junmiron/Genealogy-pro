@@ -24,6 +24,13 @@ CommandRunner = Callable[..., "subprocess.CompletedProcess[str]"]
 GIB: Final[int] = 1024**3
 #: A Vulkan device reporting more memory than this on Windows is shared-memory, not a discrete card.
 SHARED_MEMORY_SUSPICION_BYTES: Final[int] = 48 * GIB
+#: Default Linux DRM class directory used to discover non-NVIDIA discrete GPUs.
+DEFAULT_DRM_ROOT: Final[Path] = Path("/sys/class/drm")
+_LINUX_VENDORS: Final[dict[str, str]] = {
+    "0x10de": "NVIDIA",
+    "0x1002": "AMD Radeon",
+    "0x8086": "Intel Graphics",
+}
 
 _INTEGRATED_MARKERS: Final[tuple[str, ...]] = (
     "radeon(tm) graphics",
@@ -295,6 +302,54 @@ def _query_nvidia(
     return tuple(gpus)
 
 
+def _read_sysfs_text(path: Path) -> str | None:
+    try:
+        return path.read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return None
+
+
+def linux_sysfs_gpus(sysfs_root: Path = DEFAULT_DRM_ROOT) -> tuple[GpuInfo, ...]:
+    """Read discrete GPUs with a readable VRAM size from Linux ``/sys/class/drm``.
+
+    Cards whose driver exposes no ``mem_info_vram_total`` are skipped rather than guessed, so
+    detection degrades to a CPU state instead of reporting a wrong VRAM figure.
+    """
+    try:
+        entries = sorted(sysfs_root.iterdir(), key=lambda item: item.name)
+    except OSError:
+        return ()
+    gpus: list[GpuInfo] = []
+    for card in entries:
+        if re.fullmatch(r"card\d+", card.name) is None:
+            continue
+        device = card / "device"
+        raw_vendor = _read_sysfs_text(device / "vendor")
+        if raw_vendor is None:
+            continue
+        vendor_label = _LINUX_VENDORS.get(raw_vendor.lower())
+        if vendor_label is None:
+            continue
+        raw_total = _read_sysfs_text(device / "mem_info_vram_total")
+        if raw_total is None:
+            continue
+        try:
+            total = int(raw_total)
+        except ValueError:
+            continue
+        if total <= 0:
+            continue
+        gpus.append(
+            GpuInfo(
+                name=f"{vendor_label} (Linux sysfs)",
+                vendor=vendor_from_name(vendor_label),
+                dedicated_vram_bytes=total,
+                source="sysfs",
+            )
+        )
+    return tuple(gpus)
+
+
 def _display_adapters(runner: CommandRunner, platform_name: str) -> tuple[tuple[str, str], ...]:
     if platform_name != "win32":
         return ()
@@ -365,13 +420,14 @@ def total_ram_bytes(platform_name: str = sys.platform) -> int:
         return 0
 
 
-def detect_hardware(
+def detect_hardware(  # noqa: PLR0913 - injectable platform probes
     *,
     runner: CommandRunner = subprocess.run,
     which: Callable[[str], str | None] = shutil.which,
     platform_name: str = sys.platform,
     exists: Callable[[str], bool] | None = None,
     vulkan_listing: Callable[[], str | None] | None = None,
+    sysfs_root: Path = DEFAULT_DRM_ROOT,
 ) -> Hardware:
     """Detect GPUs, dedicated VRAM and RAM. Never raises."""
     try:
@@ -380,6 +436,10 @@ def detect_hardware(
         if nvidia:
             # NVIDIA is authoritative: iGPU shared memory is never added to its figures.
             return Hardware(gpus=nvidia, ram_bytes=ram)
+        if platform_name.startswith("linux"):
+            linux_gpus = linux_sysfs_gpus(sysfs_root)
+            if linux_gpus:
+                return Hardware(gpus=linux_gpus, ram_bytes=ram)
         adapters = _display_adapters(runner, platform_name)
         has_discrete_candidate = any(
             not is_integrated_name(name) and "basic" not in name.lower()

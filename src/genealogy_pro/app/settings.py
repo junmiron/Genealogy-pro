@@ -228,6 +228,8 @@ class SettingsStore:
         blob = self._protect(api_key)
         temp = self.secrets_path.with_name(self.secrets_path.name + ".tmp")
         temp.write_bytes(blob)
+        if sys.platform != "win32":  # pragma: no cover - POSIX branch
+            temp.chmod(0o600)
         temp.replace(self.secrets_path)
 
     def set_api_key(self, api_key: str) -> None:

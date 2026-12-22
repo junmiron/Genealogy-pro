@@ -33,7 +33,7 @@
 
 ## Cloud backend
 
-The `cloud` row in `ai/backends.py` reads a user-configured OpenAI-compatible provider. Settings live in per-user settings (base URL and model) plus the DPAPI-protected key file `secrets.bin`; environment variables `GPRO_CLOUD_BASE_URL`, `GPRO_CLOUD_MODEL` and `GPRO_CLOUD_API_KEY` override them for tests and CLI use. `GPRO_AI_BACKEND=cloud` selects it explicitly; `DEFAULT_BACKEND` remains `strata`, and the desktop app chooses `GPRO_AI_BACKEND` if set, otherwise the saved setup choice, otherwise the existing default.
+The `cloud` row in `ai/backends.py` reads a user-configured OpenAI-compatible provider. Settings live in per-user settings (base URL and model) plus the protected key file `secrets.bin` (DPAPI-encrypted on Windows; mode `0600` user-only file on Linux, not encrypted); environment variables `GPRO_CLOUD_BASE_URL`, `GPRO_CLOUD_MODEL` and `GPRO_CLOUD_API_KEY` override them for tests and CLI use. `GPRO_AI_BACKEND=cloud` selects it explicitly; `DEFAULT_BACKEND` remains `strata`, and the desktop app chooses `GPRO_AI_BACKEND` if set, otherwise the saved setup choice, otherwise the existing default.
 
 - `load_config` reads the environment first, then the per-user settings reader registered by `app.settings.install_ai_bridges()` (so `ai/` never imports `app/`).
 - `validate_config` refuses a missing base URL, model or key and refuses `http://` on any non-loopback host (`localhost`, `127.0.0.1`, `::1` are the only loopback exceptions).
@@ -44,8 +44,9 @@ The `cloud` row in `ai/backends.py` reads a user-configured OpenAI-compatible pr
 `local_runtime/hardware.py` probes usable inference hardware without raising to the route:
 
 - NVIDIA: runs `nvidia-smi` from `PATH` and standard install locations (`C:\Windows\System32\nvidia-smi.exe`, `C:\Program Files\NVIDIA Corporation\NVSMI\nvidia-smi.exe`) for adapter name, dedicated/free VRAM, driver and CUDA version.
-- Non-NVIDIA discrete GPUs: Windows adapter enumeration identifies the candidate, then the pinned Vulkan build's `llama-server --list-devices` is probed; shared-memory integrated-GPU figures are rejected rather than reported as dedicated VRAM.
-- System RAM comes from `GlobalMemoryStatusEx`; no usable GPU is a normal CPU state, not an error. Probes use bounded timeouts so detection never hangs the setup route.
+- Non-NVIDIA discrete GPUs on Windows: adapter enumeration identifies the candidate, then the pinned Vulkan build's `llama-server --list-devices` is probed; shared-memory integrated-GPU figures are rejected rather than reported as dedicated VRAM.
+- Non-NVIDIA GPUs on Linux: `linux_sysfs_gpus` reads `/sys/class/drm/card*/device/vendor` and `mem_info_vram_total`; cards whose driver exposes no readable VRAM attribute are skipped rather than guessed, and the result degrades to CPU.
+- System RAM comes from `GlobalMemoryStatusEx` on Windows and `os.sysconf` on Linux; no usable GPU is a normal CPU state, not an error. Probes use bounded timeouts so detection never hangs the setup route.
 
 ## Local model catalog, fit rule and tiers
 
@@ -67,13 +68,13 @@ Other catalog entries that fit in the band are listed as alternatives. A model i
 
 `local_runtime/downloader.py` uses only the standard library: HTTPS sources, consent-carrying specs, `Range` resume into `<file>.part` in the per-user cache, streaming SHA-256 over every file, atomic rename after verification, discard + failure naming the file on mismatch, a cancel event checked during transfer, a free-disk-space check before starting, and one active download at a time. A failed download never deletes or replaces an existing verified model directory. Models land in `%LOCALAPPDATA%\GenealogyPro\models\<entry-id>\` (or under `GPRO_DESKTOP_HOME` when set).
 
-`local_runtime/runtime.py` pins llama.cpp build `b13465` by release URL and SHA-256 per archive in `RUNTIME_BUILDS`. Backend selection downloads only the needed build: CUDA 13.5 when the NVIDIA driver reports CUDA major >= 13, Vulkan for other discrete GPUs, CPU otherwise. Archives install to `%LOCALAPPDATA%\GenealogyPro\runtime\llama-<build>-<backend>` with only the server/CLI executables and required DLLs extracted. A runtime whose archive fails SHA-256 is never marked installed or executed.
+`local_runtime/runtime.py` pins llama.cpp build `b13465` by release URL and SHA-256 per archive: `RUNTIME_BUILDS` holds the Windows `bin-win-*` zip archives and `RUNTIME_BUILDS_LINUX` the Ubuntu `bin-ubuntu-*` tar.gz archives (CUDA 13.5 plus `cudart`, Vulkan, CPU), selected by platform. Backend selection downloads only the needed build: CUDA 13.5 when the NVIDIA driver reports CUDA major >= 13, Vulkan for other discrete GPUs, CPU otherwise. Archives install to `%LOCALAPPDATA%\GenealogyPro\runtime\llama-<build>-<backend>` on Windows and `~/.local/share/GenealogyPro/runtime/llama-<build>-<backend>` on Linux; only the server/CLI executables and required DLLs or `lib*.so*` libraries are extracted, and the Linux binaries are marked executable. `executable_name()` returns `llama-server.exe` on Windows and `llama-server` elsewhere. A runtime whose archive fails SHA-256 is never marked installed or executed.
 
 ## Managed server supervisor
 
 `local_runtime/supervisor.py` owns one `llama-server` child per app:
 
-- Launched with `CREATE_NO_WINDOW` and placed in a Job Object with `KILL_ON_JOB_CLOSE`, so the child dies with the app; teardown terminates it and releases its port.
+- Launched with `CREATE_NO_WINDOW` and placed in a Job Object with `KILL_ON_JOB_CLOSE` on Windows, so the child dies with the app; on Linux teardown terminates the child process directly. Teardown releases the port on both platforms.
 - Arguments: `--host 127.0.0.1`, an OS-assigned free loopback port, a random per-launch `--api-key`, the selected model weights and `--mmproj`, the tier context, `-ngl 999`, `-np 1`, and device pinning for the installed Vulkan/CUDA build.
 - Readiness polls `/v1/models` with the launch key; stderr is captured to `%LOCALAPPDATA%\GenealogyPro\logs\runtime.log`. The launch key lives in memory only and is passed to backend requests, never printed in status.
 - A bind failure or one startup failure is retried once (on a fresh port when the port was the problem); OOM exits are classified as a model-does-not-fit failure with smaller-model guidance. State names match the API: `not_installed`, `runtime_missing`, `downloading`, `starting`, `ready`, `stopped`, `failed` (with `reason` and `guidance`).

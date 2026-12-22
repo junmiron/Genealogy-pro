@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Genealogy Pro
+Comment=Local-first, evidence-driven genealogy research
+Exec=GenealogyPro
+Icon=genealogy-pro
+Terminal=false
+Categories=Utility;Education;
+StartupNotify=true

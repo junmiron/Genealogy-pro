@@ -1,10 +1,11 @@
-"""Desktop entry point (`gpro desktop`): one loopback server and a WebView2 window (D2).
+"""Desktop entry point (`gpro desktop`): one loopback server and a native or browser window (D2).
 
 The first process takes the per-user mutex, serves the same FastAPI app and built SPA on an
-OS-assigned loopback port, and opens a native window. A second launch sends an activation signal
-through a named pipe and exits without starting another server. Closing the last window stops
-uvicorn and terminates any managed ``llama-server`` child. Tests inject the instance guard,
-server factory and window factory so the flow runs without a GUI.
+OS-assigned loopback port, and opens a native WebView2 window on Windows or the default browser
+on Linux. A second launch sends an activation signal through a named pipe or Unix socket and exits
+without starting another server. Closing the last window stops uvicorn and terminates any managed
+``llama-server`` child. Tests inject the instance guard, server factory and window factory so the
+flow runs without a GUI.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ import contextlib
 import ctypes
 import json
 import os
+import signal
 import socket
 import sqlite3
 import sys
@@ -21,6 +23,7 @@ import tempfile
 import threading
 import time
 import urllib.request
+import webbrowser
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Final, Protocol
@@ -442,6 +445,47 @@ class _PyWebviewWindow:
         _focus_windows_window(self.title)
 
 
+class BrowserWindow:
+    """Linux desktop fallback: open the workspace in the default browser until signalled.
+
+    The server keeps running while the browser is open; SIGINT/SIGTERM (or ``stop()``) ends the
+    wait so ``run_desktop`` stops uvicorn and the managed runtime. A second launch reopens the
+    URL through ``focus()``.
+    """
+
+    def __init__(
+        self,
+        url: str,
+        *,
+        title: str = WINDOW_TITLE,
+        open_browser: Callable[[str], bool] = webbrowser.open,
+    ) -> None:
+        self.url = url
+        self.title = title
+        self._open_browser = open_browser
+        self._stop = threading.Event()
+
+    def show(self) -> None:
+        self._install_signal_handlers()
+        print(f"Genealogy Pro workspace: {self.url}", flush=True)
+        self._open_browser(self.url)
+        self._stop.wait()
+
+    def _install_signal_handlers(self) -> None:
+        for handled in (signal.SIGINT, signal.SIGTERM):
+            with contextlib.suppress(ValueError, OSError, AttributeError):
+                signal.signal(handled, self._handle_stop)
+
+    def _handle_stop(self, *_args: object) -> None:
+        self._stop.set()
+
+    def stop(self) -> None:
+        self._stop.set()
+
+    def focus(self) -> None:
+        self._open_browser(self.url)
+
+
 def _focus_windows_window(title: str) -> None:
     if sys.platform != "win32":  # pragma: no cover - Windows-only branch
         return
@@ -496,7 +540,9 @@ def build_desktop_app(
 
 
 def build_window(url: str) -> DesktopWindow:
-    return _PyWebviewWindow(url)
+    if sys.platform == "win32":
+        return _PyWebviewWindow(url)
+    return BrowserWindow(url)
 
 
 def run_desktop(  # noqa: PLR0913 - injectable seams for tests

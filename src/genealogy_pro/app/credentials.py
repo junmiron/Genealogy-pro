@@ -1,9 +1,10 @@
-"""Windows DPAPI protection for the cloud API key.
+"""Per-user protection for the cloud API key.
 
-The key is encrypted with ``CryptProtectData`` (current-user scope, app entropy) and kept in
-``secrets.bin`` outside the workspace database. The plaintext exists only in memory. Any failure
-to decrypt (another Windows user, corruption, non-Windows host) reports the key as missing so the
-user is asked to enter it again instead of the app guessing.
+On Windows the key is encrypted with ``CryptProtectData`` (current-user scope, app entropy) and
+kept in ``secrets.bin`` outside the workspace database. On Linux the key is kept in the same file
+under the per-user app folder with mode ``0600``, readable only by the current user; that
+protection is filesystem permissions, not encryption, and is documented as such. A short version
+marker lets a corrupt or foreign blob be reported as a missing key rather than guessed at.
 """
 
 from __future__ import annotations
@@ -99,18 +100,19 @@ if sys.platform == "win32":  # pragma: no cover - exercised on Windows only
             _kernel32.LocalFree(ctypes.cast(out_blob.pbData, ctypes.c_void_p))
 
 else:
+    _FILE_MARKER = b"gpro-user-file-v1:"
 
     def _raw_protect(data: bytes) -> bytes:
-        _ = data
-        raise CredentialError("Windows DPAPI is required to store the cloud API key")
+        return _FILE_MARKER + data
 
     def _raw_unprotect(data: bytes) -> bytes:
-        _ = data
-        raise CredentialError("Windows DPAPI is required to read the cloud API key")
+        if not data.startswith(_FILE_MARKER):
+            raise CredentialError("secrets file is not a Genealogy Pro credential blob")
+        return data[len(_FILE_MARKER) :]
 
 
 def protect_secret(secret: str) -> bytes:
-    """Encrypt a secret for the current Windows user."""
+    """Protect a secret for the current user (DPAPI on Windows, user-only file elsewhere)."""
     if not secret:
         raise CredentialError("refusing to store an empty secret")
     return _raw_protect(secret.encode("utf-8"))
@@ -130,6 +132,8 @@ def save_secret(path: Path, secret: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_name(path.name + ".tmp")
     temp.write_bytes(protect_secret(secret))
+    if sys.platform != "win32":  # pragma: no cover - POSIX branch
+        temp.chmod(0o600)
     temp.replace(path)
 
 

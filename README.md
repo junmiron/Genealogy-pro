@@ -196,6 +196,22 @@ pwsh -File scripts/installer/build.ps1
 
 The script runs `npm ci` + `npm run build` in `web/`, PyInstaller (`scripts/installer/genealogy-pro.spec`: `gpro.exe` console CLI + `GenealogyPro.exe` windowed shell with bundled `web/dist`) and Inno Setup (`scripts/installer/genealogy-pro.iss`), then writes `GenealogyPro-Setup-<version>-x64.exe` and its `.sha256` to `.scratch/tmp/installer/` by default. Optional parameters: `-Version`, `-OutputDir`, `-WebView2Bootstrapper`, `-SkipFrontend`. Set `WINDOWS_CERT_PFX` (and `WINDOWS_CERT_PASSWORD` when the PFX needs one) to sign the bundled executables and installer through `signtool`; without a certificate Windows may show a SmartScreen or allow prompt. The `windows-installer` CI job runs this after the backend and frontend gates and uploads the installer + checksum as artifacts.
 
+## Linux AppImage release
+
+**Install and run.** Download `GenealogyPro-<version>-x86_64.AppImage` and its `.sha256` from the GitHub Release (the `release` CI job attaches them), make it executable and run it: `chmod +x GenealogyPro-<version>-x86_64.AppImage && ./GenealogyPro-<version>-x86_64.AppImage`. The AppImage is self-contained (no Python, Node or uv on the target machine), starts the workspace on a loopback port and opens it in your default browser; `./GenealogyPro-<version>-x86_64.AppImage gpro --help` runs the bundled CLI (`gpro ...` is forwarded to the CLI, everything else opens the app). A second launch reopens the existing workspace instead of starting another server. Stop it with `Ctrl-C` or `SIGTERM` (or by closing the launching terminal); the server and any managed `llama-server` child then stop.
+
+**Linux data locations.** App-owned data lives under `~/.local/share/GenealogyPro/` (`settings.json`, `secrets.bin`, `logs/`, `models/`, `runtime/`, `cache/`; `GPRO_DESKTOP_HOME` overrides it) and the library defaults to `~/Documents/Genealogy Pro/` (`GPRO_LIBRARY_DIR` overrides it). Nothing is written under the AppImage mount. On Linux the cloud API key is stored in `secrets.bin` with mode `0600` (readable only by your user, not encrypted — filesystem permissions only); on Windows it remains DPAPI-encrypted.
+
+**Build locally (Linux).** Prerequisites: Python 3.12, `uv`, Node 20/npm, bash and curl. Run:
+
+```bash
+bash scripts/installer/build-appimage.sh
+```
+
+The script builds the SPA, runs PyInstaller (`scripts/installer/genealogy-pro-linux.spec`: `gpro` CLI + `GenealogyPro` entry point with bundled `web/dist`), assembles the AppDir (`scripts/installer/genealogy-pro.desktop`, `scripts/installer/genealogy-pro.png`) and runs pinned appimagetool 1.9.1 (SHA-256 checked, cached under `.scratch/cache/appimage/`), then writes `GenealogyPro-<version>-x86_64.AppImage` and its `.sha256` to `.scratch/tmp/installer/` by default. Optional positional arguments are `[version] [output-dir]`. The `linux-appimage` CI job runs this after the backend and frontend gates, smoke-runs the bundled `gpro` CLI, and uploads the AppImage + checksum.
+
+**Publishing a release.** Push a tag `v<version>` that matches `pyproject.toml` (`v0.1.0` for the current version). The `gates` workflow first runs the backend, frontend, acceptance and browser gates plus the `windows-installer` and `linux-appimage` builds; the tag-gated `release` job then verifies the tag/version match and publishes a GitHub Release with `GenealogyPro-Setup-<version>-x64.exe`, `GenealogyPro-<version>-x86_64.AppImage` and their `.sha256` files plus a combined `SHA256SUMS`. A mismatched tag fails the release job and publishes nothing.
+
 ## Modern Web Workspace (MyHeritage Local-First Experience)
 
 Run the local web server to launch the full graphical studio:

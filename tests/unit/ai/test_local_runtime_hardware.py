@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import subprocess
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from genealogy_pro.ai.local_runtime.hardware import (
     Hardware,
     detect_hardware,
     find_nvidia_smi,
+    linux_sysfs_gpus,
     parse_cuda_version,
     parse_display_adapters,
     parse_list_devices,
@@ -142,6 +144,38 @@ def test_integrated_adapter_only_is_a_cpu_state() -> None:
     assert result.gpus == ()
     assert result.usable_vram_bytes == 0
     assert called is False
+
+
+def _linux_card(root: Path, name: str, vendor: str, vram: str | None) -> None:
+    device = root / name / "device"
+    device.mkdir(parents=True)
+    (device / "vendor").write_text(vendor + "\n", encoding="utf-8")
+    if vram is not None:
+        (device / "mem_info_vram_total").write_text(vram + "\n", encoding="utf-8")
+
+
+def test_linux_sysfs_amd_card_reports_vram(tmp_path: Path) -> None:
+    _linux_card(tmp_path, "card0", "0x1002", str(24 * 1024**3))
+    _linux_card(tmp_path, "card1", "0x8086", None)
+    (tmp_path / "card0-DP-1").mkdir()
+    result = detect_hardware(
+        runner=_runner({}),
+        which=lambda _name: None,
+        platform_name="linux",
+        exists=lambda _candidate: False,
+        sysfs_root=tmp_path,
+    )
+    assert [gpu.vendor for gpu in result.gpus] == ["amd"]
+    assert result.usable_vram_bytes == 24 * 1024**3
+    assert result.gpus[0].source == "sysfs"
+
+
+def test_linux_sysfs_skips_malformed_unknown_and_missing_cards(tmp_path: Path) -> None:
+    _linux_card(tmp_path, "card0", "0x1002", "not-a-number")
+    _linux_card(tmp_path, "card1", "0x9999", "12345")
+    _linux_card(tmp_path, "card2", "0x1002", "0")
+    assert linux_sysfs_gpus(tmp_path) == ()
+    assert linux_sysfs_gpus(tmp_path / "missing") == ()
 
 
 def test_detection_never_raises_when_probes_fail() -> None:

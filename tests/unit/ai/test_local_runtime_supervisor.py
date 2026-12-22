@@ -83,7 +83,7 @@ class Harness:
             (folder / item.name).write_bytes(b"model")
         exe_dir = runtime.runtime_directory(self.runtime_root, self.backend)
         exe_dir.mkdir(parents=True, exist_ok=True)
-        (exe_dir / "llama-server.exe").write_bytes(b"exe")
+        (exe_dir / runtime.executable_name()).write_bytes(b"exe")
 
     def port(self) -> int:
         value = next(self.ports)

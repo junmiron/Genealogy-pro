@@ -14,7 +14,7 @@
 - Routes/commands delegate domain logic to storage/evidence/retrieval/providers modules; this layer handles I/O, validation, and response/CLI formatting. [`cli.py:*`, `main.py:*`, `routes/*`]
 - DB connections are provided per request/command context (see deps/engine usage). [`deps.py:*`, `main.py:*`]
 - Error/exit-code mapping is centralized (`errors.py`, `exit_codes.py`). [`errors.py:*`, `exit_codes.py:*`]
-- The desktop shell opens the same FastAPI app on a free `127.0.0.1` port, keeps one instance per user (Windows named mutex `Local\GenealogyProDesktop` + named-pipe activation; POSIX fallback for dev/CI), and stops uvicorn plus the managed AI runtime on last-window close. [`desktop.py:*`]
+- The desktop shell opens the same FastAPI app on a free `127.0.0.1` port, keeps one instance per user (Windows named mutex `Local\GenealogyProDesktop` + named-pipe activation; POSIX socket guard on Linux/dev), and stops uvicorn plus the managed AI runtime on last-window close (Windows) or process termination (Linux). On Windows it opens a native WebView2 window; on Linux it opens the workspace URL in the default browser and waits until `SIGINT`/`SIGTERM`. [`desktop.py:*`]
 - The desktop backend resolves `GPRO_AI_BACKEND` first, then a saved `local`/`cloud` setup choice, then the existing default (`strata`); `gpro serve` and its default `127.0.0.1:8765` are unchanged. [`settings.py:desktop_backend_name`, `desktop.py:build_desktop_app`]
 - The cloud API key is never stored in `settings.json` or the workspace database; settings serialization only exposes `cloud.has_key`. [`credentials.py:*`, `settings.py:*`]
 
@@ -43,7 +43,7 @@
 
 `settings.json` fields: `setup_choice` (`"local"` | `"cloud"` | `"skip"` | null), `library_dir` (path or null), `cloud: {base_url, model}`, `local: {model_id, context}`. A damaged or malformed file is kept for inspection and recovered to defaults; a library change is persisted atomically via a temp file + `os.replace`. Existing CLI/development defaults (`data/genealogy.db`, `gpro serve` on `127.0.0.1:8765`) are untouched because `SettingsStore` is only used by the desktop path.
 
-The cloud API key is encrypted with Windows DPAPI (`CryptProtectData` / `CryptUnprotectData` via `ctypes`/`crypt32.dll`) into `secrets.bin`; the plaintext exists only in memory. A corrupt blob or a blob from another Windows user is treated as a missing key (the user is asked to re-enter it), and non-Windows hosts fail closed. The key never appears in `settings.json`, the database, logs, API responses or error text; the settings view exposes only `has_key`.
+On Windows the cloud API key is encrypted with DPAPI (`CryptProtectData` / `CryptUnprotectData` via `ctypes`/`crypt32.dll`) into `secrets.bin`; the plaintext exists only in memory. On Linux the key is written atomically to `~/.local/share/GenealogyPro/secrets.bin` with mode `0600` (readable only by the current user); that protection is filesystem permissions, not encryption. A corrupt blob or a blob from another user is treated as a missing key (the user is asked to re-enter it). The key never appears in `settings.json`, the database, logs, API responses or error text; the settings view exposes only `has_key`. Linux per-user folders mirror Windows: `~/.local/share/GenealogyPro/` and `~/Documents/Genealogy Pro/`, with `GPRO_DESKTOP_HOME` and `GPRO_LIBRARY_DIR` overrides.
 
 ## Setup routes and desktop wiring
 
