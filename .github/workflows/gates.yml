@@ -59,6 +59,8 @@ jobs:
         with:
           python-version: "3.12"
       - run: uv sync --group dev --extra retrieval
+      # m2 acceptance item 5 walks capture -> review -> tree -> report in real Chromium.
+      - run: uv run playwright install --with-deps chromium
       - run: uv run python scripts/m1_acceptance.py
       - run: uv run python scripts/m2_acceptance.py
       - run: uv run python scripts/m4_acceptance.py
