@@ -24,7 +24,7 @@
 - [x] 4.1 Add the tag-gated `release` job to `.github/workflows/gates.yml` (`needs` all gate and build jobs, `permissions: contents: write`, tag/version check, `SHA256SUMS`, `gh release create` with installer, AppImage and checksums); verify with YAML parse and the CI tag run.
 - [x] 4.2 Document the Linux AppImage install, CLI passthrough, data locations, cloud-key caveat and release process in `README.md` and `CHANGELOG.md`; verify the documented artifact names match the build scripts.
 - [x] 4.3 Run static checks (`ruff`, `mypy`, `openspec validate add-linux-appimage-release --strict`, `python scripts/check_workspace.py --strict`) and targeted tests, then the Tier 2 gate; record commands and results.
-- [ ] 4.4 Commit the change on `main`, push it, wait for the CI gates (including `windows-installer` and `linux-appimage`) to pass, then tag `v0.1.0` and push the tag; verify the GitHub Release has both artifacts and `.sha256` files.
+- [x] 4.4 Commit the change on `main`, push it, wait for the CI gates (including `windows-installer` and `linux-appimage`) to pass, then tag `v0.1.0` and push the tag; verify the GitHub Release has both artifacts and `.sha256` files.
 
 ## Workflow follow-up
 
